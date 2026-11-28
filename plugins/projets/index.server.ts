@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { registerCoach } from "./server/coach.js";
+import { registerTaskPreparation } from "./server/task-preparation.js";
 import { registerTaskCapture } from "./server/task-capture.js";
 import { registerSequence } from "./server/sequence.js";
 
@@ -9,6 +10,7 @@ export default function contribute(server: PluginServerContext) {
   const sequence = registerSequence(server);
   const stopTracking = registerSequenceTracking(server);
   const capture = registerTaskCapture(server);
+  registerTaskPreparation(server, capture.open);
   const stopCoach = registerCoach(server, sequence, capture.open);
   return async () => {
     await stopCoach();
