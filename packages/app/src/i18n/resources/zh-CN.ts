@@ -520,6 +520,13 @@ export const zhCN: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "标签页",
+      actions: "操作",
+      noScripts: "没有脚本",
+      noRunningServices: "没有运行中的服务",
+      noReachableService: "此设备无法打开链接",
+    },
     route: {
       loading: "正在加载 workspace",
       connecting: "正在连接",

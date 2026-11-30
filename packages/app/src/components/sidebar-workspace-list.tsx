@@ -213,6 +213,7 @@ function selectionForSelectedWorkspace(
 }
 
 interface SidebarWorkspaceListProps {
+  allowWorkspaceCreation?: boolean;
   workspaceGroups: SidebarWorkspaceGroup[];
   /** What `useProjectIcons` is asked for, straight from the projection. See `SidebarProjection`. */
   projectIconTargets: SidebarProjectIconTarget[];
@@ -1571,6 +1572,7 @@ function WorkspaceRow({
 
 function ProjectBlock({
   project,
+  allowWorkspaceCreation,
   workspaceEntriesByKey,
   collapsed,
   displayName,
@@ -1596,6 +1598,7 @@ function ProjectBlock({
   onToggleWorkspacePin,
 }: {
   project: SidebarProjectEntry;
+  allowWorkspaceCreation: boolean;
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   collapsed: boolean;
   displayName: string;
@@ -1790,6 +1793,10 @@ function ProjectBlock({
     onToggleCollapsed(project.viewKey);
   }, [onToggleCollapsed, project.viewKey]);
 
+  const worktreeTarget =
+    allowWorkspaceCreation && rowModel.trailingAction.kind === "new_workspace"
+      ? rowModel.trailingAction.target
+      : null;
   let projectChildren = null;
   if (!collapsed) {
     if (project.workspaces.length > 0) {
@@ -1818,12 +1825,12 @@ function ProjectBlock({
           ) : null}
         </>
       );
-    } else if (rowModel.trailingAction.kind === "new_workspace") {
+    } else if (worktreeTarget) {
       projectChildren = (
         <NewWorkspaceGhostRow
           project={project}
           displayName={displayName}
-          worktreeTarget={rowModel.trailingAction.target}
+          worktreeTarget={worktreeTarget}
           onWorkspacePress={onWorkspacePress}
         />
       );
@@ -1845,9 +1852,7 @@ function ProjectBlock({
         selected={false}
         chevron={rowModel.chevron}
         onPress={handleToggleCollapsed}
-        worktreeTarget={
-          rowModel.trailingAction.kind === "new_workspace" ? rowModel.trailingAction.target : null
-        }
+        worktreeTarget={worktreeTarget}
         isProjectActive={active}
         onWorkspacePress={onWorkspacePress}
         onWorktreeCreated={onWorktreeCreated}
@@ -1871,6 +1876,7 @@ type ProjectBlockProps = Parameters<typeof ProjectBlock>[0];
 function areProjectBlockPropsEqual(previous: ProjectBlockProps, next: ProjectBlockProps): boolean {
   return (
     previous.project === next.project &&
+    previous.allowWorkspaceCreation === next.allowWorkspaceCreation &&
     previous.workspaceEntriesByKey === next.workspaceEntriesByKey &&
     previous.collapsed === next.collapsed &&
     previous.displayName === next.displayName &&
@@ -1926,6 +1932,7 @@ function areProjectBlockSelectionsEqual(
 const MemoProjectBlock = memo(ProjectBlock, areProjectBlockPropsEqual);
 
 export function SidebarWorkspaceList({
+  allowWorkspaceCreation = true,
   workspaceGroups,
   projectIconTargets,
   pinnedGroups,
@@ -2022,6 +2029,7 @@ export function SidebarWorkspaceList({
       />
     ) : (
       <ProjectModeList
+        allowWorkspaceCreation={allowWorkspaceCreation}
         projects={projects}
         pinnedGroups={pinnedGroups}
         workspaceEntriesByKey={workspaceEntriesByKey}
@@ -2119,6 +2127,7 @@ function SidebarGroupedModeList({
 
 function ProjectModeList({
   projects,
+  allowWorkspaceCreation = true,
   pinnedGroups,
   workspaceEntriesByKey,
   projectIconByProjectViewKey,
@@ -2334,6 +2343,7 @@ function ProjectModeList({
         <MemoProjectBlock
           key={item.viewKey}
           project={item}
+          allowWorkspaceCreation={allowWorkspaceCreation}
           workspaceEntriesByKey={workspaceEntriesByKey}
           collapsed={collapsedProjectKeys.has(item.viewKey)}
           displayName={item.projectName}
@@ -2362,6 +2372,7 @@ function ProjectModeList({
     },
     [
       collapsedProjectKeys,
+      allowWorkspaceCreation,
       activeWorkspaceSelection,
       handleWorktreeCreated,
       handleWorkspaceReorder,

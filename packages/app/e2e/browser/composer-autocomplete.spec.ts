@@ -701,7 +701,7 @@ test.describe("Composer autocomplete", () => {
           timeout: 30_000,
         });
 
-        await page.getByRole("button", { name: "Open menu" }).click();
+        await page.getByTestId("mobile-bar-projects").click();
         await expectMobileAgentSidebarVisible(page);
 
         const popoverBox = await popover.boundingBox();

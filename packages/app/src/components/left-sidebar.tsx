@@ -23,7 +23,7 @@ import {
 import { HostPicker } from "@/components/hosts/host-picker";
 import { SidebarDisplayPreferencesMenu } from "@/components/sidebar/display-preferences/menu";
 import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
-import { SidebarNavRows } from "@/components/sidebar/sidebar-nav-rows";
+import { SidebarNavRows, SidebarSchedulesRow } from "@/components/sidebar/sidebar-nav-rows";
 import { OpenDesignRow } from "@/components/sidebar/open-design-row";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { buttonControlHeight } from "@/components/ui/control-geometry";
@@ -97,6 +97,7 @@ interface SidebarLabels {
 }
 
 interface MobileSidebarProps extends SidebarSharedProps {
+  projectsOnly: boolean;
   active: boolean;
   insetsTop: number;
   insetsBottom: number;
@@ -108,7 +109,13 @@ interface DesktopSidebarProps extends SidebarSharedProps {
   active: boolean;
 }
 
-export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boolean }) {
+export const LeftSidebar = memo(function LeftSidebar({
+  active,
+  projectsOnly = false,
+}: {
+  active: boolean;
+  projectsOnly?: boolean;
+}) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -232,7 +239,8 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
             {...sharedProps}
             active={active}
             insetsTop={insets.top}
-            insetsBottom={insets.bottom}
+            insetsBottom={projectsOnly ? 0 : insets.bottom}
+            projectsOnly={projectsOnly}
             closeSidebar={showMobileAgent}
             handleOpenProject={handleOpenProjectMobile}
             handleImportSession={handleImportSessionMobile}
@@ -527,6 +535,7 @@ function MobileSidebar({
   insetsTop,
   insetsBottom,
   closeSidebar,
+  projectsOnly,
 }: MobileSidebarProps) {
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const { gesture: closeGesture, gestureRef: closeGestureRef } = useCloseAgentListGesture();
@@ -552,7 +561,13 @@ function MobileSidebar({
     >
       <View style={styles.sidebarContent} pointerEvents="auto">
         <WindowChromeSafeArea placement="below" />
-        <SidebarNavRows style={styles.sidebarHeaderGroup} onBeforeNavigate={closeSidebar} />
+        {projectsOnly ? (
+          <View style={styles.sidebarHeaderGroup}>
+            <SidebarSchedulesRow onBeforeNavigate={closeSidebar} />
+          </View>
+        ) : (
+          <SidebarNavRows style={styles.sidebarHeaderGroup} onBeforeNavigate={closeSidebar} />
+        )}
         <WindowChromeSafeArea
           placement="inline"
           pointerEvents="box-none"
@@ -581,6 +596,7 @@ function MobileSidebar({
           <SidebarAgentListSkeleton />
         ) : (
           <SidebarWorkspaceList
+            allowWorkspaceCreation={!projectsOnly}
             collapsedProjectKeys={collapsedProjectKeys}
             onToggleProjectCollapsed={toggleProjectCollapsed}
             shortcutIndexByWorkspaceKey={shortcutIndexByWorkspaceKey}
@@ -603,15 +619,17 @@ function MobileSidebar({
           />
         )}
 
-        <SidebarFooter
-          theme={theme}
-          handleOpenProject={handleOpenProject}
-          handleSettings={handleSettings}
-          labels={labels}
-          handleAddHost={handleAddHost}
-          handleOpenHostSettings={handleOpenHostSettings}
-          onBeforeNavigate={closeSidebar}
-        />
+        {!projectsOnly && (
+          <SidebarFooter
+            theme={theme}
+            handleOpenProject={handleOpenProject}
+            handleSettings={handleSettings}
+            labels={labels}
+            handleAddHost={handleAddHost}
+            handleOpenHostSettings={handleOpenHostSettings}
+            onBeforeNavigate={closeSidebar}
+          />
+        )}
       </View>
     </MobilePanelOverlay>
   );

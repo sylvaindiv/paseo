@@ -526,6 +526,13 @@ export const fr: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "Onglets",
+      actions: "Actions",
+      noScripts: "Aucun script",
+      noRunningServices: "Aucun service en cours",
+      noReachableService: "Aucun lien accessible ici",
+    },
     route: {
       loading: "Chargement du workspace",
       connecting: "Connexion…",

@@ -103,6 +103,41 @@ test("interactive responses persist selections and send snapshots before deepeni
   }
 });
 
+test("initial styles persist while a variant replaces its own styles and pressed state", async ({
+  page,
+}) => {
+  const html = `<style>.choices{display:flex}button{border-radius:4px}button[aria-pressed=true]{font-weight:700}</style>
+    <script>
+    let selected=paseo.getState()??false;
+    function draw(){
+      const variant=selected?'<style>button{border-radius:12px}</style>':'';
+      paseo.render(variant+'<div class="choices"><button id="toggle" aria-pressed="'+selected+'">Variant</button></div>');
+    }
+    draw();
+    paseo.on('toggle','click',()=>{selected=!selected;paseo.setState(selected);draw()});
+    </script>`;
+  const source = `root = HtmlArtifact(${JSON.stringify(html)})`;
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "interactive-variant-",
+    title: "Preview variants",
+    initialPrompt: `Render synthetic interactive response: ${JSON.stringify({ title: "Preview variants", summary: "Compare layouts", source })}`,
+  });
+  try {
+    await openAgentRoute(page, session);
+    const visual = page.getByTitle("HTML visual", { exact: true }).contentFrame();
+    const button = visual.getByRole("button", { name: "Variant" });
+    await expect(visual.locator(".choices")).toHaveCSS("display", "flex");
+    await expect(button).toHaveCSS("border-radius", "4px");
+    await button.click();
+    await expect(visual.getByRole("button", { pressed: true })).toHaveCSS("font-weight", "700");
+    await expect(button).toHaveCSS("border-radius", "12px");
+    await button.click();
+    await expect(visual.getByRole("button", { pressed: false })).toHaveCSS("border-radius", "4px");
+  } finally {
+    await session.cleanup();
+  }
+});
+
 test("custom JavaScript restores state, filters dynamic markup and sends only after confirmation", async ({
   page,
 }, info) => {

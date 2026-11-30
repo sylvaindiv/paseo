@@ -525,6 +525,13 @@ export const es: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "Pestañas",
+      actions: "Acciones",
+      noScripts: "No hay scripts",
+      noRunningServices: "No hay servicios en ejecución",
+      noReachableService: "No hay enlaces accesibles en este dispositivo",
+    },
     route: {
       loading: "Cargando espacio de trabajo",
       connecting: "Conectando",

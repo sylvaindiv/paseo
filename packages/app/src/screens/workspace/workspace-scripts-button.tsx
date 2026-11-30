@@ -79,7 +79,7 @@ interface WorkspaceScriptsButtonProps {
   onPreviewPendingChange?: (pending: boolean) => void;
   onViewTerminal?: (terminalId: string) => void;
   hideLabels?: boolean;
-  presentation?: "split" | "ghost";
+  presentation?: "split" | "ghost" | "menu";
   preview?: WorkspaceScriptsPreviewActions;
 }
 
@@ -1740,7 +1740,7 @@ export function WorkspaceScriptsButton({
   hideLabels,
   presentation = "split",
   preview,
-}: WorkspaceScriptsButtonProps): ReactElement | null {
+}: WorkspaceScriptsButtonProps): ReactElement | ReactElement[] | null {
   const { t } = useTranslation();
   const toast = useToast();
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
@@ -1804,6 +1804,27 @@ export function WorkspaceScriptsButton({
     (kind: WorkspaceScriptLinkKind) => setPreferredRoute(serverId, kind),
     [serverId, setPreferredRoute],
   );
+
+  const scriptRows = scripts.map((script) => (
+    <ScriptRow
+      key={script.scriptName}
+      script={script}
+      liveTerminalIdSet={liveTerminalIdSet}
+      activeConnection={activeConnection}
+      isStartPending={scriptControls.isStartPending}
+      isStopPending={scriptControls.isStopPending}
+      onStartScript={scriptControls.startScript}
+      onStopScript={scriptControls.stopScript}
+      onRestartScript={scriptControls.restartScript}
+      onCopyUrl={handleCopyUrl}
+      preferredRouteKind={preferredRouteKind}
+      onSelectRouteKind={handleSelectRouteKind}
+      onViewTerminal={onViewTerminal}
+    />
+  ));
+  if (presentation === "menu") {
+    return scriptRows;
+  }
 
   if (scripts.length === 0) {
     return (
@@ -1876,9 +1897,7 @@ export function WorkspaceScriptsButton({
                 {!hideLabels && (
                   <Text style={styles.splitButtonText}>{t("workspace.scripts.title")}</Text>
                 )}
-                {presentation === "split" ? (
-                  <ThemedChevronDown size={16} uniProps={extraMutedIconColorMapping} />
-                ) : null}
+                <WorkspaceScriptsTriggerChevron presentation={presentation} />
               </View>
             </DropdownMenuTrigger>
           )}
@@ -1895,28 +1914,22 @@ export function WorkspaceScriptsButton({
                 onSelectService={scriptControls.selectPreviewService}
               />
             ) : null}
-            {scripts.map((script) => (
-              <ScriptRow
-                key={script.scriptName}
-                script={script}
-                liveTerminalIdSet={liveTerminalIdSet}
-                activeConnection={activeConnection}
-                isStartPending={scriptControls.isStartPending}
-                isStopPending={scriptControls.isStopPending}
-                onStartScript={scriptControls.startScript}
-                onStopScript={scriptControls.stopScript}
-                onRestartScript={scriptControls.restartScript}
-                onCopyUrl={handleCopyUrl}
-                preferredRouteKind={preferredRouteKind}
-                onSelectRouteKind={handleSelectRouteKind}
-                onViewTerminal={onViewTerminal}
-              />
-            ))}
+            {scriptRows}
           </DropdownMenuContent>
         </DropdownMenu>
       </View>
     </View>
   );
+}
+
+function WorkspaceScriptsTriggerChevron({
+  presentation,
+}: {
+  presentation: NonNullable<WorkspaceScriptsButtonProps["presentation"]>;
+}) {
+  return presentation === "split" ? (
+    <ThemedChevronDown size={16} uniProps={extraMutedIconColorMapping} />
+  ) : null;
 }
 
 const styles = StyleSheet.create((theme) => ({

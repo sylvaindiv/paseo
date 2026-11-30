@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useAgentProfiles } from "@/agent-profiles";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { launchWorkspaceWorkflowAction, type WorkspaceWorkflowAction } from "@/git/workflow/launch";
 import { workspaceWorkflowLabel, type WorkspaceWorkflowState } from "@/git/policy";
@@ -27,6 +28,7 @@ const reviewIcon = <ThemedEye size={13} strokeWidth={1.5} uniProps={reviewIconMa
 interface WorkspaceActionsProps {
   hideLabels?: boolean;
   mobile?: boolean;
+  menu?: boolean;
   serverId: string;
   workspaceId: string;
   cwd: string;
@@ -55,6 +57,7 @@ export function WorkspaceActions({
   cwd,
   hideLabels,
   mobile = false,
+  menu = false,
 }: WorkspaceActionsProps) {
   const buttonSize = mobile ? "md" : "xs";
   const router = useRouter();
@@ -185,6 +188,31 @@ export function WorkspaceActions({
     if (viewPrAction) runGitAction(viewPrAction);
   }, [runGitAction, viewPrAction]);
 
+  const prShortcut = viewPrAction && workflowState.action !== "view-pr" ? viewPrAction : null;
+
+  const commitPending = commitAction.status === "pending";
+  const prPending = workflowNativeAction?.status === "pending";
+  const reviewDisabled = !workflowSupported || launchingAction !== null;
+  const prVariant = workflowButtonVariant(workflowState.action);
+
+  if (menu) {
+    return (
+      <WorkspaceActionMenu
+        reviewDisabled={reviewDisabled}
+        commitDisabled={commitAction.disabled}
+        commitPending={commitPending}
+        viewPr={prShortcut}
+        prLabel={workflowLabel}
+        prDisabled={workflowDisabled}
+        prPending={prPending}
+        onReview={handleReview}
+        onCommit={handleCommit}
+        onViewPr={handleViewPr}
+        onPr={handlePr}
+      />
+    );
+  }
+
   return (
     <>
       <Button
@@ -194,7 +222,7 @@ export function WorkspaceActions({
         textStyle={styles.reviewText}
         testID="workspace-git-review"
         accessibilityLabel="Review"
-        disabled={!workflowSupported || launchingAction !== null}
+        disabled={reviewDisabled}
         loading={launchingAction === "review"}
         onPress={handleReview}
       >
@@ -209,7 +237,7 @@ export function WorkspaceActions({
             testID="workspace-git-commit"
             accessibilityLabel="Commit"
             disabled={commitAction.disabled}
-            loading={commitAction.status === "pending"}
+            loading={commitPending}
             onPress={handleCommit}
           >
             {resolveCommitLabel(mobile)}
@@ -219,13 +247,13 @@ export function WorkspaceActions({
           <Text style={styles.tooltipText}>Commit</Text>
         </TooltipContent>
       </Tooltip>
-      {viewPrAction && workflowState.action !== "view-pr" ? (
+      {prShortcut ? (
         <Button
           size={buttonSize}
           variant="secondary"
           testID="workspace-git-view-pr"
-          disabled={!viewPrAction || viewPrAction.disabled}
-          loading={viewPrAction?.status === "pending"}
+          disabled={prShortcut.disabled}
+          loading={prShortcut.status === "pending"}
           onPress={handleViewPr}
         >
           {t("workspace.git.actions.viewPr")}
@@ -233,25 +261,80 @@ export function WorkspaceActions({
       ) : null}
       <Button
         size={buttonSize}
-        variant={workflowButtonVariant(workflowState.action)}
+        variant={prVariant}
         leftIcon={GitPullRequest}
-        style={
-          workflowState.action === "resolve-conflicts" ||
-          workflowState.action === "merge" ||
-          workflowState.action === "archive"
-            ? undefined
-            : styles.prButton
-        }
+        style={prVariant === "outline" ? styles.prButton : undefined}
         testID="changes-primary-cta"
         accessibilityLabel={workflowLabel}
         disabled={workflowDisabled}
-        loading={
-          launchingAction === workflowState.action || workflowNativeAction?.status === "pending"
-        }
+        loading={launchingAction === workflowState.action || prPending}
         onPress={handlePr}
       >
         {resolveActionLabel(mobile, hideLabels, workflowLabel)}
       </Button>
+    </>
+  );
+}
+
+function WorkspaceActionMenu({
+  reviewDisabled,
+  commitDisabled,
+  commitPending,
+  viewPr,
+  prLabel,
+  prDisabled,
+  prPending,
+  onReview,
+  onCommit,
+  onViewPr,
+  onPr,
+}: {
+  reviewDisabled: boolean;
+  commitDisabled: boolean;
+  commitPending: boolean;
+  viewPr: { disabled?: boolean; status?: string } | null;
+  prLabel: string;
+  prDisabled: boolean;
+  prPending: boolean;
+  onReview: () => void;
+  onCommit: () => void;
+  onViewPr: () => void;
+  onPr: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <DropdownMenuItem
+        testID="mobile-actions-review"
+        leading={reviewIcon}
+        disabled={reviewDisabled}
+        onSelect={onReview}
+      >
+        Review
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        testID="mobile-actions-commit"
+        disabled={commitDisabled || commitPending}
+        onSelect={onCommit}
+      >
+        Commit
+      </DropdownMenuItem>
+      {viewPr ? (
+        <DropdownMenuItem
+          testID="mobile-actions-view-pr"
+          disabled={viewPr.disabled || viewPr.status === "pending"}
+          onSelect={onViewPr}
+        >
+          {t("workspace.git.actions.viewPr")}
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuItem
+        testID="mobile-actions-pr"
+        disabled={prDisabled || prPending}
+        onSelect={onPr}
+      >
+        {prLabel}
+      </DropdownMenuItem>
     </>
   );
 }

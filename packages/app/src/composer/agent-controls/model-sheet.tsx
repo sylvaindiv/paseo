@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getMobileBarHeight } from "@/screens/workspace/workspace-mobile-bar-navigation";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import type { AgentProfilePicker, AgentProfileSeed } from "@/agent-profiles";
@@ -104,6 +106,8 @@ export function CompactModelSheet({
 }: CompactModelSheetProps) {
   const { t } = useTranslation();
   const usesBottomSheet = useIsCompactFormFactor();
+  const safeArea = useSafeAreaInsets();
+  const compactBottomInset = usesBottomSheet ? getMobileBarHeight(safeArea.bottom) : undefined;
   const modelBrowserScrolling = resolveModelBrowserScrolling({
     isNative,
     isCompact: usesBottomSheet,
@@ -335,6 +339,7 @@ export function CompactModelSheet({
         onClose={close}
         snapPoints={SNAP_POINTS}
         scrollable={false}
+        compactBottomInset={compactBottomInset}
         sizeContentToCurrentSnapPoint={usesBottomSheet}
         contentStyle={styles.sheetBody}
         testID="agent-controls-model-sheet"
@@ -384,6 +389,7 @@ export function CompactModelSheet({
           onClose={closeModelBrowser}
           snapPoints={SNAP_POINTS}
           scrollable={false}
+          compactBottomInset={compactBottomInset}
           sizeContentToCurrentSnapPoint
           presentation="push"
           contentStyle={styles.sheetBody}
@@ -396,6 +402,7 @@ export function CompactModelSheet({
             <ModelBrowser
               state={modelBrowser}
               onSelect={handleBrowserSelect}
+              onApplyProfile={handleApplyProfile}
               onEditProfiles={onEditProfiles ? handleEditProfiles : undefined}
               onCreateProfile={profileActions.create}
               onEditProfile={profileActions.edit}
@@ -403,7 +410,7 @@ export function CompactModelSheet({
               isRetryingProvider={isRetryingProvider}
               scrolling={modelBrowserScrolling}
               searchAllOnFocus
-              showProfilesSection={false}
+              profilesAtEnd
               autoRouting={browserAutoRouting}
             />
           </View>

@@ -87,11 +87,13 @@ test("next attention visits unread conversations across workspaces and clears af
     await unreadOption.click();
     await expect(next).toHaveCount(0);
     await expect(switcherTitle).toHaveCount(0);
+    await page.getByTestId("workspace-tab-switcher-trigger").click();
     await expect(
       page
-        .getByTestId("workspace-tab-switcher-trigger")
-        .getByText("Second conversation in this workspace"),
+        .getByTestId("mobile-bar-tabs-menu")
+        .getByText("Second conversation in this workspace", { exact: true }),
     ).toHaveCSS("font-weight", "400");
+    await page.keyboard.press("Escape");
     await page.screenshot({ path: "../../.context/next-attention-cleared.png" });
 
     const permission = await second.client.createAgent({
@@ -112,9 +114,13 @@ test("next attention visits unread conversations across workspaces and clears af
     await expect(next).toBeVisible();
     await next.click();
     await expect(page).toHaveURL(new RegExp(`/workspace/${second.workspaceId}`));
+    await page.getByTestId("workspace-tab-switcher-trigger").click();
     await expect(
-      page.getByTestId("workspace-tab-switcher-trigger").getByText("Permission awaiting approval"),
+      page
+        .getByTestId("mobile-bar-tabs-menu")
+        .getByText("Permission awaiting approval", { exact: true }),
     ).toHaveCSS("font-weight", "700");
+    await page.keyboard.press("Escape");
     await expect(next).toHaveCount(0);
     await page.screenshot({ path: "../../.context/next-attention-permission.png" });
   } finally {

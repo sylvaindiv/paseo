@@ -54,6 +54,7 @@ export const artifactAllowedAttributes = [
   "style",
   "title",
   "aria-label",
+  "aria-pressed",
   "role",
   "type",
   "value",

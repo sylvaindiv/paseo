@@ -589,6 +589,11 @@ function ProjectFilterItems({
       ),
     [projects, i18n.language],
   );
+  const columnBreak = Math.ceil(sortedProjects.length / 2);
+  const projectColumns = [{ key: "first", projects: sortedProjects.slice(0, columnBreak) }];
+  if (sortedProjects.length > 1) {
+    projectColumns.push({ key: "second", projects: sortedProjects.slice(columnBreak) });
+  }
   const iconTargets = useMemo(() => resolveSidebarProjectIconTargets(projects), [projects]);
   // Shares TanStack's cache with the sidebar's own call, so this subscribes rather than refetches.
   const iconByProjectViewKey = useProjectIcons({ projects: iconTargets });
@@ -605,18 +610,18 @@ function ProjectFilterItems({
         {t("sidebar.display.projectFilter.all")}
       </MenuItem>
       <View style={styles.projectFilterGrid}>
-        {sortedProjects.map((project) => (
-          <View
-            key={project.viewKey}
-            style={sortedProjects.length > 1 ? styles.projectFilterCell : styles.singleProject}
-          >
-            <ProjectFilterItem
-              viewKey={project.viewKey}
-              label={project.projectName}
-              icon={iconByProjectViewKey.get(project.viewKey)}
-              selected={!resolvedHiddenProjectKeys.includes(project.viewKey)}
-              onToggle={preferences.toggleProjectVisibility}
-            />
+        {projectColumns.map((column) => (
+          <View key={column.key} style={styles.projectFilterColumn}>
+            {column.projects.map((project) => (
+              <ProjectFilterItem
+                key={project.viewKey}
+                viewKey={project.viewKey}
+                label={project.projectName}
+                icon={iconByProjectViewKey.get(project.viewKey)}
+                selected={!resolvedHiddenProjectKeys.includes(project.viewKey)}
+                onToggle={preferences.toggleProjectVisibility}
+              />
+            ))}
           </View>
         ))}
       </View>
@@ -745,13 +750,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   projectFilterGrid: {
     flexDirection: "row",
-    flexWrap: "wrap",
   },
-  projectFilterCell: {
-    width: "50%",
-  },
-  singleProject: {
-    width: "100%",
+  projectFilterColumn: {
+    flex: 1,
+    minWidth: 0,
   },
   // The icon sits in a 14pt menu slot, so the fallback initial is sized down to match rather
   // than reusing the sidebar row's 16pt figure.

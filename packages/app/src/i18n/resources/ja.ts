@@ -525,6 +525,13 @@ export const ja: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "タブ",
+      actions: "アクション",
+      noScripts: "スクリプトなし",
+      noRunningServices: "実行中のサービスはありません",
+      noReachableService: "このデバイスで開けるリンクはありません",
+    },
     route: {
       loading: "ワークスペースを読み込み中",
       connecting: "接続中",

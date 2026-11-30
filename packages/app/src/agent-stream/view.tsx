@@ -1800,65 +1800,6 @@ function PermissionRequestCard({
   client: DaemonClient | null;
 }) {
   const { t } = useTranslation();
-  const isMobile = useIsCompactFormFactor();
-
-  const { request } = permission;
-  const isPlanRequest = request.kind === "plan";
-  const title = isPlanRequest
-    ? t("agentStream.permission.plan")
-    : (request.title ?? request.name ?? t("agentStream.permission.required"));
-  const description = request.description ?? "";
-  const resolvedToolCallDetail = useMemo(
-    () =>
-      request.detail ?? {
-        type: "unknown" as const,
-        input: request.input ?? null,
-        output: null,
-      },
-    [request.detail, request.input],
-  );
-  const resolvedActions = useMemo((): AgentPermissionAction[] => {
-    if (request.kind === "question") {
-      return [];
-    }
-    if (Array.isArray(request.actions) && request.actions.length > 0) {
-      return request.actions;
-    }
-    return [
-      {
-        id: "reject",
-        label: t("agentStream.permission.deny"),
-        behavior: "deny",
-        variant: "danger",
-        intent: "dismiss",
-      },
-      {
-        id: "accept",
-        label: isPlanRequest
-          ? t("agentStream.permission.implement")
-          : t("agentStream.permission.accept"),
-        behavior: "allow",
-        variant: "primary",
-      },
-    ];
-  }, [isPlanRequest, request, t]);
-
-  const planMarkdown = useMemo(() => {
-    if (!request) {
-      return undefined;
-    }
-    const planFromMetadata =
-      typeof request.metadata?.planText === "string" ? request.metadata.planText : undefined;
-    if (planFromMetadata) {
-      return planFromMetadata;
-    }
-    const candidate = request.input?.["plan"];
-    if (typeof candidate === "string") {
-      return candidate;
-    }
-    return undefined;
-  }, [request]);
-
   const permissionMutation = useMutation({
     mutationFn: async (input: {
       agentId: string;
@@ -1921,15 +1862,7 @@ function PermissionRequestCard({
     [handleResponse],
   );
 
-  const optionsContainerStyle = useMemo(
-    () => [
-      permissionStyles.optionsContainer,
-      !isMobile && permissionStyles.optionsContainerDesktop,
-    ],
-    [isMobile],
-  );
-
-  if (request.kind === "question") {
+  if (permission.request.kind === "question") {
     return (
       <QuestionFormCard
         permission={permission}
@@ -1939,14 +1872,101 @@ function PermissionRequestCard({
     );
   }
 
+  return (
+    <PermissionRequestCardView
+      request={permission.request}
+      error={permissionMutation.error?.message}
+      isResponding={isResponding}
+      respondingActionId={respondingActionId}
+      onActionPress={handleActionPress}
+    />
+  );
+}
+
+export function PermissionRequestCardView({
+  request,
+  error,
+  isResponding = false,
+  respondingActionId,
+  onActionPress,
+}: {
+  request: PendingPermission["request"];
+  error?: string;
+  isResponding?: boolean;
+  respondingActionId?: string | null;
+  onActionPress: (action: AgentPermissionAction) => void;
+}) {
+  const { t } = useTranslation();
+  const isMobile = useIsCompactFormFactor();
+
+  const isPlanRequest = request.kind === "plan";
+  const title = isPlanRequest
+    ? t("agentStream.permission.plan")
+    : (request.title ?? request.name ?? t("agentStream.permission.required"));
+  const description = request.description ?? "";
+  const resolvedToolCallDetail = useMemo(
+    () =>
+      request.detail ?? {
+        type: "unknown" as const,
+        input: request.input ?? null,
+        output: null,
+      },
+    [request.detail, request.input],
+  );
+  const resolvedActions = useMemo((): AgentPermissionAction[] => {
+    if (request.kind === "question") {
+      return [];
+    }
+    if (Array.isArray(request.actions) && request.actions.length > 0) {
+      return request.actions;
+    }
+    return [
+      {
+        id: "reject",
+        label: t("agentStream.permission.deny"),
+        behavior: "deny",
+        variant: "danger",
+        intent: "dismiss",
+      },
+      {
+        id: "accept",
+        label: isPlanRequest
+          ? t("agentStream.permission.implement")
+          : t("agentStream.permission.accept"),
+        behavior: "allow",
+        variant: "primary",
+      },
+    ];
+  }, [isPlanRequest, request, t]);
+
+  const planMarkdown = useMemo(() => {
+    if (!request) {
+      return undefined;
+    }
+    const planFromMetadata =
+      typeof request.metadata?.planText === "string" ? request.metadata.planText : undefined;
+    if (planFromMetadata) {
+      return planFromMetadata;
+    }
+    const candidate = request.input?.["plan"];
+    if (typeof candidate === "string") {
+      return candidate;
+    }
+    return undefined;
+  }, [request]);
+
+  const optionsContainerStyle = useMemo(
+    () => [
+      permissionStyles.optionsContainer,
+      !isMobile && permissionStyles.optionsContainerDesktop,
+    ],
+    [isMobile],
+  );
+
   const footer = (
     <>
-      {permissionMutation.error ? (
-        <Alert
-          variant="error"
-          description={permissionMutation.error.message}
-          testID="permission-request-error"
-        />
+      {error !== undefined ? (
+        <Alert variant="error" description={error} testID="permission-request-error" />
       ) : null}
       <Text testID="permission-request-question" style={permissionStyles.question}>
         {t("agentStream.permission.question")}
@@ -1972,7 +1992,7 @@ function PermissionRequestCard({
               isPrimary={isPrimary}
               Icon={Icon}
               testID={testID}
-              onPress={handleActionPress}
+              onPress={onActionPress}
             />
           );
         })}

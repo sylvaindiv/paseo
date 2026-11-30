@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Text } from "react-native";
+import { Pressable, Text } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   ArrowLeftToLine,
@@ -12,13 +12,7 @@ import {
   RotateCw,
   X,
 } from "lucide-react-native";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import type { WorkspaceTabMenuEntry } from "@/screens/workspace/workspace-tab-menu";
 import type { Theme } from "@/styles/theme";
 
@@ -33,11 +27,8 @@ const ThemedX = withUnistyles(X);
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
-function mobileTabMenuTriggerStyle({ open, pressed }: { open?: boolean; pressed?: boolean }) {
-  return [
-    styles.mobileTabMenuTrigger,
-    (Boolean(open) || Boolean(pressed)) && styles.mobileTabMenuTriggerActive,
-  ];
+function mobileTabMenuTriggerStyle({ pressed }: { pressed: boolean }) {
+  return [styles.mobileTabMenuTrigger, pressed && styles.mobileTabMenuTriggerActive];
 }
 
 function MobileTabDropdownMenuItem({
@@ -84,43 +75,42 @@ function MobileTabDropdownMenuItem({
   );
 }
 
+export interface MobileTabActionMenu {
+  title: string;
+  entries: WorkspaceTabMenuEntry[];
+}
+
+export function MobileTabMenuItems({ entries }: { entries: WorkspaceTabMenuEntry[] }) {
+  return entries.map((entry) =>
+    entry.kind === "separator" ? (
+      <DropdownMenuSeparator key={entry.key} />
+    ) : (
+      <MobileTabDropdownMenuItem key={entry.key} entry={entry} />
+    ),
+  );
+}
+
 export function MobileTabTrailingAccessory({
   menuTestIDBase,
   presentationLabel,
-  menuEntries,
+  onOpen,
 }: {
   menuTestIDBase: string;
   presentationLabel: string;
-  menuEntries: WorkspaceTabMenuEntry[];
+  onOpen: () => void;
 }): ReactElement {
   const { t } = useTranslation();
   return (
-    <DropdownMenu compactMode="sheet">
-      <DropdownMenuTrigger
-        testID={`${menuTestIDBase}-trigger`}
-        accessibilityRole="button"
-        accessibilityLabel={t("workspace.tabs.menu.openFor", { label: presentationLabel })}
-        hitSlop={8}
-        style={mobileTabMenuTriggerStyle}
-      >
-        <ThemedEllipsis size={14} uniProps={mutedColorMapping} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="bottom"
-        align="end"
-        width={220}
-        sheetTitle={presentationLabel}
-        testID={menuTestIDBase}
-      >
-        {menuEntries.map((entry) =>
-          entry.kind === "separator" ? (
-            <DropdownMenuSeparator key={entry.key} />
-          ) : (
-            <MobileTabDropdownMenuItem key={entry.key} entry={entry} />
-          ),
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Pressable
+      testID={`${menuTestIDBase}-trigger`}
+      accessibilityRole="button"
+      accessibilityLabel={t("workspace.tabs.menu.openFor", { label: presentationLabel })}
+      hitSlop={6}
+      style={mobileTabMenuTriggerStyle}
+      onPress={onOpen}
+    >
+      <ThemedEllipsis size={14} uniProps={mutedColorMapping} />
+    </Pressable>
   );
 }
 

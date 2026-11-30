@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
 import type { ActiveConnection } from "@/runtime/host-runtime";
-import { resolveWorkspaceScriptLink } from "./workspace-script-links";
+import { resolveWorkspaceBrowserLinks, resolveWorkspaceScriptLink } from "./workspace-script-links";
 
 const runningService: WorkspaceScriptPayload = {
   scriptName: "web",
@@ -201,5 +201,64 @@ describe("resolveWorkspaceScriptLink", () => {
       primary: null,
       targets: [],
     });
+  });
+});
+
+describe("resolveWorkspaceBrowserLinks", () => {
+  const local = { type: "directTcp", endpoint: "localhost:6767", display: "localhost" } as const;
+  const lan = { type: "directTcp", endpoint: "192.168.1.22:6767", display: "Mac" } as const;
+  const relay: ActiveConnection = {
+    type: "relay",
+    endpoint: "relay.paseo.sh:443",
+    display: "relay",
+  };
+  const service = [runningService];
+
+  it("opens the local computer’s port on a local browser and uses the computer’s address on the LAN", () => {
+    expect(
+      resolveWorkspaceBrowserLinks({
+        scripts: service,
+        activeConnection: local,
+        localBrowser: true,
+        canTunnel: false,
+      }),
+    ).toEqual([{ name: "web", url: "http://localhost:3000" }]);
+    expect(
+      resolveWorkspaceBrowserLinks({
+        scripts: service,
+        activeConnection: lan,
+        preferredKind: "paseo",
+        localBrowser: false,
+        canTunnel: false,
+      }),
+    ).toEqual([{ name: "web", url: "http://192.168.1.22:3000" }]);
+  });
+
+  it("only offers reachable aliases over the relay when the browser has no workspace tunnel", () => {
+    expect(
+      resolveWorkspaceBrowserLinks({
+        scripts: service,
+        activeConnection: relay,
+        localBrowser: false,
+        canTunnel: false,
+      }),
+    ).toEqual([]);
+    expect(
+      resolveWorkspaceBrowserLinks({
+        scripts: service,
+        activeConnection: relay,
+        localBrowser: false,
+        canTunnel: true,
+      }),
+    ).toEqual([{ name: "web", url: runningService.localProxyUrl }]);
+    const publicProxyUrl = "https://web.services.example.com";
+    expect(
+      resolveWorkspaceBrowserLinks({
+        scripts: [{ ...runningService, publicProxyUrl }],
+        activeConnection: relay,
+        localBrowser: false,
+        canTunnel: false,
+      }),
+    ).toEqual([{ name: "web", url: publicProxyUrl }]);
   });
 });

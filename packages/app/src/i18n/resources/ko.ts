@@ -521,6 +521,13 @@ export const ko: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "탭",
+      actions: "작업",
+      noScripts: "스크립트 없음",
+      noRunningServices: "실행 중인 서비스 없음",
+      noReachableService: "이 기기에서 열 수 있는 링크 없음",
+    },
     route: {
       loading: "워크스페이스 불러오는 중",
       connecting: "연결 중",

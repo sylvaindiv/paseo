@@ -152,7 +152,7 @@ interface ModelBrowserInput {
   selectedModel: string;
   isLoading: boolean;
   autoFocusSearch?: boolean;
-  /** Pinned above the provider list on the root view. `null` hides the section. */
+  /** Saved profiles shown in the root view. `null` hides the section. */
   profiles?: AgentProfilePicker | null;
   serverId?: string | null;
 }
@@ -193,7 +193,7 @@ interface ModelBrowserProps {
   /** Replaces provider rows only while the all-provider search is empty. */
   rootBrowseContent?: React.ReactNode;
   /** Hide the pinned Profiles section while still using rows for model matching. */
-  showProfilesSection?: boolean;
+  profilesAtEnd?: boolean;
   autoRouting?: { selected: boolean; onSelect: () => void };
 }
 
@@ -897,7 +897,7 @@ function AgentProfilePickerRowView({
 }
 
 /**
- * Pinned above the provider list. Rows are actions, not selections: applying a
+ * Rows are actions, not selections: applying a
  * profile writes its values into the composer and nothing stays bound to it, so
  * there is no checkmark and no active row to show.
  */
@@ -916,7 +916,7 @@ function AgentProfilesPickerSection({
     [onApplyProfile],
   );
   return (
-    <View style={styles.profilesContainer}>
+    <View style={styles.profilesContainer} testID="model-profiles-section">
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionHeadingText}>{t("modelSelector.profiles")}</Text>
         {onEditProfiles ? (
@@ -1092,10 +1092,12 @@ function IndependentModelList({
   rows,
   renderItem,
   header,
+  footer,
 }: {
   rows: ProviderSelectionModelRow[];
   renderItem: ({ item }: { item: ProviderSelectionModelRow }) => React.ReactElement;
   header?: React.ReactElement;
+  footer?: React.ReactElement;
 }) {
   return (
     <IndependentScrollBoundary>
@@ -1103,6 +1105,7 @@ function IndependentModelList({
         data={rows}
         renderItem={renderItem}
         ListHeaderComponent={header}
+        ListFooterComponent={footer}
         keyExtractor={getModelRowKey}
         style={styles.virtualizedModelList}
         keyboardShouldPersistTaps="handled"
@@ -1149,6 +1152,7 @@ function ModelRowList({
   onSelect,
   showProviderLabel = false,
   header,
+  footer,
   scrolling,
   profiledLookup,
   onCreateProfile,
@@ -1162,6 +1166,7 @@ function ModelRowList({
   onSelect: (provider: string, modelId: string) => void;
   showProviderLabel?: boolean;
   header?: React.ReactElement;
+  footer?: React.ReactElement;
   scrolling: "sheet" | "independent";
   profiledLookup: Map<string, AgentProfilePickerRowModel[]>;
   onCreateProfile?: (seed: AgentProfileSeed) => void;
@@ -1198,7 +1203,9 @@ function ModelRowList({
   const keyExtractor = useCallback((row: ProviderSelectionModelRow) => row.favoriteKey, []);
 
   if (scrolling === "independent") {
-    return <IndependentModelList rows={rows} renderItem={renderItem} header={header} />;
+    return (
+      <IndependentModelList rows={rows} renderItem={renderItem} header={header} footer={footer} />
+    );
   }
 
   if (isCompact && isNative) {
@@ -1207,6 +1214,7 @@ function ModelRowList({
         data={rows}
         renderItem={renderItem}
         ListHeaderComponent={header}
+        ListFooterComponent={footer}
         keyExtractor={keyExtractor}
         style={styles.virtualizedModelList}
         keyboardShouldPersistTaps="handled"
@@ -1222,6 +1230,7 @@ function ModelRowList({
       {rows.map((row) => (
         <View key={row.favoriteKey}>{renderItem({ item: row })}</View>
       ))}
+      {footer}
     </View>
   );
 }
@@ -1279,7 +1288,7 @@ function ProviderModelBrowserContent({
   onCreateProfile,
   onEditProfile,
   profiledLookup,
-  showProfilesSection = true,
+  profilesAtEnd,
   onRetryProvider,
   isRetryingProvider,
   scrolling,
@@ -1298,7 +1307,7 @@ function ProviderModelBrowserContent({
   onCreateProfile?: (seed: AgentProfileSeed) => void;
   onEditProfile?: (profileId: string) => void;
   profiledLookup: Map<string, AgentProfilePickerRowModel[]>;
-  showProfilesSection?: boolean;
+  profilesAtEnd?: boolean;
   onRetryProvider?: (provider: AgentProvider) => void;
   isRetryingProvider: boolean;
   scrolling: "sheet" | "independent";
@@ -1312,24 +1321,20 @@ function ProviderModelBrowserContent({
     () => profiles?.rows.filter((row) => row.provider === view.providerId) ?? [],
     [profiles, view.providerId],
   );
-  const profileHeader = useMemo(
+  const profileSection = useMemo(
     () =>
-      normalizedQuery.length === 0 && showProfilesSection && profiles ? (
+      normalizedQuery.length === 0 && profiles ? (
         <AgentProfilesPickerContent
           rows={providerProfileRows}
           onApplyProfile={onApplyProfile}
           onEditProfiles={onEditProfiles}
         />
       ) : undefined,
-    [
-      normalizedQuery,
-      onApplyProfile,
-      onEditProfiles,
-      profiles,
-      providerProfileRows,
-      showProfilesSection,
-    ],
+    [normalizedQuery, onApplyProfile, onEditProfiles, profiles, providerProfileRows],
   );
+  const [profileHeader, profileFooter] = profilesAtEnd
+    ? [undefined, profileSection]
+    : [profileSection, undefined];
   const listHeader =
     normalizedQuery.length === 0 && (header || profileHeader) ? (
       <>
@@ -1361,7 +1366,14 @@ function ProviderModelBrowserContent({
     );
   }
   if (visibleRows.length === 0) {
-    return listHeader ?? <ModelSearchEmptyState />;
+    return listHeader || profileFooter ? (
+      <>
+        {listHeader}
+        {profileFooter}
+      </>
+    ) : (
+      <ModelSearchEmptyState />
+    );
   }
   return (
     <ModelRowList
@@ -1371,6 +1383,7 @@ function ProviderModelBrowserContent({
       selectedModel={selectedModel}
       onSelect={onSelect}
       header={listHeader}
+      footer={profileFooter}
       scrolling={scrolling}
       profiledLookup={profiledLookup}
       onCreateProfile={onCreateProfile}
@@ -1400,7 +1413,7 @@ function ModelBrowserContent({
   scrolling,
   searchAllOnFocus,
   rootBrowseContent,
-  showProfilesSection = true,
+  profilesAtEnd,
   autoRouting,
 }: ModelBrowserContentProps) {
   const { t } = useTranslation();
@@ -1459,7 +1472,7 @@ function ModelBrowserContent({
         onCreateProfile={onCreateProfile}
         onEditProfile={onEditProfile}
         profiledLookup={profiledLookup}
-        showProfilesSection={showProfilesSection}
+        profilesAtEnd={profilesAtEnd}
         onRetryProvider={onRetryProvider}
         isRetryingProvider={isRetryingProvider}
         scrolling={scrolling}
@@ -1496,32 +1509,37 @@ function ModelBrowserContent({
     );
   }
 
+  const profileSection = profiles ? (
+    <AgentProfilesPickerContent
+      rows={profiles.rows}
+      onApplyProfile={onApplyProfile}
+      onEditProfiles={onEditProfiles}
+    />
+  ) : null;
+  const [leadingProfiles, trailingProfiles] = profilesAtEnd
+    ? [null, profileSection]
+    : [profileSection, null];
   const allProvidersContent = (
     <View>
       {autoRoutingRow}
-      {showProfilesSection && profiles ? (
-        <AgentProfilesPickerContent
-          rows={profiles.rows}
-          onApplyProfile={onApplyProfile}
-          onEditProfiles={onEditProfiles}
-        />
+      {rootBrowseContent}
+      {leadingProfiles}
+      {!rootBrowseContent && providers.length > 0 ? (
+        <View>
+          {profileSection ? (
+            <View style={styles.sectionHeading}>
+              <Text style={styles.sectionHeadingText}>{t("modelSelector.providers")}</Text>
+            </View>
+          ) : null}
+          <GroupedProviderRows
+            providers={providers}
+            serverId={serverId}
+            onDrillDown={onDrillDown}
+          />
+        </View>
       ) : null}
-      {rootBrowseContent ??
-        (providers.length > 0 ? (
-          <View>
-            {showProfilesSection && profiles ? (
-              <View style={styles.sectionHeading}>
-                <Text style={styles.sectionHeadingText}>{t("modelSelector.providers")}</Text>
-              </View>
-            ) : null}
-            <GroupedProviderRows
-              providers={providers}
-              serverId={serverId}
-              onDrillDown={onDrillDown}
-            />
-          </View>
-        ) : null)}
       {!hasResults ? <ModelSearchEmptyState /> : null}
+      {trailingProfiles}
     </View>
   );
 
@@ -1556,7 +1574,7 @@ export function ModelBrowser({
   scrolling = "sheet",
   searchAllOnFocus = false,
   rootBrowseContent,
-  showProfilesSection,
+  profilesAtEnd,
   autoRouting,
 }: ModelBrowserProps) {
   return (
@@ -1580,7 +1598,7 @@ export function ModelBrowser({
       scrolling={scrolling}
       searchAllOnFocus={searchAllOnFocus}
       rootBrowseContent={rootBrowseContent}
-      showProfilesSection={showProfilesSection}
+      profilesAtEnd={profilesAtEnd}
       autoRouting={autoRouting}
     />
   );

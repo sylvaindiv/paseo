@@ -118,6 +118,10 @@ window.addEventListener("pagehide", () => {
 try {
   const program = artifactProgram(config.html);
   render(program.markup);
+  if (program.scripts.length > 0) {
+    // Keep the sanitized base styles before the replaceable styles from each draw.
+    document.head.append(...root.querySelectorAll("style"));
+  }
   worker.postMessage({ type: "init", scripts: program.scripts, initial: config.initial });
 } catch {
   fail();

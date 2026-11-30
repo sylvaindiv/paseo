@@ -11,14 +11,8 @@ async function fetchAgentTitle(client: SeedDaemonClient, agentId: string): Promi
   return result.entries.find((entry) => entry.agent.id === agentId)?.agent.title ?? null;
 }
 
-/**
- * Compact "sessions dropdown" rename path. The desktop rename specs drive the right-click
- * `workspace-tab-context-*` menu, which portals into overlay-root and was never broken. This
- * exercises the tab switcher's per-session actions on a phone-sized viewport — the path that
- * regressed when the actions menu presented as a popover instead of a bottom sheet.
- */
 test.describe("Workspace session rename (compact tab switcher)", () => {
-  test("renames an agent session from the switcher's per-session actions sheet", async ({
+  test("renames an agent session from the switcher's per-session actions menu", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -36,16 +30,11 @@ test.describe("Workspace session rename (compact tab switcher)", () => {
         timeout: 30_000,
       });
 
-      // Open the sessions dropdown (a bottom sheet on compact).
-      await page.getByRole("button", { name: /Switch tabs/ }).click();
-      await expect(page.getByRole("button", { name: "Bottom sheet backdrop" }).first()).toBeVisible(
-        {
-          timeout: 10_000,
-        },
-      );
+      const switcher = page.getByTestId("workspace-tab-switcher-trigger");
+      const tabsMenu = page.getByTestId("mobile-bar-tabs-menu");
+      await switcher.click();
+      await expect(tabsMenu).toBeVisible();
 
-      // Open this session's "…" actions. Before the fix this tried to open a popover-Modal
-      // that never surfaced over the sheet on native; it now opens as a stacked sheet.
       const menuBase = `workspace-tab-menu-agent_${session.agentId}`;
       const actionsTrigger = page.getByTestId(`${menuBase}-trigger`);
       await expect(actionsTrigger).toBeVisible({ timeout: 15_000 });
@@ -65,10 +54,43 @@ test.describe("Workspace session rename (compact tab switcher)", () => {
       await renameModalSubmit(page, modalPrefix).click();
 
       await expect(input).toHaveCount(0, { timeout: 15_000 });
-      await expect(page.getByTestId("workspace-tab-switcher-trigger")).toContainText(renamed, {
-        timeout: 15_000,
-      });
+      if (!(await tabsMenu.isVisible())) await switcher.click();
+      await expect(tabsMenu.getByText(renamed, { exact: true })).toBeVisible();
       await expect.poll(() => fetchAgentTitle(session.client, session.agentId)).toBe(renamed);
+    } finally {
+      await session.cleanup();
+    }
+  });
+
+  test("keeps the bar available in Projects and Schedules and opens new tabs", async ({ page }) => {
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    const session = await seedMockAgentWorkspace({
+      repoPrefix: "mobile-navigation-",
+      title: "Mobile navigation",
+    });
+    try {
+      await openAgentRoute(page, session);
+      const bar = page.getByTestId("workspace-mobile-bar");
+      await expect(bar).toBeVisible();
+      await bar.getByTestId("mobile-bar-projects").click();
+      await expect(page.getByTestId("sidebar-schedules")).toBeVisible();
+      await expect(page.getByTestId("sidebar-sessions")).toHaveCount(0);
+      await expect(page.getByTestId("sidebar-search")).toHaveCount(0);
+      await expect(page.getByTestId("sidebar-global-new-workspace")).toHaveCount(0);
+      await page.getByTestId("sidebar-schedules").click();
+      await expect(page).toHaveURL(/\/schedules$/);
+      await expect(bar).toBeVisible();
+      await bar.getByTestId("mobile-bar-tabs").click();
+      await expect(page).toHaveURL(new RegExp(`/workspace/${session.workspaceId}`));
+      const tabsMenu = page.getByTestId("mobile-bar-tabs-menu");
+      const newTab = tabsMenu.getByTestId("mobile-bar-new-tab");
+      await expect(tabsMenu.getByRole("menuitem").last()).toBeVisible();
+      await expect(newTab).toHaveText("New tab");
+      await newTab.click();
+      await page.getByTestId("workspace-new-tab-menu-agent").click();
+      await expect(
+        page.getByTestId("combined-model-selector").filter({ visible: true }),
+      ).toHaveCount(1);
     } finally {
       await session.cleanup();
     }

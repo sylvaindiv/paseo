@@ -517,6 +517,13 @@ export const en = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "Tabs",
+      actions: "Actions",
+      noScripts: "No scripts",
+      noRunningServices: "No services running",
+      noReachableService: "No link available on this device",
+    },
     route: {
       loading: "Loading workspace",
       connecting: "Connecting",

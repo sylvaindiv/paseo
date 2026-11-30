@@ -1,6 +1,6 @@
-import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
-import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
-import { Check, CircleAlert } from "lucide-react-native";
+import { useMemo, type ReactElement, type ReactNode } from "react";
+import { Text, View } from "react-native";
+import { CircleAlert } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import invariant from "tiny-invariant";
@@ -10,6 +10,7 @@ import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getStatusDotColor } from "@/utils/status-dot-color";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { StatusRing } from "@/components/status-ring";
 import { getStatusRingOffset } from "@/components/status-ring/geometry";
 import {
@@ -131,9 +132,7 @@ interface WorkspaceTabIconProps {
   backdrop: SurfaceBackdrop;
 }
 
-const ThemedCheckIcon = withUnistyles(Check);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
-const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const needsInputAlertMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
   fill: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
@@ -195,77 +194,52 @@ export function WorkspaceTabIcon({
 interface WorkspaceTabOptionRowProps {
   presentation: WorkspaceTabPresentation;
   selected: boolean;
-  active: boolean;
   onPress: () => void;
+  testID: string;
   trailingAccessory?: ReactNode;
 }
 
 export function WorkspaceTabOptionRow({
   presentation,
   selected,
-  active,
   onPress,
+  testID,
   trailingAccessory,
 }: WorkspaceTabOptionRowProps): ReactElement {
   const { t } = useTranslation();
-  const isOptionActive = useCallback(
-    ({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) =>
-      Boolean(hovered) || pressed || active,
-    [active],
+  const leading = useMemo(
+    () => <WorkspaceTabIcon presentation={presentation} active={selected} backdrop="surface0" />,
+    [presentation, selected],
   );
-  const pressableStyle = useCallback(
-    (state: PressableStateCallbackType & { hovered?: boolean }) => [
-      styles.optionMainPressable,
-      isOptionActive(state) && styles.optionRowActive,
-    ],
-    [isOptionActive],
-  );
-  const optionRowStyle = useMemo(
-    () => [styles.optionRow, active && styles.optionRowActive],
-    [active],
+  const trailing = useMemo(
+    () =>
+      presentation.modified ? (
+        <View style={styles.optionModifiedDot} accessibilityLabel={t("workspace.tabs.modified")} />
+      ) : null,
+    [presentation.modified, t],
   );
   return (
-    <View style={optionRowStyle}>
-      <Pressable onPress={onPress} style={pressableStyle}>
-        {(state) => {
-          const optionActive = isOptionActive(state);
-          return (
-            <>
-              <View style={styles.optionLeadingSlot}>
-                <WorkspaceTabIcon
-                  presentation={presentation}
-                  active={selected || active}
-                  backdrop={optionActive ? "surface1" : "surface0"}
-                />
-              </View>
-              <View style={styles.optionContent}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.optionLabel,
-                    presentation.requiresAttention && styles.optionLabelUnread,
-                  ]}
-                >
-                  {presentation.titleState === "loading"
-                    ? t("workspace.tabs.loading")
-                    : presentation.label}
-                </Text>
-              </View>
-            </>
-          );
-        }}
-      </Pressable>
-      {presentation.modified ? (
-        <View style={styles.optionModifiedDot} accessibilityLabel={t("workspace.tabs.modified")} />
-      ) : null}
-      {selected ? (
-        <View style={styles.optionTrailingSlot}>
-          <ThemedCheckIcon size={16} uniProps={mutedColorMapping} />
-        </View>
-      ) : null}
-      {trailingAccessory ? (
-        <View style={styles.optionTrailingAccessorySlot}>{trailingAccessory}</View>
-      ) : null}
+    <View style={styles.optionRow}>
+      <View style={styles.optionMenuItem}>
+        <DropdownMenuItem
+          testID={testID}
+          selected={selected}
+          showSelectedCheck
+          onSelect={onPress}
+          leading={leading}
+          trailing={trailing}
+        >
+          <Text
+            numberOfLines={1}
+            style={[styles.optionLabel, presentation.requiresAttention && styles.optionLabelUnread]}
+          >
+            {presentation.titleState === "loading"
+              ? t("workspace.tabs.loading")
+              : presentation.label}
+          </Text>
+        </DropdownMenuItem>
+      </View>
+      {trailingAccessory}
     </View>
   );
 }
@@ -317,34 +291,10 @@ const styles = StyleSheet.create((theme) => ({
   optionRow: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 36,
-    gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[1],
-    paddingVertical: theme.spacing[1],
-    borderRadius: 0,
-    marginHorizontal: theme.spacing[1],
-    marginBottom: theme.spacing[1],
   },
-  optionMainPressable: {
+  optionMenuItem: {
     flex: 1,
     minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[2],
-    paddingVertical: theme.spacing[2],
-  },
-  optionRowActive: {
-    backgroundColor: theme.colors.surface1,
-  },
-  optionLeadingSlot: {
-    width: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  optionContent: {
-    flex: 1,
-    flexShrink: 1,
   },
   optionLabel: {
     fontSize: theme.fontSize.base,
@@ -353,19 +303,10 @@ const styles = StyleSheet.create((theme) => ({
   optionLabelUnread: {
     fontWeight: theme.fontWeight.bold,
   },
-  optionTrailingSlot: {
-    width: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   optionModifiedDot: {
     width: 8,
     height: 8,
     borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.foregroundMuted,
-  },
-  optionTrailingAccessorySlot: {
-    alignItems: "center",
-    justifyContent: "center",
   },
 }));

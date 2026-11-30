@@ -160,7 +160,7 @@ function SessionRowTrailingAttention({
   );
 }
 
-function SessionRow({
+export function SessionRow({
   agent,
   search,
   isMobile,

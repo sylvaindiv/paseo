@@ -524,6 +524,13 @@ export const ru: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "Вкладки",
+      actions: "Действия",
+      noScripts: "Нет скриптов",
+      noRunningServices: "Нет запущенных сервисов",
+      noReachableService: "На этом устройстве нет доступных ссылок",
+    },
     route: {
       loading: "Загрузка рабочего пространства",
       connecting: "Подключение",

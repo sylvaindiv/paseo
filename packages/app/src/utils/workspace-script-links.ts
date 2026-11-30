@@ -1,5 +1,6 @@
 import { parseHostPort } from "@getpaseo/protocol/daemon-endpoints";
 import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
+import { isHttpUrl } from "@/utils/http-url";
 import type { ActiveConnection } from "@/runtime/host-runtime";
 
 export type WorkspaceScriptLinkKind = "public" | "paseo" | "direct";
@@ -16,7 +17,10 @@ export interface ResolvedWorkspaceScriptLink {
 }
 
 function isLoopbackHost(host: string): boolean {
-  const normalizedHost = host.trim().toLowerCase();
+  const normalizedHost = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1");
   return (
     normalizedHost === "localhost" || normalizedHost === "127.0.0.1" || normalizedHost === "::1"
   );
@@ -108,4 +112,32 @@ export function resolveWorkspaceScriptLink(input: {
       null,
     targets,
   };
+}
+
+export function resolveWorkspaceBrowserLinks({
+  scripts,
+  activeConnection,
+  preferredKind,
+  localBrowser,
+  canTunnel,
+}: {
+  scripts: readonly WorkspaceScriptPayload[];
+  activeConnection: ActiveConnection | null;
+  preferredKind?: WorkspaceScriptLinkKind | null;
+  localBrowser: boolean;
+  canTunnel: boolean;
+}): Array<{ name: string; url: string }> {
+  const allowLoopback = canTunnel || (localBrowser && isLocalDaemonConnection(activeConnection));
+
+  return scripts.flatMap((script) => {
+    const { primary, targets } = resolveWorkspaceScriptLink({ script, activeConnection });
+    const reachable = targets.filter(
+      ({ url }) => isHttpUrl(url) && (allowLoopback || !isLocalOnlyUrl(url)),
+    );
+    const target =
+      reachable.find(({ kind }) => kind === preferredKind) ??
+      reachable.find(({ url }) => url === primary?.url) ??
+      reachable[0];
+    return target ? [{ name: script.scriptName, url: target.url }] : [];
+  });
 }

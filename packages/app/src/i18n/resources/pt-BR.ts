@@ -524,6 +524,13 @@ export const ptBR: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "Abas",
+      actions: "Ações",
+      noScripts: "Nenhum script",
+      noRunningServices: "Nenhum serviço em execução",
+      noReachableService: "Nenhum link acessível neste dispositivo",
+    },
     route: {
       loading: "Carregando workspace",
       connecting: "Conectando",

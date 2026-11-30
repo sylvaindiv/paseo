@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../support/fixtures";
+import { seedAgentProfiles } from "../support/helpers/agent-profiles";
 import { expectComposerVisible } from "../support/helpers/composer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 
@@ -72,12 +73,6 @@ async function closeBottomSheetWithBackdrop(page: Page) {
   await expect(backdrop).not.toBeVisible({ timeout: 1_000 });
 }
 
-async function openTabSwitcher(page: Page) {
-  const trigger = page.getByRole("button", { name: /Switch tabs/ });
-  await trigger.click();
-  await expectBottomSheetOpen(page);
-}
-
 async function openModelSelector(page: Page) {
   await page.getByRole("button", { name: /Select model/ }).click();
   await expectBottomSheetOpen(page);
@@ -97,10 +92,14 @@ async function dismissStackedModelPickerWithBackdrop(page: Page) {
 }
 
 async function openAndCloseTabSwitcherTwice(page: Page) {
-  await openTabSwitcher(page);
-  await closeBottomSheetWithBackdrop(page);
-  await openTabSwitcher(page);
-  await closeBottomSheetWithBackdrop(page);
+  const trigger = page.getByTestId("workspace-tab-switcher-trigger");
+  const menu = page.getByTestId("mobile-bar-tabs-menu");
+  for (let index = 0; index < 2; index += 1) {
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  }
 }
 
 async function openAndCloseModelSelectorTwice(page: Page) {
@@ -111,6 +110,49 @@ async function openAndCloseModelSelectorTwice(page: Page) {
 }
 
 test.describe("mobile bottom sheet reopen", () => {
+  test("the mobile model list ends with saved profiles", async ({ page }) => {
+    const seed = await seedAgentProfiles([
+      {
+        id: "mobile-model-profile",
+        name: "Mobile model profile",
+        provider: "mock",
+        model: "one-minute-stream",
+      },
+    ]);
+    try {
+      const session = await openMockAgentAtMobileBreakpoint(page);
+      try {
+        await openModelSelector(page);
+        await page.getByTestId("agent-controls-model").click();
+        const picker = page.getByTestId("agent-controls-model-browser-viewport");
+        const rows = picker.getByTestId(/^model-row-/);
+        const profile = picker.getByTestId("model-profile-row-mobile-model-profile");
+        await expect(rows.first()).toBeVisible();
+        await profile.scrollIntoViewIfNeeded();
+        await expect(profile).toBeInViewport();
+        expect(
+          await rows.last().evaluate((row) => {
+            const sheet = row.closest('[data-testid="agent-controls-model-browser-viewport"]');
+            const profiles = sheet?.querySelector('[data-testid="model-profiles-section"]');
+            return (
+              !!profiles &&
+              (row.compareDocumentPosition(profiles) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+            );
+          }),
+        ).toBe(true);
+        await profile.click();
+        await expect(picker).not.toBeVisible();
+        await expect(page.getByRole("button", { name: /Select model/ })).toContainText(
+          "One minute stream",
+        );
+      } finally {
+        await session.cleanup();
+      }
+    } finally {
+      await seed.restore();
+    }
+  });
+
   test("sheets reopen and model search returns to configuration", async ({ page }) => {
     const session = await openMockAgentAtMobileBreakpoint(page);
     try {

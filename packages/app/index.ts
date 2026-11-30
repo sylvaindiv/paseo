@@ -1,3 +1,7 @@
+// xterm/headless reads navigator while the workspace modules load.
+import { polyfillNavigator } from "./src/polyfills/navigator";
+polyfillNavigator();
+
 // Polyfill crypto.randomUUID for React Native before any other imports
 import { polyfillCrypto } from "./src/polyfills/crypto";
 polyfillCrypto();

@@ -520,6 +520,13 @@ export const ar: TranslationResources = {
     },
   },
   workspace: {
+    mobileNavigation: {
+      tabs: "علامات التبويب",
+      actions: "الإجراءات",
+      noScripts: "لا توجد برامج نصية",
+      noRunningServices: "لا توجد خدمات قيد التشغيل",
+      noReachableService: "لا يوجد رابط متاح على هذا الجهاز",
+    },
     route: {
       loading: "جارٍ تحميل مساحة العمل",
       connecting: "الاتصال",

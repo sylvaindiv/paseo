@@ -51,9 +51,11 @@ function LaunchItemIcon({ item }: { item: WorkspaceTabLaunchItem }): ReactElemen
 function WorkspaceNewTabMenuItem({
   item,
   paneId,
+  onLaunch,
 }: {
   item: WorkspaceTabLaunchItem;
   paneId?: string;
+  onLaunch?: () => void;
 }) {
   const leading = useMemo(() => <LaunchItemIcon item={item} />, [item]);
   const trailing = useMemo(
@@ -61,7 +63,10 @@ function WorkspaceNewTabMenuItem({
       item.shortcutActionId ? <LaunchItemShortcut actionId={item.shortcutActionId} /> : undefined,
     [item.shortcutActionId],
   );
-  const handleSelect = useCallback(() => item.launch({ kind: "open", paneId }), [item, paneId]);
+  const handleSelect = useCallback(() => {
+    item.launch({ kind: "open", paneId });
+    onLaunch?.();
+  }, [item, onLaunch, paneId]);
 
   return (
     <DropdownMenuItem
@@ -81,19 +86,23 @@ function LaunchItemShortcut({ actionId }: { actionId: string }) {
   return keys ? <Shortcut chord={keys} /> : null;
 }
 
-export function WorkspaceNewTabMenuContent({
+interface WorkspaceNewTabMenuItemsProps {
+  serverId: string;
+  purpose: WorkspaceTabLaunchPurpose;
+  host: PaneHost;
+  panePanelKinds?: readonly WorkspaceTabTarget["kind"][];
+  paneId?: string;
+  onLaunch?: () => void;
+}
+
+export function WorkspaceNewTabMenuItems({
   serverId,
   purpose,
   host,
   panePanelKinds,
   paneId,
-}: {
-  serverId: string;
-  purpose: WorkspaceTabLaunchPurpose;
-  host: PaneHost;
-  panePanelKinds: readonly WorkspaceTabTarget["kind"][];
-  paneId?: string;
-}) {
+  onLaunch,
+}: WorkspaceNewTabMenuItemsProps) {
   const groups = useWorkspaceTabLaunchCatalog({
     serverId,
     purpose,
@@ -102,6 +111,29 @@ export function WorkspaceNewTabMenuContent({
     panePanelKinds,
   });
 
+  return groups.map((group, index) => (
+    <View key={group.id}>
+      {index > 0 ? <DropdownMenuSeparator /> : null}
+      {group.label ? <DropdownMenuLabel>{group.label}</DropdownMenuLabel> : null}
+      {group.items.map((item) => (
+        <WorkspaceNewTabMenuItem key={item.id} item={item} paneId={paneId} onLaunch={onLaunch} />
+      ))}
+      {group.accessory ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            testID={`workspace-new-tab-menu-${group.accessory.id}`}
+            onSelect={group.accessory.run}
+          >
+            {group.accessory.label}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+    </View>
+  ));
+}
+
+export function WorkspaceNewTabMenuContent(props: WorkspaceNewTabMenuItemsProps) {
   return (
     <DropdownMenuContent
       side="bottom"
@@ -110,26 +142,7 @@ export function WorkspaceNewTabMenuContent({
       minWidth={200}
       testID="workspace-new-tab-menu"
     >
-      {groups.map((group, index) => (
-        <View key={group.id}>
-          {index > 0 ? <DropdownMenuSeparator /> : null}
-          {group.label ? <DropdownMenuLabel>{group.label}</DropdownMenuLabel> : null}
-          {group.items.map((item) => (
-            <WorkspaceNewTabMenuItem key={item.id} item={item} paneId={paneId} />
-          ))}
-          {group.accessory ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                testID={`workspace-new-tab-menu-${group.accessory.id}`}
-                onSelect={group.accessory.run}
-              >
-                {group.accessory.label}
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </View>
-      ))}
+      <WorkspaceNewTabMenuItems {...props} />
     </DropdownMenuContent>
   );
 }

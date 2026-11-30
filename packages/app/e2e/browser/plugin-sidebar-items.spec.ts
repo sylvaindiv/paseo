@@ -224,6 +224,7 @@ test.describe("Plugin sidebar items", () => {
 
     await test.step("on a compact layout the popover is a bottom sheet", async () => {
       await page.setViewportSize(COMPACT);
+      await page.goto("/open-project");
       await page.getByRole("button", { name: "Open menu", exact: true }).first().click();
       const compactSync = footerItem(page, SHOWCASE_PLUGIN_ID, "sync");
       await expect(compactSync).toBeInViewport();
@@ -426,6 +427,7 @@ test.describe("Plugin sidebar items", () => {
 
     await test.step("the compact sidebar shows the same group", async () => {
       await page.setViewportSize(COMPACT);
+      await page.goto("/open-project");
       await page.getByRole("button", { name: "Open menu", exact: true }).first().click();
       await expect(botRow(page, "bot-1")).toBeInViewport();
       await expect(botRow(page, "status")).toBeInViewport();

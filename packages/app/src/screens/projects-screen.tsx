@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { ChevronRight } from "lucide-react-native";
@@ -108,13 +108,42 @@ interface ProjectRowProps {
 
 function ProjectRow({ project, host, isFirst, icon }: ProjectRowProps) {
   const { t } = useTranslation();
-  const { theme } = useUnistyles();
   const { viewKey } = project;
   const { projectName } = host;
   const handleNavigate = useCallback(() => {
     openProjectSettings(host.serverId, host.projectId);
   }, [host.projectId, host.serverId]);
 
+  return (
+    <ProjectRowView
+      viewKey={viewKey}
+      projectName={projectName}
+      isFirst={isFirst}
+      icon={icon}
+      onPress={handleNavigate}
+      accessibilityLabel={t("settings.projectList.editProject", { projectName })}
+    />
+  );
+}
+
+export function ProjectRowView({
+  viewKey,
+  projectName,
+  isFirst,
+  icon,
+  onPress,
+  accessibilityLabel,
+  trailing,
+}: {
+  viewKey: string;
+  projectName: string;
+  isFirst: boolean;
+  icon?: ProjectIconRenderData;
+  onPress: () => void;
+  accessibilityLabel: string;
+  trailing?: ReactNode;
+}) {
+  const { theme } = useUnistyles();
   const rowStyle = useCallback(
     ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
       settingsStyles.row,
@@ -129,9 +158,9 @@ function ProjectRow({ project, host, isFirst, icon }: ProjectRowProps) {
   return (
     <Pressable
       style={rowStyle}
-      onPress={handleNavigate}
+      onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={t("settings.projectList.editProject", { projectName })}
+      accessibilityLabel={accessibilityLabel}
       testID={`project-row-${viewKey}`}
     >
       <View style={styles.rowMain}>
@@ -142,6 +171,7 @@ function ProjectRow({ project, host, isFirst, icon }: ProjectRowProps) {
           {projectName}
         </Text>
       </View>
+      {trailing}
       <ChevronRight size={theme.iconSize.sm} color={theme.colors.foregroundMuted} />
     </Pressable>
   );
