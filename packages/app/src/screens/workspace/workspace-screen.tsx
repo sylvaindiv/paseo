@@ -215,7 +215,7 @@ import {
 } from "@/panels/panel-instance-attributes";
 import { findAdjacentPane } from "@/utils/split-navigation";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
-import { getIsElectron, isNative, isWeb } from "@/constants/platform";
+import { getIsElectron, getIsElectronMac, isNative, isWeb } from "@/constants/platform";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import { buildHostRootRoute, buildSettingsHostRoute } from "@/utils/host-routes";
 import { useWorkspaceTerminals } from "@/screens/workspace/terminals/use-workspace-terminals";
@@ -517,12 +517,30 @@ function ResolvedMobileActiveTabTrigger({
   );
 }
 
+function setWorkspaceDocumentTitle(title: string, projectName: string | undefined) {
+  const project = projectName?.trim();
+  if (!getIsElectronMac() || !project) {
+    document.title = title;
+    return;
+  }
+  // Things Local reads the project from the native title of the focused window.
+  document.title = `Paseo · ${JSON.stringify(project)} · ${title}`;
+  const publishedTitle = document.title;
+  return () => {
+    if (document.title === publishedTitle) {
+      document.title = title;
+    }
+  };
+}
+
 function WorkspaceDocumentTitleEffect({
   label,
   titleState,
+  projectName,
 }: {
   label: string;
   titleState: "ready" | "loading";
+  projectName: string | undefined;
 }) {
   const { t } = useTranslation();
   useEffect(() => {
@@ -530,11 +548,12 @@ function WorkspaceDocumentTitleEffect({
       return;
     }
     const resolvedLabel = label.trim();
-    document.title =
+    const title =
       titleState === "loading"
         ? t("workspace.tabs.loading")
         : resolvedLabel || t("workspace.tabs.fallback.workspace");
-  }, [label, titleState, t]);
+    return setWorkspaceDocumentTitle(title, projectName);
+  }, [label, projectName, titleState, t]);
 
   return null;
 }
@@ -1469,11 +1488,13 @@ function WorkspaceDocumentTitleEffectSlot({
   serverId,
   workspaceId,
   isRouteFocused,
+  projectName,
 }: {
   tab: WorkspaceTabDescriptor | null;
   serverId: string;
   workspaceId: string;
   isRouteFocused: boolean;
+  projectName: string | undefined;
 }) {
   if (!isRouteFocused || !isWeb || !tab) {
     return null;
@@ -1485,6 +1506,7 @@ function WorkspaceDocumentTitleEffectSlot({
         <WorkspaceDocumentTitleEffect
           label={presentation.label}
           titleState={presentation.titleState}
+          projectName={projectName}
         />
       )}
     </WorkspaceTabPresentationResolver>
@@ -1882,6 +1904,8 @@ function WorkspaceScreenContent({
     hasHydratedWorkspaces,
     recovery: workspaceRecovery.state,
   });
+  const windowProjectName =
+    workspaceRouteState.kind === "ready" ? workspaceDescriptor?.projectDisplayName : undefined;
   const workspaceHeaderCheckoutState = buildWorkspaceHeaderCheckoutState({
     isCheckoutStatusLoading,
     isError: checkoutQuery.isError,
@@ -3841,8 +3865,8 @@ function WorkspaceScreenContent({
     if (!isRouteFocused || isNative || typeof document === "undefined" || activeTabDescriptor) {
       return;
     }
-    document.title = "Workspace";
-  }, [activeTabDescriptor, isRouteFocused]);
+    return setWorkspaceDocumentTitle("Workspace", windowProjectName);
+  }, [activeTabDescriptor, isRouteFocused, windowProjectName]);
   const buildPaneContentModel = useCallback(
     (input: {
       tab: WorkspaceTabDescriptor;
@@ -4545,6 +4569,7 @@ function WorkspaceScreenContent({
           serverId={normalizedServerId}
           workspaceId={normalizedWorkspaceId}
           isRouteFocused={isRouteFocused}
+          projectName={windowProjectName}
         />
         <View style={styles.threePaneRow}>
           <FloatingPanelPortalHostNameProvider hostName={workspaceFloatingPanelPortalHostName}>
