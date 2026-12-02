@@ -47,7 +47,7 @@ const display = {
   ],
 };
 ipcMain.handle("paseo:agent-widget:ready", () => display);
-ipcMain.handle("paseo:agent-widget:resize", () => undefined);
+ipcMain.handle("paseo:agent-widget:height", () => undefined);
 ipcMain.handle("paseo:agent-widget:action", () => {
   throw new Error("Verification must not execute actions");
 });
@@ -81,15 +81,18 @@ app
     const header = await win.webContents.executeJavaScript(`({
       color: getComputedStyle(document.querySelector('header')).color,
       identityDisplay: getComputedStyle(document.querySelector('.header-identity')).display,
-      drag: getComputedStyle(document.querySelector('header')).getPropertyValue('-webkit-app-region'),
       imagePolicy: document.querySelector('meta[http-equiv="Content-Security-Policy"]').content,
     })`);
     assert.equal(header.color, "rgb(249, 247, 244)");
     assert.equal(header.identityDisplay, "flex");
-    assert.equal(header.drag, "drag");
     assert.match(header.imagePolicy, /img-src data:/);
     assert.match(colors.text, /Exécuter/);
     assert.match(colors.text, /Relecture/);
+    const reduction = new Promise((resolve) => {
+      ipcMain.handleOnce("paseo:agent-widget:reduce", (_event, value) => resolve(value));
+    });
+    await win.webContents.executeJavaScript("document.querySelector('.header-identity b').click()");
+    assert.equal(await reduction, true);
     if (process.env.PASEO_LOCAL_RELEASE_ARTIFACTS) {
       mkdirSync(process.env.PASEO_LOCAL_RELEASE_ARTIFACTS, { recursive: true });
       win.showInactive();
