@@ -54,7 +54,14 @@ function createFixture() {
     '{"id":"paseo-workflow"}\n',
   );
   writeFileSync(join(source, "plugins/paseo-workflow/prompt.txt"), "corrected prompt\n");
-  git(source, "add", "version", "plugins/paseo-workflow");
+  mkdirSync(join(source, "packages/protocol/src"), { recursive: true });
+  for (const name of ["agent-labels", "plan-handoff"]) {
+    writeFileSync(
+      join(source, "packages/protocol/src", `${name}.ts`),
+      `export const version: string = "${name} one";\n`,
+    );
+  }
+  git(source, "add", "version", "plugins/paseo-workflow", "packages/protocol");
   git(source, "commit", "-m", "one");
   execFileSync("git", ["clone", "--bare", source, remote]);
   git(source, "remote", "add", "origin", remote);
@@ -250,6 +257,12 @@ describe.runIf(process.platform === "darwin")("Paseo Local automatic build", () 
     expect(run(fixture).status).toBe(0);
     const commit = git(fixture.checkout, "rev-parse", "HEAD");
     writeFileSync(fixture.daemonStatus, '{"localDaemon":"running","desktopManaged":false}\n');
+    const snapshot = join(fixture.state, "workflow-releases", commit);
+    rmSync(join(snapshot, "node_modules"), { recursive: true, force: true });
+    writeFileSync(
+      join(fixture.checkout, "packages/protocol/src/agent-labels.ts"),
+      'throw new Error("uncommitted helper");\n',
+    );
     writeFileSync(fixture.failPluginReload, "fail once\n");
     writeFileSync(fixture.npmLog, "");
     writeFileSync(fixture.daemonLog, "");
@@ -262,6 +275,19 @@ describe.runIf(process.platform === "darwin")("Paseo Local automatic build", () 
       false,
     );
     expect(readFileSync(fixture.npmLog, "utf8")).toBe("");
+    for (const name of ["agent-labels", "plan-handoff"]) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { version } from "@getpaseo/protocol/${name}"; console.log(version)`,
+        ],
+        { cwd: snapshot, encoding: "utf8" },
+      );
+      expect(result.stderr).toBe("");
+      expect(result.stdout.trim()).toBe(`${name} one`);
+    }
 
     const retried = run(fixture, "sync-workflow");
 

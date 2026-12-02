@@ -12,8 +12,9 @@ authorized. App installation and interface activation follow the [local release 
 and `last-active-commit` the commit confirmed by the running desktop and its windows. An installed
 app remains pending activation until that confirmation arrives.
 
-After each successful build, the job also archives `plugins/paseo-workflow` from that exact commit
-under `workflow-releases/<commit>`. When the configured `paseo-workflow` plugin is enabled and the
+After each successful build, the job archives `plugins/paseo-workflow` and bundles its two runtime
+protocol helpers from that exact commit under `workflow-releases/<commit>`. It also adds the helpers
+to earlier snapshots when reusing them. When the configured `paseo-workflow` plugin is enabled and the
 daemon is running, it points the configured source path at that snapshot and reloads only that
 plugin. The first conversion keeps the existing directory as
 `~/.paseo/plugins/paseo-workflow-local.before-workflow-releases`; configuration and plugin settings

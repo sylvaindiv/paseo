@@ -103,9 +103,19 @@ export async function ensureAgentLoaded(
     }
 
     const handle = toAgentPersistenceHandle(validProviders, record.persistence);
+    // Codex can report a runtime thread ID before the first turn writes a resumable session.
+    const unstartedReadOnlyThread =
+      record.provider === "codex" &&
+      record.config?.writePolicy === "read_only" &&
+      !record.archivedAt &&
+      !record.lastUserMessageAt &&
+      !record.lastCompletedTurnId &&
+      handle?.provider === record.provider &&
+      handle.nativeHandle === undefined &&
+      Object.keys(handle.metadata ?? {}).every((key) => key === "cwd");
 
     let snapshot: ManagedAgent;
-    if (handle) {
+    if (handle && !unstartedReadOnlyThread) {
       snapshot = await deps.agentManager.resumeAgentFromPersistence(
         handle,
         buildConfigOverrides(record),

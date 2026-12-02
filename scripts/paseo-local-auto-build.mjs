@@ -14,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,6 +100,37 @@ function workflowSource(env) {
   return { source, backup: `${source}.before-workflow-releases`, workflowReleases };
 }
 
+function installWorkflowProtocol(checkout, snapshot, commit, env) {
+  const scope = join(snapshot, "node_modules/@getpaseo");
+  const destination = join(scope, "protocol");
+  if (existsSync(destination)) return;
+
+  const { ModuleKind, ScriptTarget, transpileModule } = createRequire(import.meta.url)(
+    "typescript",
+  );
+  mkdirSync(scope, { recursive: true });
+  const temporary = mkdtempSync(join(scope, ".protocol."));
+  try {
+    const exports = {};
+    for (const name of ["agent-labels", "plan-handoff"]) {
+      const source = execute("git", ["show", `${commit}:packages/protocol/src/${name}.ts`], {
+        cwd: checkout,
+        env,
+      });
+      const entry = `./${name}.mjs`;
+      const { outputText } = transpileModule(source, {
+        compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
+      });
+      writeFileSync(join(temporary, entry), outputText);
+      exports[`./${name}`] = entry;
+    }
+    writeFileSync(join(temporary, "package.json"), JSON.stringify({ exports }));
+    renameSync(temporary, destination);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
 function workflowSnapshot(checkout, releases, commit, env) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error(`Invalid successful build commit: ${commit}`);
   execute("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: checkout, env });
@@ -131,6 +163,7 @@ function workflowSnapshot(checkout, releases, commit, env) {
       if (!existsSync(join(temporary, "paseo-plugin.json"))) {
         throw new Error(`Commit ${commit} has no plugins/paseo-workflow plugin manifest`);
       }
+      installWorkflowProtocol(checkout, temporary, commit, env);
       renameSync(temporary, snapshot);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
@@ -144,6 +177,8 @@ function workflowSnapshot(checkout, releases, commit, env) {
   ) {
     throw new Error(`Invalid workflow snapshot: ${snapshot}`);
   }
+  // Earlier snapshots contain only the plugin archive.
+  installWorkflowProtocol(checkout, snapshot, commit, env);
   return snapshot;
 }
 
