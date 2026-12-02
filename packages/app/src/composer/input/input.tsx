@@ -1,3 +1,6 @@
+import { matchLocalShortcut, type LocalShortcutState } from "@/keyboard/local-shortcut";
+import { DEFAULT_BINDINGS, type ShortcutOverrides } from "@/keyboard/keyboard-shortcuts";
+import { getDesktopHost } from "@/desktop/host";
 import { useLocalUpdateBlocker } from "@/desktop/use-local-update-blocker";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -47,6 +50,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useIosHardwareKeyboardSubmit } from "@/hooks/use-ios-hardware-keyboard-submit";
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
@@ -195,6 +199,8 @@ export interface MessageInputRef {
   getNativeElement?: () => HTMLElement | null;
 }
 
+const COMPOSER_SEND_BINDINGS = DEFAULT_BINDINGS.filter((binding) => binding.composerOnly);
+
 const MIN_INPUT_HEIGHT_MOBILE = 51;
 const MIN_INPUT_HEIGHT_DESKTOP = 67;
 const DEFAULT_MAX_INPUT_HEIGHT = 160;
@@ -210,6 +216,7 @@ type WebTextInputKeyPressEvent = NativeSyntheticEvent<
     // Web-only: present on DOM KeyboardEvent during IME composition (CJK input).
     isComposing?: boolean;
     keyCode?: number;
+    code?: string;
   }
 >;
 
@@ -391,6 +398,7 @@ function SendButtonContent({
 interface DesktopKeyPressContext {
   onKeyPressCallback: ((event: ComposerKeyPressEvent) => boolean) | undefined;
   onProfileTab: (repeat: boolean) => boolean;
+  matchSend?: ComposerSendMatcher;
   input: ComposerKeyPressEvent["input"];
   submitOnEnter: boolean;
   isAgentRunning: boolean;
@@ -426,20 +434,64 @@ function handleDesktopKeyPressImpl(
     return;
   }
 
-  if (event.nativeEvent.key !== "Enter") return;
-  if (!ctx.submitOnEnter) return;
-  if (shiftKey) return;
+  handleDesktopSend(event, ctx);
+}
 
-  if ((metaKey || ctrlKey) && ctx.isAgentRunning && ctx.onQueue) {
-    if (ctx.isSubmitDisabled || ctx.isSubmitLoading || ctx.disabled) return;
+type ComposerSendMatch = "send" | "alternate" | "prefix" | null;
+type ComposerSendMatcher = (key: WebTextInputKeyPressEvent["nativeEvent"]) => ComposerSendMatch;
+
+function defaultComposerSendMatch(
+  key: WebTextInputKeyPressEvent["nativeEvent"],
+): ComposerSendMatch {
+  if (key.key !== "Enter" || key.shiftKey) return null;
+  return key.metaKey || key.ctrlKey ? "alternate" : "send";
+}
+
+function handleDesktopSend(event: WebTextInputKeyPressEvent, ctx: DesktopKeyPressContext): void {
+  if (!ctx.submitOnEnter || event.defaultPrevented) return;
+  const match = ctx.matchSend
+    ? ctx.matchSend(event.nativeEvent)
+    : defaultComposerSendMatch(event.nativeEvent);
+  if (!match) return;
+  if (match === "prefix") {
     event.preventDefault();
-    ctx.handleAlternateSendAction();
     return;
   }
-
   if (ctx.isSubmitDisabled || ctx.isSubmitLoading || ctx.disabled) return;
   event.preventDefault();
-  ctx.handleDefaultSendAction();
+  if (match === "alternate" && ctx.isAgentRunning && ctx.onQueue) ctx.handleAlternateSendAction();
+  else ctx.handleDefaultSendAction();
+}
+
+function useComposerSendMatcher(overrides: ShortcutOverrides): ComposerSendMatcher | undefined {
+  const localState = useRef<LocalShortcutState>(new Map());
+  if (!isWeb || getShortcutOs() !== "mac" || !getDesktopHost()) return undefined;
+  return (key) => {
+    const event = {
+      key: key.key,
+      code: key.code ?? "",
+      altKey: !!key.altKey,
+      ctrlKey: !!key.ctrlKey,
+      metaKey: !!key.metaKey,
+      shiftKey: !!key.shiftKey,
+      repeat: !!key.repeat,
+    };
+    let prefix = false;
+    for (const binding of COMPOSER_SEND_BINDINGS) {
+      const combo = Object.hasOwn(overrides, binding.id)
+        ? (overrides[binding.id] ?? null)
+        : binding.combo;
+      const match = matchLocalShortcut(localState.current, binding.id, combo, event, true);
+      if (match === "matched")
+        return binding.id === "composer-send-enter-mac" ? "send" : "alternate";
+      if (match === "prefix") prefix = true;
+    }
+    if (prefix) return "prefix";
+    // Preserve modified Enter combinations until the user changes a send shortcut.
+    if (COMPOSER_SEND_BINDINGS.every(({ id }) => !Object.hasOwn(overrides, id)))
+      return defaultComposerSendMatch(key);
+    return null;
+  };
 }
 
 function getTextInputNativeElement(current: ComposerTextInputHandle | null): HTMLElement | null {
@@ -1240,6 +1292,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const buttonIconSize = isWeb ? ICON_SIZE.md : ICON_SIZE.lg;
     const toast = useToast();
     const voice = useVoiceOptional();
+    const { overrides: keyboardOverrides } = useKeyboardShortcutOverrides();
+    const matchSend = useComposerSendMatcher(keyboardOverrides);
+
     const voiceMuteToggleKeys = useShortcutKeys("voice-mute-toggle");
     const dictationToggleKeys = useShortcutKeys("dictation-toggle");
     const focusInputKeys = useShortcutKeys("focus-message-input");
@@ -1649,10 +1704,13 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       if (!shouldHandleWebKeyPress) return;
       handleDesktopKeyPressImpl(event, {
         onKeyPressCallback,
+        matchSend,
         onProfileTab: (repeat) => {
           const { capturingShortcut, commandCenterOpen } = useKeyboardShortcutsStore.getState();
           if (
             event.defaultPrevented ||
+            (Object.hasOwn(keyboardOverrides, "message-input-mode-cycle-tab") &&
+              keyboardOverrides["message-input-mode-cycle-tab"] !== "Tab") ||
             disabled ||
             isCompact ||
             !isActiveComposer ||

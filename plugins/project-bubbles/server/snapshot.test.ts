@@ -1,6 +1,13 @@
 import type { PaseoAgentListResult } from "@getpaseo/client";
 import { expect, it } from "vitest";
-import { freshSidebarIds, projectSnapshot, rememberSidebarIds } from "./snapshot.js";
+import {
+  activityProject,
+  freshSidebarIds,
+  latestProjectConversation,
+  projectConversationIndex,
+  projectSnapshot,
+  rememberSidebarIds,
+} from "./snapshot.js";
 
 function entry(id: string, workspaceId: string, status = "running", attentionReason?: string) {
   return {
@@ -8,6 +15,58 @@ function entry(id: string, workspaceId: string, status = "running", attentionRea
     project: { projectKey: "project", projectName: "Project" },
   } as PaseoAgentListResult["entries"][number];
 }
+
+it("reopens the last selected conversation across project workspaces, including a closed tab", () => {
+  const selected = entry("a-selected", "old-workspace", "idle");
+  const newer = entry("z-newer", "current-workspace");
+  const other = entry("other", "other-workspace");
+  other.project = { ...other.project, projectKey: "another" };
+  const archived = entry("archived", "current-workspace", "idle");
+  archived.agent.archivedAt = "2026-12-02";
+  const index = projectConversationIndex([selected, newer, other, archived]);
+  expect(
+    latestProjectConversation("project", index, ["archived", "other", "a-selected"], ["z-newer"]),
+  ).toBe("a-selected");
+  expect(latestProjectConversation("project", index, [], ["a-selected", "z-newer"])).toBe(
+    "a-selected",
+  );
+  expect(latestProjectConversation("project", index, [], [])).toBe("z-newer");
+  expect(latestProjectConversation("missing", index, ["other"], [])).toBeUndefined();
+});
+
+it("keeps new activity from closed tabs and shows the latest eligible project first", () => {
+  const finished = entry("finished", "visible", "idle");
+  const failed = entry("failed", "visible", "error");
+  const other = entry("other", "visible", "idle");
+  other.project = { ...other.project, projectKey: "other" };
+  const waiting = entry("waiting", "visible", "running", "permission");
+  waiting.agent.pendingPermissions = [
+    { id: "approval", provider: "codex", name: "shell", kind: "tool" },
+  ];
+  const resolved = entry("resolved", "visible", "running", "permission");
+  const hidden = entry("hidden", "hidden", "idle");
+  const archived = entry("archived", "visible", "idle");
+  archived.agent.archivedAt = "2026-12-02";
+  const entries = [finished, failed, other, waiting, resolved, hidden, archived];
+  const activities = new Map([
+    [finished.agent.id, { state: "finished" }],
+    [other.agent.id, { state: "finished" }],
+    [failed.agent.id, { state: "error" }],
+    [waiting.agent.id, { state: "waiting", requestId: "approval" }],
+    [resolved.agent.id, { state: "waiting", requestId: "gone" }],
+    [hidden.agent.id, { state: "finished" }],
+    [archived.agent.id, { state: "finished" }],
+  ] as const);
+
+  const project = activityProject([], entries, new Set(["visible"]), activities);
+  expect(project?.id).toBe("project");
+  expect(project?.conversations.map(({ id, state }) => [id, state])).toEqual([
+    ["waiting", "waiting"],
+    ["failed", "error"],
+    ["finished", "finished"],
+  ]);
+  expect(activityProject([], entries, new Set(["visible"]), new Map())).toBeUndefined();
+});
 
 it("limits running, waiting and paused conversations to shown workspaces, even under the same project", () => {
   const entries = [
@@ -26,6 +85,33 @@ it("limits running, waiting and paused conversations to shown workspaces, even u
     "visible-waiting",
   ]);
   expect(projectSnapshot([], entries, openTabs, new Set())).toEqual([]);
+});
+
+it("keeps workspace ids and names on conversations, including when a closed tab triggers an alert", () => {
+  const first = entry("first", "workspace-1", "idle");
+  const second = entry("second", "workspace-2");
+  for (const item of [first, second]) item.project.workspaceName = "Même nom";
+  const visible = new Set(["workspace-1", "workspace-2"]);
+  const snapshot = projectSnapshot([], [first, second], new Set(["first"]), visible);
+  expect(
+    snapshot[0]?.conversations.map(({ workspaceId, workspaceName }) => [
+      workspaceId,
+      workspaceName,
+    ]),
+  ).toEqual([
+    ["workspace-2", "Même nom"],
+    ["workspace-1", "Même nom"],
+  ]);
+  const activity = activityProject(
+    [],
+    [first],
+    visible,
+    new Map([["first", { state: "finished" }]]),
+  );
+  expect(activity?.conversations[0]).toMatchObject({
+    workspaceId: "workspace-1",
+    workspaceName: "Même nom",
+  });
 });
 
 it("keeps the filtered sidebar through unavailable renderers, respects real empty lists, and expires stale rows", () => {

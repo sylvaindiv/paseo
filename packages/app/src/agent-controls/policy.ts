@@ -4,6 +4,22 @@ export const PLAN_MODE_FEATURE_ID = "plan_mode";
 export const FAST_MODE_FEATURE_ID = "fast_mode";
 export const SPEED_FEATURE_ID = "service_tier";
 
+export function resolveFastMode(features: readonly AgentFeature[] | undefined) {
+  const toggle = features?.find((feature) => feature.id === FAST_MODE_FEATURE_ID);
+  if (toggle?.type === "toggle") {
+    return { feature: toggle, isOn: toggle.value, on: true, off: false };
+  }
+
+  const speed = features?.find((feature) => feature.id === SPEED_FEATURE_ID);
+  if (speed?.type !== "select") return null;
+  const fast = speed.options.find(
+    (option) => option.id === "fast" || option.label.toLowerCase() === "fast",
+  );
+  const normal = speed.options.find((option) => option.isDefault && option.id !== fast?.id);
+  if (!fast || !normal) return null;
+  return { feature: speed, isOn: speed.value === fast.id, on: fast.id, off: normal.id };
+}
+
 export function isPlanningAgentMode(mode: Pick<AgentMode, "id" | "colorTier">): boolean {
   return mode.colorTier === "planning" || mode.id === "plan" || mode.id.endsWith("#plan");
 }

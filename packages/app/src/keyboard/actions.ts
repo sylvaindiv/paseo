@@ -19,6 +19,7 @@ export type MessageInputKeyboardActionKind =
   | "fast-toggle";
 
 export type KeyboardActionId =
+  | "pane.find"
   | "agent.interrupt"
   | "agent.new"
   | "workspace.tab.menu.open"

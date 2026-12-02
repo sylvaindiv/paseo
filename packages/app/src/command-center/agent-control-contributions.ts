@@ -7,7 +7,7 @@ import type {
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { formatAgentModeLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 import {
-  FAST_MODE_FEATURE_ID,
+  resolveFastMode,
   isPlanningAgentMode,
   PLAN_MODE_FEATURE_ID,
   resolveNonPlanningModeId,
@@ -280,20 +280,17 @@ function buildPlanModeGroup(source: AgentControlContributionSource): CommandCent
 }
 
 function buildFastModeGroup(source: AgentControlContributionSource): CommandCenterChoiceGroup {
-  const fastFeature = source.features.list.find(
-    (feature) => feature.id === FAST_MODE_FEATURE_ID && feature.type === "toggle",
-  );
-  const choices =
-    fastFeature?.type === "toggle"
-      ? toggleChoices({
-          source,
-          key: "fast",
-          icon: source.icons.feature(fastFeature),
-          isOn: fastFeature.value,
-          turnOn: () => source.features.set(FAST_MODE_FEATURE_ID, true),
-          turnOff: () => source.features.set(FAST_MODE_FEATURE_ID, false),
-        })
-      : [];
+  const fastMode = resolveFastMode(source.features.list);
+  const choices = fastMode
+    ? toggleChoices({
+        source,
+        key: "fast",
+        icon: source.icons.feature(fastMode.feature),
+        isOn: fastMode.isOn,
+        turnOn: () => source.features.set(fastMode.feature.id, fastMode.on),
+        turnOff: () => source.features.set(fastMode.feature.id, fastMode.off),
+      })
+    : [];
   return {
     id: "fast-mode",
     rank: GROUP_RANK.fastMode,

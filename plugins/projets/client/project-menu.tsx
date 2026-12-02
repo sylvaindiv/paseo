@@ -1,7 +1,15 @@
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Modal } from "@getpaseo/plugin/client/react-native";
 import { Button } from "@getpaseo/plugin/client/ui";
-import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Platform, View } from "react-native";
 import { projectColors, type ProjectStyles } from "./styles.js";
@@ -135,6 +143,11 @@ function MenuPopover({
     }),
     [colors],
   );
+  const matches = useProjectShortcut();
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => navigateMenu(event, matches),
+    [matches],
+  );
   return createPortal(
     <div
       ref={popup}
@@ -142,7 +155,8 @@ function MenuPopover({
       role="menu"
       aria-label={label}
       style={style}
-      onKeyDown={navigateMenu}
+      data-paseo-shortcut-context="projets:menu"
+      onKeyDown={onKeyDown}
     >
       {children}
     </div>,
@@ -150,18 +164,25 @@ function MenuPopover({
   );
 }
 
-function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+function navigateMenu(
+  event: KeyboardEvent<HTMLDivElement>,
+  matches: ReturnType<typeof useProjectShortcut>,
+) {
+  const input = event.nativeEvent;
+  const action = ["menu-next", "menu-previous", "menu-first", "menu-last"].find((id) =>
+    matches(id, input),
+  );
+  if (!action) return;
   event.preventDefault();
   const items = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
   );
-  const index = items.findIndex((button) => button === event.target);
-  if (event.key === "Home" || event.key === "End") {
-    items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+  if (action === "menu-first" || action === "menu-last") {
+    (action === "menu-first" ? items[0] : items.at(-1))?.focus();
     return;
   }
-  const offset = event.key === "ArrowDown" ? 1 : -1;
+  const index = items.findIndex((button) => button === event.target);
+  const offset = action === "menu-next" ? 1 : -1;
   items[(index + offset + items.length) % items.length]?.focus();
 }
 

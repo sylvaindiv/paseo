@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useStableEvent } from "@/hooks/use-stable-event";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View, Text, type PressableStateCallbackType } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
@@ -17,10 +18,10 @@ import {
 import { Shortcut } from "@/components/ui/shortcut";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 import {
-  buildKeyboardShortcutHelpSections,
-  getBindingIdForAction,
-  getDefaultKeysForAction,
-  resolveShortcutKeysForAction,
+  DEFAULT_BINDINGS,
+  findShortcutConflict,
+  parseBindingChord,
+  shortcutChordsConflict,
   type KeyboardShortcutHelpRow,
 } from "@/keyboard/keyboard-shortcuts";
 import {
@@ -34,6 +35,8 @@ import { getShortcutOs } from "@/utils/shortcut-platform";
 import { getIsElectronRuntime } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
 import { getDesktopHost } from "@/desktop/host";
+import { useKeyboardShortcutSections } from "@/hooks/use-keyboard-shortcut-sections";
+import { withOverride } from "@/keyboard/shortcut-override-store";
 
 const EMPTY_CAPTURED_COMBOS: string[] = [];
 
@@ -52,7 +55,9 @@ const resetLeadingIcon = <ThemedUndo2 size={14} uniProps={foregroundMutedColorMa
 function ShortcutSequence({
   chord,
   heldModifiers,
+  capturePromptKey,
 }: {
+  capturePromptKey?: string;
   chord: string[] | null;
   heldModifiers: string | null;
 }) {
@@ -66,7 +71,11 @@ function ShortcutSequence({
   }, [chord, heldModifiers]);
 
   if ((!chord || chord.length === 0) && !heldModifiers) {
-    return <Text style={styles.capturingText}>{t("settings.shortcuts.capturePrompt")}</Text>;
+    return (
+      <Text style={styles.capturingText}>
+        {t(capturePromptKey ?? "settings.shortcuts.capturePrompt")}
+      </Text>
+    );
   }
 
   return <Shortcut chord={displayChord} />;
@@ -77,7 +86,6 @@ interface ShortcutRowContainerProps {
   bindingId: string | null;
   displayChord: ShortcutKey[][] | null;
   hasOverride: boolean;
-  hasDefault: boolean;
   isCapturing: boolean;
   capturedCombos: string[];
   heldModifiers: string | null;
@@ -93,7 +101,6 @@ function ShortcutRowContainer({
   bindingId,
   displayChord,
   hasOverride,
-  hasDefault,
   isCapturing,
   capturedCombos,
   heldModifiers,
@@ -121,7 +128,6 @@ function ShortcutRowContainer({
       bindingId={bindingId}
       displayChord={displayChord}
       hasOverride={hasOverride}
-      hasDefault={hasDefault}
       isCapturing={isCapturing}
       capturedCombos={capturedCombos}
       heldModifiers={heldModifiers}
@@ -139,7 +145,9 @@ function ShortcutRowKeys({
   isCapturing,
   capturedCombos,
   heldModifiers,
+  capturePromptKey,
 }: {
+  capturePromptKey?: string;
   displayChord: ShortcutKey[][] | null;
   isCapturing: boolean;
   capturedCombos: string[];
@@ -148,7 +156,13 @@ function ShortcutRowKeys({
   const { t } = useTranslation();
 
   if (isCapturing) {
-    return <ShortcutSequence chord={capturedCombos} heldModifiers={heldModifiers} />;
+    return (
+      <ShortcutSequence
+        chord={capturedCombos}
+        heldModifiers={heldModifiers}
+        capturePromptKey={capturePromptKey}
+      />
+    );
   }
   if (displayChord === null) {
     return <Text style={styles.unassignedText}>{t("settings.shortcuts.unassigned")}</Text>;
@@ -193,7 +207,9 @@ function ShortcutActionsMenu({
         hitSlop={8}
         style={triggerStyle}
         accessibilityRole="button"
-        accessibilityLabel={t("settings.shortcuts.actions.menu", { name: t(row.labelKey) })}
+        accessibilityLabel={t("settings.shortcuts.actions.menu", {
+          name: t(row.labelKey, { defaultValue: row.label }),
+        })}
         testID={`shortcut-actions-${row.id}`}
       >
         {({ hovered, open }) => (
@@ -239,7 +255,6 @@ function ShortcutRow({
   bindingId,
   displayChord,
   hasOverride,
-  hasDefault,
   isCapturing,
   capturedCombos,
   heldModifiers,
@@ -253,7 +268,6 @@ function ShortcutRow({
   bindingId: string | null;
   displayChord: ShortcutKey[][] | null;
   hasOverride: boolean;
-  hasDefault: boolean;
   isCapturing: boolean;
   capturedCombos: string[];
   heldModifiers: string | null;
@@ -269,19 +283,22 @@ function ShortcutRow({
   const isBindable = bindingId !== null;
   const showDone = isCapturing && capturedCombos.length > 0;
   const showClear = displayChord !== null;
-  // Reset restores the default, so it is only meaningful when there is a
-  // default to restore. A binding that ships without one would otherwise show a
-  // Reset that lands on the same "Not set" state Clear already produced.
-  const showReset = hasOverride && hasDefault;
+  const showReset = hasOverride;
   // Nothing is bound in the unassigned state, so there is nothing to *re*-bind.
   const bindLabel = displayChord === null ? "bind" : "rebind";
 
   return (
     <View style={rowStyle}>
-      <Text style={styles.rowLabel}>{t(row.labelKey)}</Text>
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel}>{t(row.labelKey, { defaultValue: row.label })}</Text>
+        {row.noteKey && row.noteKey === "settings.shortcuts.globalNote" ? (
+          <Text style={styles.unassignedText}>{t(row.noteKey)}</Text>
+        ) : null}
+      </View>
       <View style={styles.rowActions}>
         <View style={styles.rowKeys}>
           <ShortcutRowKeys
+            capturePromptKey={row.capturePromptKey}
             displayChord={displayChord}
             isCapturing={isCapturing}
             capturedCombos={capturedCombos}
@@ -336,9 +353,19 @@ export function KeyboardShortcutsSection() {
   const isFocused = useIsFocused();
   const isMac = getShortcutOs() === "mac";
   const isDesktopApp = getIsElectronRuntime();
-  const sections = buildKeyboardShortcutHelpSections({ isMac, isDesktop: isDesktopApp });
+  const platform = useMemo(() => ({ isMac, isDesktop: isDesktopApp }), [isMac, isDesktopApp]);
+  const { sections, nativeShortcuts, pluginShortcuts } = useKeyboardShortcutSections(
+    platform,
+    overrides,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+  const holdCapture = nativeShortcuts?.some(
+    ({ id, kind }) => id === capturingBindingId && kind === "hold",
+  );
 
   const cancelCapture = useCallback(() => {
+    setError(null);
     setCapturedCombos([]);
     setHeldModifiers(null);
     setCapturingBindingId(null);
@@ -347,6 +374,7 @@ export function KeyboardShortcutsSection() {
 
   const startCapture = useCallback(
     (bindingId: string) => {
+      setError(null);
       setCapturedCombos([]);
       setHeldModifiers(null);
       setCapturingBindingId(bindingId);
@@ -355,13 +383,129 @@ export function KeyboardShortcutsSection() {
     [setCapturingShortcut],
   );
 
-  const saveCapture = useCallback(() => {
-    if (capturingBindingId === null || capturedCombos.length === 0) {
-      return;
+  function findConflict({
+    bindingId,
+    value,
+    combo,
+    next,
+  }: {
+    bindingId: string;
+    value: string | null | undefined;
+    combo: string | null | undefined;
+    next: typeof overrides;
+  }) {
+    const native = nativeShortcuts?.find(({ id }) => id === bindingId);
+    if (!combo || native?.kind === "hold") return null;
+    const plugin = pluginShortcuts.find(({ id }) => id === bindingId);
+    const chord = parseBindingChord(combo);
+    const conflict =
+      ((plugin || native?.kind === "browser") && value === undefined
+        ? null
+        : findShortcutConflict(
+            bindingId,
+            combo,
+            next,
+            platform,
+            native?.kind === "browser" ? "browser" : undefined,
+          )) ??
+      (plugin
+        ? pluginShortcuts.find(
+            (other) =>
+              other.id !== plugin.id &&
+              other.pluginId === plugin.pluginId &&
+              other.context === plugin.context &&
+              other.combo &&
+              shortcutChordsConflict(chord, parseBindingChord(other.combo), isMac),
+          )?.label
+        : null) ??
+      nativeShortcuts?.find((other) => {
+        if (other.id === bindingId || other.kind === "hold") return false;
+        // The address shortcut is only captured when a workspace browser has focus.
+        if (
+          other.kind === "browser" &&
+          bindingId === "message-input-focus-cmd-l-mac" &&
+          combo === other.combo
+        )
+          return false;
+        const assigned = Object.hasOwn(next, other.id) ? next[other.id] : other.combo;
+        return assigned && shortcutChordsConflict(chord, parseBindingChord(assigned), isMac);
+      })?.label;
+    return conflict;
+  }
+
+  function defaultCombo(bindingId: string): string | undefined {
+    return (
+      DEFAULT_BINDINGS.find((binding) => binding.id === bindingId)?.combo ??
+      nativeShortcuts?.find(({ id }) => id === bindingId)?.combo ??
+      pluginShortcuts.find(({ id }) => id === bindingId)?.defaultCombo
+    );
+  }
+
+  function isInvalidNumberedShortcut(bindingId: string, value: string | null | undefined): boolean {
+    const binding = DEFAULT_BINDINGS.find((entry) => entry.id === bindingId);
+    return Boolean(
+      value &&
+      binding?.payload?.type === "index" &&
+      parseBindingChord(value).at(-1)?.code !== "Digit",
+    );
+  }
+
+  async function applyNativeShortcut(
+    bindingId: string,
+    combo: string | null,
+    next: typeof overrides,
+  ): Promise<string | null> {
+    const native = nativeShortcuts?.find(({ id }) => id === bindingId);
+    if (native) return (await getDesktopHost()?.menu?.applyShortcuts?.(next, false)) ?? null;
+    const plugin = pluginShortcuts.find(({ id }) => id === bindingId);
+    return (await plugin?.apply?.(combo, false)) ?? null;
+  }
+
+  async function changeOverride(bindingId: string, value: string | null | undefined) {
+    if (pendingRef.current) return false;
+    setError(null);
+    const next = withOverride(overrides, bindingId, value);
+    const combo = value === undefined ? defaultCombo(bindingId) : value;
+    if (isInvalidNumberedShortcut(bindingId, value)) {
+      setError(t("settings.shortcuts.numberedPrompt"));
+      return false;
     }
-    void setOverride(capturingBindingId, capturedCombos.join(" "));
-    cancelCapture();
-  }, [capturingBindingId, capturedCombos, setOverride, cancelCapture]);
+    const conflict = findConflict({ bindingId, value, combo, next });
+    if (conflict) {
+      setError(t("settings.shortcuts.conflict", { name: t(conflict) }));
+      return false;
+    }
+    pendingRef.current = true;
+    try {
+      const problem = await applyNativeShortcut(bindingId, combo ?? null, next);
+      if (problem) {
+        setError(t(`settings.shortcuts.${problem}`));
+        return false;
+      }
+      if (value === undefined) await removeOverride(bindingId);
+      else if (value === null) await clearOverride(bindingId);
+      else await setOverride(bindingId, value);
+      return true;
+    } catch {
+      setError(t("settings.shortcuts.unavailableCombo"));
+      return false;
+    } finally {
+      pendingRef.current = false;
+    }
+  }
+
+  const saveCapture = useStableEvent(async () => {
+    if (!capturingBindingId || capturedCombos.length === 0) return;
+    const numbered = DEFAULT_BINDINGS.some(
+      (binding) => binding.id === capturingBindingId && binding.payload?.type === "index",
+    );
+    const combos = numbered
+      ? capturedCombos.map((combo, index) =>
+          index === capturedCombos.length - 1 ? combo.replace(/(^|\+)[1-9]$/, "$1Digit") : combo,
+        )
+      : capturedCombos;
+    if (await changeOverride(capturingBindingId, combos.join(" "))) cancelCapture();
+  });
 
   useEffect(() => {
     if (!isFocused && capturingBindingId !== null) {
@@ -376,6 +520,19 @@ export function KeyboardShortcutsSection() {
     function handleKeyDown(event: KeyboardEvent) {
       event.preventDefault();
       event.stopPropagation();
+
+      if (event.repeat) return;
+      if (holdCapture) {
+        const modifiers = heldModifiersFromEvent(event);
+        if (
+          modifiers &&
+          modifiers.split("+").length > 1 &&
+          keyboardEventToComboString(event) === null
+        ) {
+          setCapturedCombos([modifiers]);
+        }
+        return;
+      }
 
       if (event.code === "Backspace" && heldModifiersFromEvent(event) === null) {
         setCapturedCombos((current) => (current.length > 0 ? current.slice(0, -1) : current));
@@ -396,7 +553,7 @@ export function KeyboardShortcutsSection() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [capturingBindingId]);
+  }, [capturingBindingId, holdCapture]);
 
   useEffect(() => {
     return () => {
@@ -415,15 +572,48 @@ export function KeyboardShortcutsSection() {
     };
   }, [capturing]);
 
-  const handleResetAll = useCallback(() => void resetAll(), [resetAll]);
-  const handleClearOverride = useCallback(
-    (bindingId: string) => void clearOverride(bindingId),
-    [clearOverride],
-  );
-  const handleRemoveOverride = useCallback(
-    (bindingId: string) => void removeOverride(bindingId),
-    [removeOverride],
-  );
+  async function resetNativeShortcuts(): Promise<string | null> {
+    if (!isMac || !isDesktopApp) return null;
+    const menu = getDesktopHost()?.menu;
+    const applied: typeof pluginShortcuts = [];
+    let problem: string | null = null;
+    try {
+      for (const shortcut of pluginShortcuts) {
+        if (!shortcut.apply || !Object.hasOwn(overrides, shortcut.id)) continue;
+        problem = await shortcut.apply(shortcut.defaultCombo, false);
+        if (problem) return problem;
+        applied.push(shortcut);
+      }
+      problem = (await menu?.applyShortcuts?.({}, false)) ?? null;
+      return problem;
+    } catch (cause) {
+      problem = "unavailableCombo";
+      throw cause;
+    } finally {
+      if (problem) {
+        await Promise.allSettled(applied.map((shortcut) => shortcut.apply?.(shortcut.combo, true)));
+      }
+    }
+  }
+
+  const handleResetAll = useStableEvent(async () => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    try {
+      const problem = await resetNativeShortcuts();
+      if (problem) setError(t(`settings.shortcuts.${problem}`));
+      else {
+        await resetAll();
+        setError(null);
+      }
+    } catch {
+      setError(t("settings.shortcuts.unavailableCombo"));
+    } finally {
+      pendingRef.current = false;
+    }
+  });
+  const clearShortcut = useStableEvent((id: string) => void changeOverride(id, null));
+  const restoreShortcut = useStableEvent((id: string) => void changeOverride(id, undefined));
 
   if (isNative) {
     return (
@@ -443,6 +633,11 @@ export function KeyboardShortcutsSection() {
 
   return (
     <>
+      {error && !capturingBindingId ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
       {sections.map(function (section, sectionIndex) {
         return (
           <SettingsSection
@@ -452,14 +647,9 @@ export function KeyboardShortcutsSection() {
           >
             <View style={settingsStyles.card}>
               {section.rows.map(function (row, index) {
-                const platform = { isMac, isDesktop: isDesktopApp };
-                const bindingId = getBindingIdForAction(row.id, platform);
-                const displayChord = resolveShortcutKeysForAction(row.id, overrides, platform);
-                // `in`, not a truthiness check: an unassigned shortcut stores
-                // null, and Reset has to stay available to undo it.
-                const hasOverride = bindingId !== null && bindingId in overrides;
-                // A binding authored with `combo: ""` has nothing to reset to.
-                const hasDefault = getDefaultKeysForAction(row.id, platform) !== null;
+                const bindingId = row.bindingId ?? null;
+                const displayChord = row.chord;
+                const hasOverride = bindingId !== null && Object.hasOwn(overrides, bindingId);
 
                 return (
                   <View key={row.id}>
@@ -468,7 +658,6 @@ export function KeyboardShortcutsSection() {
                       bindingId={bindingId}
                       displayChord={displayChord}
                       hasOverride={hasOverride}
-                      hasDefault={hasDefault}
                       isCapturing={capturingBindingId === bindingId}
                       capturedCombos={
                         capturingBindingId === bindingId ? capturedCombos : EMPTY_CAPTURED_COMBOS
@@ -477,9 +666,14 @@ export function KeyboardShortcutsSection() {
                       onStartCapture={startCapture}
                       onSaveCapture={saveCapture}
                       onCancelCapture={cancelCapture}
-                      onClearOverride={handleClearOverride}
-                      onRemoveOverride={handleRemoveOverride}
+                      onClearOverride={clearShortcut}
+                      onRemoveOverride={restoreShortcut}
                     />
+                    {error && capturingBindingId === bindingId ? (
+                      <Text accessibilityRole="alert" style={styles.error}>
+                        {error}
+                      </Text>
+                    ) : null}
                     {index < section.rows.length - 1 && <View style={styles.separator} />}
                   </View>
                 );
@@ -503,6 +697,7 @@ const styles = StyleSheet.create((theme) => ({
   rowCapturing: {
     backgroundColor: theme.colors.surface2,
   },
+  rowText: { flexShrink: 1 },
   rowLabel: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foreground,
@@ -541,6 +736,7 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
   },
+  error: { padding: theme.spacing[3], color: theme.colors.foreground },
   separator: {
     height: 1,
     backgroundColor: theme.colors.border,

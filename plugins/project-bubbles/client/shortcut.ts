@@ -1,0 +1,98 @@
+const KEY_CODES: Record<string, number> = {
+  A: 0,
+  S: 1,
+  D: 2,
+  F: 3,
+  H: 4,
+  G: 5,
+  Z: 6,
+  X: 7,
+  C: 8,
+  V: 9,
+  B: 11,
+  Q: 12,
+  W: 13,
+  E: 14,
+  R: 15,
+  Y: 16,
+  T: 17,
+  "1": 18,
+  "2": 19,
+  "3": 20,
+  "4": 21,
+  "6": 22,
+  "5": 23,
+  "=": 24,
+  "9": 25,
+  "7": 26,
+  "-": 27,
+  "8": 28,
+  "0": 29,
+  "]": 30,
+  O: 31,
+  U: 32,
+  "[": 33,
+  I: 34,
+  P: 35,
+  Enter: 36,
+  L: 37,
+  J: 38,
+  "'": 39,
+  K: 40,
+  ";": 41,
+  "\\": 42,
+  ",": 43,
+  "/": 44,
+  N: 45,
+  M: 46,
+  ".": 47,
+  Tab: 48,
+  Space: 49,
+  "`": 50,
+  Backspace: 51,
+  Escape: 53,
+  F5: 96,
+  F6: 97,
+  F7: 98,
+  F3: 99,
+  F8: 100,
+  F9: 101,
+  F11: 103,
+  F10: 109,
+  F12: 111,
+  Home: 115,
+  PageUp: 116,
+  Delete: 117,
+  F4: 118,
+  End: 119,
+  F2: 120,
+  PageDown: 121,
+  F1: 122,
+  ArrowLeft: 123,
+  ArrowRight: 124,
+  ArrowDown: 125,
+  ArrowUp: 126,
+};
+const MODIFIERS: Record<string, number> = {
+  Shift: 1 << 17,
+  Ctrl: 1 << 18,
+  Alt: 1 << 19,
+  Cmd: 1 << 20,
+  Mod: 1 << 20,
+};
+
+export function parseBubbleCloseShortcut(combo: string | null) {
+  if (combo === null) return null;
+  const keys = combo.split("+");
+  const key = keys.pop();
+  if (
+    !key ||
+    !Object.hasOwn(KEY_CODES, key) ||
+    keys.some((modifier) => !Object.hasOwn(MODIFIERS, modifier))
+  )
+    return undefined;
+  return {
+    keyCode: KEY_CODES[key]!,
+    modifiers: keys.reduce((flags, modifier) => flags | MODIFIERS[modifier]!, 0),
+  };
+}

@@ -28,7 +28,13 @@ export function freshSidebarIds(value: SidebarIds | null, now: number): Readonly
 interface BubbleConversation {
   id: string;
   title: string;
-  state: "waiting" | "running" | "paused";
+  state: "waiting" | "running" | "paused" | "finished" | "error";
+  workspaceId: string;
+  workspaceName: string | null;
+}
+export interface BubbleActivity {
+  state: Extract<BubbleConversation["state"], "waiting" | "finished" | "error">;
+  requestId?: string;
 }
 export interface BubbleProject {
   id: string;
@@ -44,19 +50,93 @@ function conversationState(agent: PaseoAgent, openTabs: ReadonlySet<string>) {
   return openTabs.has(agent.id) ? "paused" : null;
 }
 
+export function isVisibleAgent(
+  agent: PaseoAgent,
+  visibleWorkspaces: ReadonlySet<string>,
+): agent is PaseoAgent & { workspaceId: string } {
+  return !agent.archivedAt && !!agent.workspaceId && visibleWorkspaces.has(agent.workspaceId);
+}
+
+export function projectConversationIndex(entries: PaseoAgentListResult["entries"]) {
+  return new Map(
+    entries
+      .filter(({ agent }) => agent.workspaceId && !agent.archivedAt)
+      .map(({ agent, project }) => [
+        agent.id,
+        { projectId: project.projectKey, updatedAt: agent.updatedAt },
+      ]),
+  );
+}
+
+export function latestProjectConversation(
+  projectId: string,
+  index: ReturnType<typeof projectConversationIndex>,
+  recent: Iterable<string>,
+  open: Iterable<string>,
+) {
+  for (const id of recent) if (index.get(id)?.projectId === projectId) return id;
+  for (const id of open) if (index.get(id)?.projectId === projectId) return id;
+  let latest: string | undefined;
+  let updatedAt = "";
+  for (const [id, agent] of index) {
+    if (agent.projectId === projectId && (!latest || agent.updatedAt > updatedAt)) {
+      latest = id;
+      updatedAt = agent.updatedAt;
+    }
+  }
+  return latest;
+}
+
 export function projectSnapshot(
   projects: PaseoProject[],
   entries: PaseoAgentListResult["entries"],
   openTabs: ReadonlySet<string>,
   visibleWorkspaces: ReadonlySet<string>,
 ): BubbleProject[] {
+  const ordered = [...entries].sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt));
+  return groupConversations(projects, ordered, visibleWorkspaces, (agent) =>
+    conversationState(agent, openTabs),
+  ).sort(
+    (a, b) =>
+      Number(b.conversations.some(({ state }) => state === "waiting")) -
+        Number(a.conversations.some(({ state }) => state === "waiting")) ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+export function activityProject(
+  projects: PaseoProject[],
+  entries: PaseoAgentListResult["entries"],
+  visibleWorkspaces: ReadonlySet<string>,
+  activities: ReadonlyMap<string, BubbleActivity>,
+): BubbleProject | undefined {
+  if (!activities.size) return;
+  const byId = new Map(entries.map((entry) => [entry.agent.id, entry]));
+  const ordered = Array.from(activities.keys())
+    .toReversed()
+    .flatMap((id) => byId.get(id) ?? []);
+  return groupConversations(projects, ordered, visibleWorkspaces, (agent) => {
+    const activity = activities.get(agent.id);
+    if (
+      activity?.requestId &&
+      !agent.pendingPermissions.some(({ id }) => id === activity.requestId)
+    )
+      return;
+    return activity?.state;
+  })[0];
+}
+
+function groupConversations(
+  projects: PaseoProject[],
+  entries: PaseoAgentListResult["entries"],
+  visibleWorkspaces: ReadonlySet<string>,
+  stateFor: (agent: PaseoAgent) => BubbleConversation["state"] | null | undefined,
+): BubbleProject[] {
   const catalog = new Map(projects.map((project) => [project.projectId, project]));
   const result = new Map<string, BubbleProject>();
-  const ordered = [...entries].sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt));
-  for (const { agent, project } of ordered) {
-    if (agent.archivedAt || !agent.workspaceId || !visibleWorkspaces.has(agent.workspaceId))
-      continue;
-    const state = conversationState(agent, openTabs);
+  for (const { agent, project } of entries) {
+    if (!isVisibleAgent(agent, visibleWorkspaces)) continue;
+    const state = stateFor(agent);
     if (!state) continue;
     const registered = catalog.get(project.projectKey);
     const id = registered?.projectId ?? project.projectKey;
@@ -70,12 +150,13 @@ export function projectSnapshot(
       };
       result.set(id, group);
     }
-    group.conversations.push({ id: agent.id, title: agent.title?.trim() || "Conversation", state });
+    group.conversations.push({
+      id: agent.id,
+      title: agent.title?.trim() || "Conversation",
+      state,
+      workspaceId: agent.workspaceId,
+      workspaceName: project.workspaceName?.trim() || null,
+    });
   }
-  return [...result.values()].sort(
-    (a, b) =>
-      Number(b.conversations.some(({ state }) => state === "waiting")) -
-        Number(a.conversations.some(({ state }) => state === "waiting")) ||
-      a.name.localeCompare(b.name),
-  );
+  return [...result.values()];
 }

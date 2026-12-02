@@ -35,9 +35,32 @@ enum BubbleTint: String, Codable, CaseIterable {
         }
     }
 
+}
+
+enum ProjectTint: Codable, Equatable {
+    case preset(BubbleTint)
+    case custom(UInt32)
+
     var rgb: (Double, Double, Double) {
-        let hex = style.hex
+        let hex: UInt32 = switch self {
+        case .preset(let tint): tint.style.hex
+        case .custom(let hex): hex
+        }
         return (Double(hex >> 16) / 255, Double((hex >> 8) & 255) / 255, Double(hex & 255) / 255)
+    }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let tint = try? value.decode(BubbleTint.self) { self = .preset(tint) }
+        else { self = .custom(try value.decode(UInt32.self) & 0xFFFFFF) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .preset(let tint): try value.encode(tint)
+        case .custom(let hex): try value.encode(hex)
+        }
     }
 }
 
@@ -75,10 +98,21 @@ enum RailDrag {
 }
 
 struct Conversation: Codable, Identifiable {
-    enum State: String, Codable { case waiting, running, paused }
+    enum State: String, Codable { case waiting, running, paused, finished, error }
     let id: String
     let title: String
     let state: State
+    var workspaceId: String? = nil
+    var workspaceName: String? = nil
+}
+
+struct WorkspaceConversations: Identifiable {
+    let id: String?
+    let name: String?
+    let isCollapsed: Bool
+    var conversations: [Conversation]
+
+    var visibleConversations: [Conversation] { isCollapsed ? [] : conversations }
 }
 
 struct Project: Codable, Identifiable {
@@ -113,12 +147,25 @@ struct BubbleRequest: Codable, Equatable {
     let agentId: String
 }
 
+struct BubbleCloseShortcut: Decodable {
+    let keyCode: Int64
+    let modifiers: UInt64
+}
+
+struct BubbleCloseShortcutUpdate: Decodable {
+    let shortcut: BubbleCloseShortcut?
+}
+
 struct Message: Decodable {
     let snapshot: Snapshot?
+    let activity: Project?
     let requests: [BubbleRequest]?
     let extra: [Project]?
     let collapse: Bool?
     let showHidden: Bool?
+    let enableEscape: Bool?
+    let checkEscape: Bool?
+    let closeShortcut: BubbleCloseShortcutUpdate?
 }
 
 struct ConversationRow: Identifiable {
@@ -131,19 +178,22 @@ final class BubbleModel: ObservableObject {
     enum Drawer { case hidden }
     private struct Preferences: Codable {
         var hidden: Set<String> = []
-        var tints: [String: BubbleTint]?
+        var tints: [String: ProjectTint]?
         var railPosition: RailPosition?
+        var collapsedWorkspaces: Set<String>?
     }
 
     @Published private(set) var snapshot = Snapshot(projects: [], online: true, partial: false)
     @Published private(set) var hidden: Set<String> = []
     @Published private(set) var selectedProject: String?
+    @Published private(set) var activityProject: Project?
     @Published private(set) var closingSideProject: Project?
     private(set) var animatesSideEntrance = false
     @Published private(set) var sideCardOffset: CGFloat = 0
     @Published private(set) var sideColorsOpen = false
     @Published private(set) var railPosition: RailPosition?
-    @Published private(set) var tints: [String: BubbleTint] = [:]
+    @Published private(set) var tints: [String: ProjectTint] = [:]
+    @Published private var collapsedWorkspaces: Set<String> = []
     @Published private(set) var requestProject: String?
     @Published private(set) var requests: [BubbleRequest] = []
     private var extra: [Project] = []
@@ -155,16 +205,20 @@ final class BubbleModel: ObservableObject {
     private var closeHover: DispatchWorkItem?
 
     private let preferences: URL?
+    private let openProjectConversation: (String) -> Void
     private let openConversation: (String) -> Void
 
-    init(preferences: URL?, openConversation: @escaping (String) -> Void) {
+    init(preferences: URL?, openProject: @escaping (String) -> Void = { _ in },
+         openConversation: @escaping (String) -> Void) {
         self.preferences = preferences
+        self.openProjectConversation = openProject
         self.openConversation = openConversation
         if let preferences, let data = try? Data(contentsOf: preferences),
            let saved = try? JSONDecoder().decode(Preferences.self, from: data) {
             hidden = saved.hidden
             tints = saved.tints ?? [:]
             railPosition = saved.railPosition
+            collapsedWorkspaces = saved.collapsedWorkspaces ?? []
         }
     }
 
@@ -174,8 +228,12 @@ final class BubbleModel: ObservableObject {
         }
     }
     var projects: [Project] {
-        let visible = snapshot.projects.filter { project in
-            requestCount(for: project.id) > 0 || project.conversations.contains { !hidden.contains($0.id) }
+        var visible = snapshot.projects.filter { project in
+            activityProject?.id == project.id || requestCount(for: project.id) > 0 ||
+                project.conversations.contains { !hidden.contains($0.id) }
+        }
+        if let activityProject, !visible.contains(where: { $0.id == activityProject.id }) {
+            visible.append(activityProject)
         }
         let ids = Set(visible.map(\.id))
         return visible + extra.filter { !ids.contains($0.id) && requestCount(for: $0.id) > 0 }
@@ -184,12 +242,38 @@ final class BubbleModel: ObservableObject {
         guard requestProject == nil, drawer == nil, let selectedProject else { return nil }
         return projects.first { $0.id == selectedProject }
     }
+    var anchoredProject: String? { requestProject ?? activityProject?.id }
 
     var waiting: [ConversationRow] { rows.filter { $0.conversation.state == .waiting } }
     var hiddenRows: [ConversationRow] { rows.filter { hidden.contains($0.id) } }
 
     func visible(_ project: Project) -> [Conversation] {
-        project.conversations.filter { !hidden.contains($0.id) }
+        let activity = activityProject?.id == project.id ? activityProject?.conversations ?? [] : []
+        let activityIds = Set(activity.map(\.id))
+        return activity + project.conversations.filter { !hidden.contains($0.id) && !activityIds.contains($0.id) }
+    }
+
+    func visibleWorkspaces(_ project: Project) -> [WorkspaceConversations] {
+        var groups: [WorkspaceConversations] = []
+        var indexById: [String?: Int] = [:]
+        for item in visible(project) {
+            if let index = indexById[item.workspaceId] {
+                groups[index].conversations.append(item)
+            } else {
+                indexById[item.workspaceId] = groups.count
+                groups.append(WorkspaceConversations(id: item.workspaceId,
+                                                     name: item.workspaceId == nil ? nil : (item.workspaceName ?? "Workspace"),
+                                                     isCollapsed: item.workspaceId.map(collapsedWorkspaces.contains) ?? false,
+                                                     conversations: [item]))
+            }
+        }
+        return groups
+    }
+
+    func toggleWorkspace(_ id: String) {
+        if collapsedWorkspaces.contains(id) { collapsedWorkspaces.remove(id) }
+        else { collapsedWorkspaces.insert(id) }
+        save()
     }
 
     func apply(_ value: Snapshot) {
@@ -204,6 +288,26 @@ final class BubbleModel: ObservableObject {
         snapshot = value
     }
 
+    func showActivity(_ project: Project) {
+        let newIds = Set(project.conversations.map(\.id))
+        let previous = activityProject?.id == project.id ? activityProject?.conversations ?? [] : []
+        activityProject = Project(id: project.id, name: project.name,
+                                  conversations: project.conversations + previous.filter { !newIds.contains($0.id) },
+                                  asset: project.asset)
+        openActivityIfPossible()
+    }
+
+    private func openActivityIfPossible() {
+        guard let activityProject, requestProject == nil, !railDragging else { return }
+        showSideProject(activityProject.id, offset: 0, animated: true)
+    }
+
+    func dismissProjectPanel() {
+        activityProject = nil
+        drawer = nil
+        clearSideHover()
+    }
+
     func requestCount(for projectId: String) -> Int {
         requests.filter { $0.projectId == projectId }.count
     }
@@ -213,8 +317,9 @@ final class BubbleModel: ObservableObject {
         let arrived = value.first { !previous.contains($0.key) }
         self.extra = extra
         requests = value
-        if let requestProject, requestCount(for: requestProject) == 0 { collapseRequest() }
+        if let requestProject, requestCount(for: requestProject) == 0 { self.requestProject = nil }
         if requestProject == nil, let arrived { showRequest(arrived.projectId) }
+        else if selectedProject == nil { openActivityIfPossible() }
     }
 
     func showRequest(_ projectId: String) {
@@ -225,16 +330,20 @@ final class BubbleModel: ObservableObject {
     }
 
     func collapseRequest() {
+        guard requestProject != nil else { return }
         requestProject = nil
+        openActivityIfPossible()
     }
 
     func toggleDrawer(_ next: Drawer) {
+        let nextDrawer = drawer == next ? nil : next
+        dismissProjectPanel()
         collapseRequest()
-        clearSideHover()
-        drawer = drawer == next ? nil : next
+        drawer = nextDrawer
     }
 
     func showSideProject(_ id: String, offset: CGFloat, animated: Bool = false) {
+        if let activityProject, activityProject.id != id { self.activityProject = nil }
         closeHover?.cancel()
         animatesSideEntrance = animated
         if selectedProject != id && closingSideProject?.id != id {
@@ -248,7 +357,7 @@ final class BubbleModel: ObservableObject {
     }
 
     func sideBubbleHover(_ id: String, inside: Bool, offset: CGFloat) {
-        guard !railDragging, requestProject == nil else { return }
+        guard !railDragging, anchoredProject == nil else { return }
         if inside {
             hoveredBubble = id
             showSideProject(id, offset: offset, animated: true)
@@ -259,6 +368,11 @@ final class BubbleModel: ObservableObject {
     }
 
     func sideCardHover(_ inside: Bool) {
+        if activityProject != nil {
+            if cardHovered && !inside { dismissProjectPanel() }
+            else { cardHovered = inside }
+            return
+        }
         if inside, let project = closingSideProject {
             showSideProject(project.id, offset: sideCardOffset, animated: true)
         }
@@ -268,7 +382,7 @@ final class BubbleModel: ObservableObject {
     }
 
     private func scheduleSideClose() {
-        guard selectedProject != nil, hoveredBubble == nil, !cardHovered else { return }
+        guard selectedProject != nil, activityProject == nil, hoveredBubble == nil, !cardHovered else { return }
         closeHover?.cancel()
         let close = DispatchWorkItem { [weak self] in self?.clearSideHover(animated: true) }
         closeHover = close
@@ -293,21 +407,27 @@ final class BubbleModel: ObservableObject {
 
     func beginRailDrag() {
         railDragging = true
-        clearSideHover()
-        drawer = nil
+        dismissProjectPanel()
     }
 
     func finishRailDrag(at position: RailPosition) {
         railDragging = false
         railPosition = position
         save()
+        openActivityIfPossible()
     }
 
     func toggleSideColors() { sideColorsOpen.toggle() }
 
-    func setTint(_ tint: BubbleTint?, for project: Project) {
-        tints[project.id] = tint
+    func setTint(_ tint: ProjectTint?, for projectID: String) {
+        guard tints[projectID] != tint else { return }
+        tints[projectID] = tint
         save()
+    }
+
+    func openProject(_ project: Project) {
+        guard snapshot.online else { return }
+        openProjectConversation(project.id)
     }
 
     func hide(_ item: Conversation) {
@@ -322,14 +442,16 @@ final class BubbleModel: ObservableObject {
     }
 
     func open(_ item: Conversation) {
-        guard rows.contains(where: { $0.id == item.id && !hidden.contains($0.id) }) else { return }
+        guard activityProject?.conversations.contains(where: { $0.id == item.id }) == true ||
+            rows.contains(where: { $0.id == item.id && !hidden.contains($0.id) }) else { return }
         openConversation(item.id)
     }
 
     private func save() {
         guard let preferences else { return }
         do {
-            let data = try JSONEncoder().encode(Preferences(hidden: hidden, tints: tints, railPosition: railPosition))
+            let data = try JSONEncoder().encode(Preferences(hidden: hidden, tints: tints, railPosition: railPosition,
+                                                            collapsedWorkspaces: collapsedWorkspaces))
             try data.write(to: preferences, options: .atomic)
         } catch {
             FileHandle.standardError.write(Data("Impossible d’enregistrer les bulles.\n".utf8))

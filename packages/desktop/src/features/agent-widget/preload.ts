@@ -24,6 +24,14 @@ let busyProfileId: string | undefined;
 let notice = "";
 let noticeRequestKey = "";
 let failed = false;
+let headerDrag: {
+  pointerId: number;
+  screenX: number;
+  screenY: number;
+  windowX: number;
+  windowY: number;
+  moved: boolean;
+} | null = null;
 const escape = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -158,7 +166,7 @@ function header(item: WidgetDisplayItem | undefined, labels: WidgetDisplay["labe
   const icon = project?.emoji
     ? `<span class="avatar emoji">${escape(project.emoji)}</span>`
     : `<span class="avatar" style="background-color:${project?.color ?? "#7a6aa8"}"><span class="initial">${initial}</span>${project?.iconDataUri ? `<img src="${escape(project.iconDataUri)}" alt="">` : ""}</span>`;
-  return `<header><div class="header-identity">${icon}<span class="identity"><b>${escape(name)}</b><small>${escape(item?.workspaceTitle ?? project?.branchName ?? "")}</small></span></div><button data-action="reduce" aria-label="${escape(labels.minimize)}" title="${escape(labels.minimize)}">−</button></header>`;
+  return `<header><button type="button" data-action="reduce" aria-label="${escape(labels.minimize)}" title="${escape(labels.minimize)}"><span class="header-identity">${icon}<span class="identity"><b>${escape(name)}</b><small>${escape(item?.workspaceTitle ?? project?.branchName ?? "")}</small></span></span><span class="header-reduce" aria-hidden="true">−</span></button></header>`;
 }
 function footer(position: number, count: number, labels: WidgetDisplay["labels"]) {
   const disabled = count < 2 || busy !== null;
@@ -203,7 +211,6 @@ function render() {
   const item = current();
   selected = item?.key ?? "";
   const { labels, requests } = display;
-  document.body.classList.toggle("anchored", !!display.anchored);
   if (display.anchored && item?.projectId)
     selectedByProject.set(JSON.stringify([item.serverId, item.projectId]), selected);
   if (reduced) {
@@ -280,6 +287,39 @@ function submitHandoff(item: WidgetDisplayItem | undefined, profileId: string | 
     planText: item.planText,
   });
 }
+
+function startHeaderDrag(event: PointerEvent) {
+  headerDrag = null;
+  if (event.button !== 0 || !(event.target instanceof Element)) return;
+  const button = event.target.closest("header > button");
+  if (!button) return;
+  button.setPointerCapture(event.pointerId);
+  headerDrag = {
+    pointerId: event.pointerId,
+    screenX: event.screenX,
+    screenY: event.screenY,
+    windowX: window.screenX,
+    windowY: window.screenY,
+    moved: false,
+  };
+}
+
+function moveHeaderDrag(event: PointerEvent) {
+  const drag = headerDrag;
+  if (!drag || drag.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+  const dx = event.screenX - drag.screenX;
+  const dy = event.screenY - drag.screenY;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+  if (!display?.anchored) window.moveTo(drag.windowX + dx, drag.windowY + dy);
+}
+
+function reduceFromHeader(event: MouseEvent) {
+  const dragged = headerDrag?.moved && event.detail !== 0;
+  headerDrag = null;
+  if (!dragged) void resize(true);
+}
+
 function handleClick(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
   if (event.target.closest("a")) {
@@ -299,7 +339,7 @@ function handleClick(event: MouseEvent) {
       void ipcRenderer.invoke("paseo:agent-widget:hide");
       break;
     case "reduce":
-      void resize(true);
+      reduceFromHeader(event);
       break;
     case "restore":
       void resize(false);
@@ -430,6 +470,11 @@ window.addEventListener("DOMContentLoaded", () => {
     measure();
   });
   document.addEventListener("click", handleClick);
+  document.addEventListener("pointerdown", startHeaderDrag);
+  document.addEventListener("pointermove", moveHeaderDrag);
+  document.addEventListener("pointercancel", () => {
+    headerDrag = null;
+  });
   document.addEventListener("input", handleInput);
   document.addEventListener("keydown", (event) => {
     if (

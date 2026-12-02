@@ -1,3 +1,4 @@
+import { usesDesktopFindBinding } from "@/pane-find";
 import { TerminalFind, type TerminalPaneFindHandle } from "@/terminal/find";
 import type { TerminalFindResult } from "@/terminal/runtime/terminal-emulator-runtime";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -1099,7 +1100,7 @@ export function TerminalPane({
             onRendererReadyChange={handleRendererReadyChange}
             onSwipeRight={handleSwipeRight}
             onSwipeLeft={handleSwipeLeft}
-            onFindRequest={handleFindRequest}
+            onFindRequest={usesDesktopFindBinding() ? undefined : handleFindRequest}
             onFindResult={handleFindResult}
             onInput={handleTerminalData}
             onFocus={handleTerminalFocus}

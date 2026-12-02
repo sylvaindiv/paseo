@@ -92,7 +92,19 @@ export interface DesktopWebUtilsBridge {
   getPathForFile?: (file: File) => string;
 }
 
+export interface DesktopShortcut {
+  id: string;
+  label: string;
+  combo: string;
+  kind: "menu" | "hold" | "browser";
+}
+
 export interface DesktopMenuBridge {
+  listShortcuts?: () => Promise<DesktopShortcut[]>;
+  applyShortcuts?: (
+    overrides: Record<string, string | null>,
+    restoring: boolean,
+  ) => Promise<string | null>;
   showContextMenu?: (input?: { kind?: "terminal"; hasSelection?: boolean }) => Promise<void>;
   setCapturingShortcut?: (capturing: boolean) => Promise<void>;
 }

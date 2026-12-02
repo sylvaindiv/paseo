@@ -1,4 +1,3 @@
-import { Buffer } from "buffer";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
@@ -22,6 +21,11 @@ import {
   type ProjectIconIntent,
 } from "@/projects/edit-form";
 import { importProjectIconFromUrl } from "@/projects/import-project-icon";
+import { prepareProjectIcon } from "@/projects/prepare-project-icon";
+import {
+  PROJECT_ICON_MIME_TYPE,
+  ProjectIconImageError,
+} from "@/projects/prepare-project-icon.shared";
 import { toErrorMessage } from "@/utils/error-messages";
 
 export interface ProjectEditSheetProps {
@@ -50,11 +54,13 @@ export function ProjectEditSheet({
   snapshot,
 }: ProjectEditSheetProps) {
   const { t } = useTranslation();
+  const imageLoadError = t("message.attachments.imageLoadFailed");
   const queryClient = useQueryClient();
   const toast = useToast();
   const { pickFiles } = useFilePicker();
   const size: FieldControlSize = useIsCompactFormFactor() ? "md" : "sm";
   const [form] = useState(() => openProjectEditForm(snapshot));
+  const [isPickingImage, setIsPickingImage] = useState(false);
   const state = useSyncExternalStore(form.subscribe, form.getState, form.getState);
 
   const mutation = useMutation({
@@ -65,32 +71,33 @@ export function ProjectEditSheet({
       toast.show(t("settings.project.edit.savedToast"), { variant: "success" });
       onClose();
     },
-    onError: (error) => form.setError(toFormError(error)),
+    onError: (error) => form.setError(toFormError(error, imageLoadError)),
   });
   const isSaving = mutation.isPending;
+  const isBusy = isSaving || isPickingImage;
 
   const handleClose = useCallback(() => {
-    if (isSaving) return;
+    if (isBusy) return;
     onClose();
-  }, [isSaving, onClose]);
+  }, [isBusy, onClose]);
 
   const handleSubmit = useCallback(() => {
     mutation.mutate(state.submission);
   }, [mutation, state.submission]);
 
-  const chooseImage = useCallback(async () => {
-    const file = (await pickFiles())?.[0];
-    if (!file) return;
-    form.setPickedImage({
-      fileName: file.fileName,
-      mimeType: file.mimeType,
-      data: Buffer.from(await file.readBytes()).toString("base64"),
-    });
-  }, [form, pickFiles]);
-
-  const handleChooseImage = useCallback(() => {
-    void chooseImage();
-  }, [chooseImage]);
+  const handleChooseImage = useCallback(async () => {
+    setIsPickingImage(true);
+    try {
+      const file = (await pickFiles())?.[0];
+      if (!file) return;
+      const { data } = await prepareProjectIcon(await file.readBytes(), file.mimeType);
+      form.setPickedImage({ fileName: file.fileName, mimeType: PROJECT_ICON_MIME_TYPE, data });
+    } catch {
+      form.setError({ scope: "icon", message: imageLoadError });
+    } finally {
+      setIsPickingImage(false);
+    }
+  }, [form, imageLoadError, pickFiles]);
 
   const header = useMemo<SheetHeader>(() => ({ title: t("settings.project.edit.title") }), [t]);
 
@@ -102,7 +109,7 @@ export function ProjectEditSheet({
           size="md"
           style={styles.footerButton}
           onPress={handleClose}
-          disabled={isSaving}
+          disabled={isBusy}
         >
           {t("common.actions.cancel")}
         </Button>
@@ -111,7 +118,7 @@ export function ProjectEditSheet({
           size="md"
           style={styles.footerButton}
           onPress={handleSubmit}
-          disabled={!state.canSubmit}
+          disabled={isBusy || !state.canSubmit}
           loading={isSaving}
           testID="project-edit-save"
         >
@@ -119,7 +126,7 @@ export function ProjectEditSheet({
         </Button>
       </View>
     ),
-    [handleClose, handleSubmit, isSaving, state.canSubmit, t],
+    [handleClose, handleSubmit, isBusy, isSaving, state.canSubmit, t],
   );
 
   return (
@@ -145,7 +152,7 @@ export function ProjectEditSheet({
           initialValue={state.name}
           onChangeText={form.setName}
           placeholder={snapshot.projectName}
-          editable={!isSaving}
+          editable={!isBusy}
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -171,7 +178,8 @@ export function ProjectEditSheet({
                 variant="outline"
                 size={size}
                 onPress={handleChooseImage}
-                disabled={isSaving}
+                disabled={isBusy}
+                loading={isPickingImage}
                 testID="project-edit-choose-image"
               >
                 {t("settings.project.edit.chooseImage")}
@@ -181,7 +189,7 @@ export function ProjectEditSheet({
                   variant="ghost"
                   size={size}
                   onPress={form.useAutomaticIcon}
-                  disabled={isSaving}
+                  disabled={isBusy}
                   testID="project-edit-use-automatic"
                 >
                   {t("settings.project.edit.useAutomatic")}
@@ -197,7 +205,7 @@ export function ProjectEditSheet({
                 resetKey={state.emojiResetKey}
                 onChangeText={form.setEmoji}
                 placeholder={t("settings.project.edit.emoji")}
-                editable={!isSaving}
+                editable={!isBusy}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -210,7 +218,7 @@ export function ProjectEditSheet({
               resetKey={state.urlResetKey}
               onChangeText={form.setImageUrl}
               placeholder={t("settings.project.edit.imageUrl")}
-              editable={!isSaving}
+              editable={!isBusy}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -231,7 +239,7 @@ class ProjectEditStepError extends Error {
     readonly scope: ProjectEditFormError["scope"],
     cause: unknown,
   ) {
-    super(toErrorMessage(cause));
+    super(toErrorMessage(cause), { cause });
     this.name = "ProjectEditStepError";
   }
 }
@@ -267,13 +275,16 @@ async function submitProjectEdit(input: {
 }
 
 function acquireIconSource(intent: ProjectIconIntent): Promise<ProjectIconSource> {
-  if (intent.type === "url") return importProjectIconFromUrl(intent.url);
+  if (intent.type === "url") return importProjectIconFromUrl(intent.url, prepareProjectIcon);
   return Promise.resolve(intent);
 }
 
-function toFormError(error: unknown): ProjectEditFormError {
+function toFormError(error: unknown, imageLoadError: string): ProjectEditFormError {
   if (error instanceof ProjectEditStepError) {
-    return { scope: error.scope, message: error.message };
+    return {
+      scope: error.scope,
+      message: error.cause instanceof ProjectIconImageError ? imageLoadError : error.message,
+    };
   }
   return { scope: "name", message: toErrorMessage(error) };
 }

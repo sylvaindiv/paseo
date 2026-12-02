@@ -1,3 +1,4 @@
+import { projectKeyboardShortcuts } from "./client/keyboard-shortcuts.js";
 import {
   type PluginClientContext,
   type PluginScreenProps,
@@ -66,6 +67,9 @@ function ProjectsRow({ currentScreen, openScreen, host, layout }: PluginSidebarI
 }
 
 export default function contribute(client: PluginClientContext) {
+  const removeShortcuts = projectKeyboardShortcuts.map((shortcut) =>
+    client.addKeyboardShortcut?.(shortcut),
+  );
   const removeScreen = client.addScreen({
     id: "main",
     title: "Projets",
@@ -96,6 +100,7 @@ export default function contribute(client: PluginClientContext) {
     Component: ProjectsRow,
   });
   return () => {
+    for (const remove of removeShortcuts) remove?.();
     removeCapture();
     removeSettings();
     removeRow();

@@ -40,6 +40,7 @@ export function registerDesktopCapture(input: { url: string; preload: string }) 
   let draft: DesktopCaptureDraft | null = null;
   let quitting = false;
   let pendingCapture = false;
+  let keyboardAvailable = false;
   let gestureId: string | null = null;
   let helper: ReturnType<typeof startCaptureHelper> | null = null;
   function publish() {
@@ -256,6 +257,7 @@ export function registerDesktopCapture(input: { url: string; preload: string }) 
   helper = startCaptureHelper({
     executable: helperExecutable,
     onEvent(event) {
+      if (event.event === "ready") keyboardAvailable = event.keyboard;
       void receive(event).catch((error: unknown) =>
         console.error("[desktop-capture] Capture failed", error),
       );
@@ -343,6 +345,12 @@ export function registerDesktopCapture(input: { url: string; preload: string }) 
   return {
     isWindow: (candidate: BrowserWindow) => candidate === window,
     permissions: () => helper?.command({ command: "permissions" }),
-    setShortcut: (modifiers: number) => helper?.command({ command: "shortcut", modifiers }),
+    suspendShortcut: (suspended: boolean) =>
+      helper?.command({ command: "shortcut_suspended", suspended }),
+    setShortcut: (modifiers: number, restoring: boolean) => {
+      if (!helper || (!restoring && modifiers !== 0 && !keyboardAvailable)) return false;
+      helper.command({ command: "shortcut", modifiers });
+      return true;
+    },
   };
 }

@@ -16,6 +16,8 @@ import Foundation
       ]) == "file:///Users/test/Projet%20%C3%A9t%C3%A9/")
     precondition(captureFinderBreadcrumbURL([("AXLayoutItem", "file:///Users/test/")]) == nil)
     precondition(captureFinderBreadcrumbURL([("AXStaticText", "https://example.com/")]) == nil)
+    var disabled = ModifierShortcut(required: 0)
+    for input in [UInt64(0), 3, 0] { precondition(disabled.update(modifiers: input) == nil) }
     for order in [[UInt64(1), 3, 2, 0], [UInt64(2), 3, 1, 0]] {
       var shortcut = ModifierShortcut(required: 3)
       precondition(shortcut.update(modifiers: order[0]) == nil)

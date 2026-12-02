@@ -2539,6 +2539,7 @@ export const ar: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "الاختصارات",
       searchPlaceholder: "البحث في الاختصارات",
       unavailableOnMobile: "اختصارات لوحة المفاتيح متاحة فقط على سطح المكتب",
@@ -2562,6 +2563,10 @@ export const ar: TranslationResources = {
         agentInput: "إدخال Agent",
       },
       help: {
+        toggleFastMode: "تبديل الوضع السريع",
+        cycleAgentProfile: "تغيير ملف تعريف الوكيل",
+        alternateSend: "عكس وضع الإرسال",
+        confirmDictation: "تأكيد الإملاء",
         openProject: "مشروع مفتوح",
         newWorkspace: "مساحة عمل جديدة",
         newWorktree: "شجرة عمل جديدة",

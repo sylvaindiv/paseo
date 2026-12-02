@@ -2595,6 +2595,7 @@ export const es: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "Atajos",
       searchPlaceholder: "Buscar atajos",
       unavailableOnMobile: "Los atajos de teclado solo están disponibles en el escritorio",
@@ -2618,6 +2619,10 @@ export const es: TranslationResources = {
         agentInput: "EntradaAgent",
       },
       help: {
+        toggleFastMode: "Alternar el modo rápido",
+        cycleAgentProfile: "Cambiar el perfil del agente",
+        alternateSend: "Invertir el modo de envío",
+        confirmDictation: "Confirmar el dictado",
         openProject: "Abrir proyecto",
         newWorkspace: "Nuevo espacio de trabajo",
         newWorktree: "Nuevo árbol de trabajo",

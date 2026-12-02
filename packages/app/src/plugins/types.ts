@@ -8,6 +8,7 @@ import type {
 } from "@getpaseo/plugin";
 import type {
   PluginCommandCenterItemContribution,
+  PluginKeyboardShortcut,
   PluginClientSlashCommandContribution,
   PluginComposerPillContribution,
   PluginSidebarContribution,
@@ -40,6 +41,7 @@ export interface EvaluatedPlugin {
   workspacePanels: EvaluatedPluginWorkspacePanelContribution[];
   workspaceTodosViews: PluginWorkspaceTodosViewContribution[];
   commandCenterItems: PluginCommandCenterItemContribution[];
+  keyboardShortcuts?: PluginKeyboardShortcut[];
   clientSlashCommands: PluginClientSlashCommandContribution[];
   attachmentSources: PluginAttachmentSourceContribution[];
   themes: PluginThemeContribution[];

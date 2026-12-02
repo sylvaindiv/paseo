@@ -61,7 +61,13 @@ export class BrowserKeyboard {
   private readonly attachedGuestsByWebContentsId = new Map<number, BrowserKeyboardGuest>();
   private readonly policiesByHostWebContentsId = new Map<number, BrowserKeyboardPolicy>();
 
-  public constructor(private readonly browserRegistry: PaseoBrowserWebviewRegistry) {}
+  public constructor(
+    private readonly browserRegistry: PaseoBrowserWebviewRegistry,
+    private readonly matchesMacShortcut?: (
+      input: Electron.Input,
+      action: "reload" | "force-reload" | "focus-url",
+    ) => boolean,
+  ) {}
 
   public registerIpc(): void {
     ipcMain.handle(POLICY_INPUT_CHANNEL, (event, rawPolicy: unknown) => {
@@ -186,9 +192,14 @@ export class BrowserKeyboard {
     guest.contents.setIgnoreMenuShortcuts(
       (!input.control && !input.meta) || belongsToBrowserPolicy || belongsToMenuPolicy,
     );
-    const reservedShortcut = classifyBrowserReservedShortcut(input, {
-      isMac: process.platform === "darwin",
-    });
+    const isMac = process.platform === "darwin";
+    let reservedShortcut = classifyBrowserReservedShortcut(input, { isMac });
+    if (isMac && this.matchesMacShortcut) {
+      reservedShortcut =
+        (["focus-url", "force-reload", "reload"] as const).find((action) =>
+          this.matchesMacShortcut?.(input, action),
+        ) ?? null;
+    }
 
     switch (reservedShortcut) {
       case "force-reload":

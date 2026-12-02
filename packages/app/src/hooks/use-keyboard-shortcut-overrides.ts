@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { isWeb } from "@/constants/platform";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -24,14 +26,30 @@ export interface UseKeyboardShortcutOverridesReturn {
   hasOverrides: boolean;
 }
 
-export function useKeyboardShortcutOverrides(): UseKeyboardShortcutOverridesReturn {
-  const queryClient = useQueryClient();
-  const { data, isPending } = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: loadOverridesFromStorage,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
+export function useKeyboardShortcutOverrides(
+  client?: QueryClient,
+): UseKeyboardShortcutOverridesReturn {
+  const queryClient = useQueryClient(client);
+  const { data, isPending } = useQuery(
+    {
+      queryKey: QUERY_KEY,
+      queryFn: loadOverridesFromStorage,
+      staleTime: Infinity,
+      gcTime: Infinity,
+    },
+    queryClient,
+  );
+
+  useEffect(() => {
+    if (!isWeb) return;
+    function sync(event: StorageEvent) {
+      if (event.key === STORAGE_KEY || event.key === null) {
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      }
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [queryClient]);
 
   const store = getStore(queryClient);
   const overrides = data ?? EMPTY_OVERRIDES;

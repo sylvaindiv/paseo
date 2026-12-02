@@ -8,11 +8,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePlacement, type PlacementInput } from "./server/placement.js";
-import { command, reportTabs } from "./shared/contracts.js";
+import { command, reportTabs, setCloseShortcut } from "./shared/contracts.js";
 import {
+  activityProject,
   freshSidebarIds,
+  isVisibleAgent,
+  latestProjectConversation,
+  projectConversationIndex,
   projectSnapshot,
   rememberSidebarIds,
+  type BubbleActivity,
   type BubbleProject,
   type SidebarIds,
 } from "./server/snapshot.js";
@@ -46,6 +51,12 @@ export default function contribute(server: PluginServerContext) {
   let tabIds: SidebarIds | null = null;
   let workspaceIds: SidebarIds | null = null;
   let projects: BubbleProject[] = [];
+  let openableAgentIds = new Set<string>();
+  let projectAgents = projectConversationIndex([]);
+  let recentAgentIds: string[] = [];
+  const pendingActivity = new Map<string, BubbleActivity>();
+  let escapeAvailable: boolean | undefined;
+  let closeShortcut: { keyCode: number; modifiers: number } | null = { keyCode: 53, modifiers: 0 };
   let catalog = new Map<string, BubbleProject>();
   let placement: ReturnType<typeof servePlacement> | undefined;
   let widgetRequests: NonNullable<PlacementInput["requests"]> = [];
@@ -73,11 +84,11 @@ export default function contribute(server: PluginServerContext) {
     if (helper?.stdin.writable) helper.stdin.write(JSON.stringify(message) + "\n");
   }
 
-  function publish() {
+  function publish(activity?: BubbleProject) {
     const snapshot = JSON.stringify({ projects, online, partial });
-    if (snapshot === lastSnapshot) return;
+    if (snapshot === lastSnapshot && !activity) return;
     lastSnapshot = snapshot;
-    send({ snapshot: { projects, online, partial } });
+    send({ snapshot: { projects, online, partial }, activity });
     const diagnostic = JSON.stringify({
       online,
       partial,
@@ -91,9 +102,32 @@ export default function contribute(server: PluginServerContext) {
     }
   }
 
+  function openConversation(id: string) {
+    if (stopped || !online || !serverId) return;
+    if (placement?.open(id) || !local) return;
+    const link = buildAgentDeepLink({ serverId, agentId: id });
+    // Open the existing agent URL in the installed Local bundle, independently of the default handler.
+    const opener = spawn("/usr/bin/open", ["-a", localApp, link], { stdio: "ignore" });
+    opener.on("error", (error) => console.error("Ouverture de la conversation", error.message));
+    opener.on("exit", (code) => {
+      if (code !== 0) console.error("Ouverture de la conversation", code);
+    });
+  }
+
+  function openProjectConversation(projectId: string) {
+    const id = latestProjectConversation(
+      projectId,
+      projectAgents,
+      recentAgentIds,
+      freshSidebarIds(tabIds, Date.now()) ?? [],
+    );
+    if (id) openConversation(id);
+  }
+
   function startWindow() {
     const child = spawn(join(runtime, "project-bubbles"), [join(runtime, "preferences.json")]);
     helper = child;
+    send({ closeShortcut: { shortcut: closeShortcut } });
     child.stdin.on("error", () => {});
     child.stderr.on("data", (chunk: Buffer) => console.error(chunk.toString().trim()));
     child.on("error", (error) => console.error("Fenêtre des bulles", error.message));
@@ -106,28 +140,29 @@ export default function contribute(server: PluginServerContext) {
     const actions = createInterface({ input: child.stdout });
     actions.on("line", (id) => {
       if (id.startsWith("{")) {
-        placement?.publish(id);
+        try {
+          const message = JSON.parse(id);
+          if (message.type === "escape" && typeof message.available === "boolean")
+            escapeAvailable = message.available;
+          else if (message.type === "placement") placement?.publish(id);
+          else if (message.type === "openProject" && typeof message.projectId === "string")
+            openProjectConversation(message.projectId);
+        } catch {
+          // Ignore an invalid helper message.
+        }
         return;
       }
-      if (
-        stopped ||
-        !online ||
-        !serverId ||
-        !projects.some((project) => project.conversations.some((item) => item.id === id))
-      )
-        return;
-      if (placement?.open(id) || !local) return;
-      const link = buildAgentDeepLink({ serverId, agentId: id });
-      // Open the existing agent URL in the installed Local bundle, independently of the default handler.
-      const opener = spawn("/usr/bin/open", ["-a", localApp, link], { stdio: "ignore" });
-      opener.on("error", (error) => console.error("Ouverture de la conversation", error.message));
-      opener.on("exit", (code) => {
-        if (code !== 0) console.error("Ouverture de la conversation", code);
-      });
+      if (openableAgentIds.has(id)) openConversation(id);
     });
   }
 
-  async function attachProjectIcons(registered: PaseoProject[], groups: BubbleProject[]) {
+  async function attachProjectIcons(
+    registered: PaseoProject[],
+    groups: BubbleProject[],
+    activity?: BubbleProject,
+  ) {
+    const targets = new Map(groups.map((group) => [group.id, group]));
+    if (activity && !targets.has(activity.id)) targets.set(activity.id, activity);
     const revisions = new Map(
       registered.map((project) => [
         project.projectId,
@@ -138,7 +173,7 @@ export default function contribute(server: PluginServerContext) {
       if (!revisions.has(id)) icons.delete(id);
     }
     await Promise.all(
-      groups.map(async (group) => {
+      [...targets.values()].map(async (group) => {
         const revision = revisions.get(group.id) ?? undefined;
         const cached = icons.get(group.id);
         if (cached && cached.revision === revision) {
@@ -152,9 +187,11 @@ export default function contribute(server: PluginServerContext) {
         icons.set(group.id, { revision, asset: group.asset });
       }),
     );
+    if (activity) activity.asset = targets.get(activity.id)?.asset;
   }
 
   async function refresh() {
+    let activity: BubbleProject | undefined;
     try {
       if (!serverId) serverId = (await readFile(join(home, "server-id"), "utf8")).trim();
       if (helper && !placement) {
@@ -176,6 +213,7 @@ export default function contribute(server: PluginServerContext) {
         await daemon.connect();
         connected = true;
       }
+      const observed = new Map(pendingActivity);
       const registeredProjects = client.projects.list().then((result) => result.projects);
       const conversations = (async () => {
         const entries = [];
@@ -196,7 +234,17 @@ export default function contribute(server: PluginServerContext) {
         ? projectSnapshot(registered, entries, openTabs ?? new Set(), visibleWorkspaces)
         : [];
       partial = !visibleWorkspaces || !openTabs;
-      await attachProjectIcons(registered, groups);
+      if (visibleWorkspaces)
+        activity = activityProject(registered, entries, visibleWorkspaces, observed);
+      await attachProjectIcons(registered, groups, activity);
+      projectAgents = projectConversationIndex(entries);
+      openableAgentIds = new Set(
+        visibleWorkspaces
+          ? entries
+              .filter(({ agent }) => isVisibleAgent(agent, visibleWorkspaces))
+              .map(({ agent }) => agent.id)
+          : [],
+      );
       catalog = new Map(
         registered.map((project) => [
           project.projectId,
@@ -211,24 +259,59 @@ export default function contribute(server: PluginServerContext) {
       for (const project of groups) catalog.set(project.id, project);
       projects = groups;
       online = true;
+      if (visibleWorkspaces) consumeActivity(observed);
     } catch (error) {
       if (online || !lastDiagnostic) console.error("Lecture de Paseo", (error as Error).message);
       online = false;
       partial = true;
       projects = [];
+      openableAgentIds.clear();
+      projectAgents.clear();
+      activity = undefined;
     }
     if (stopped) return;
-    publish();
+    publish(activity);
     publishRequests();
     timer = setTimeout(() => void refresh(), interval);
   }
 
-  server.handle(command, ({ showHidden }) => {
+  function consumeActivity(observed: ReadonlyMap<string, BubbleActivity>) {
+    for (const [id, event] of observed) {
+      if (pendingActivity.get(id) === event) pendingActivity.delete(id);
+    }
+  }
+
+  function queueActivity(id: string, state: BubbleActivity["state"], requestId?: string) {
+    if (stopped || !helper) return;
+    pendingActivity.delete(id);
+    pendingActivity.set(id, { state, requestId });
+  }
+
+  server.on("agent.turn_ended", ({ agent, outcome }) => {
+    if (outcome.kind === "completed") queueActivity(agent.id, "finished");
+    if (outcome.kind === "failed") queueActivity(agent.id, "error");
+  });
+  server.on("agent.permission_requested", ({ agent, request }) => {
+    if (request.kind !== "plan" && request.kind !== "question")
+      queueActivity(agent.id, "waiting", request.id);
+  });
+
+  server.handle(setCloseShortcut, ({ shortcut, restoring }) => {
+    if (!restoring && shortcut && !helper) return { error: "unavailableCombo" };
+    if (!restoring && shortcut && escapeAvailable !== true) return { error: "keyboardPermission" };
+    closeShortcut = shortcut;
+    send({ closeShortcut: { shortcut } });
+    return { error: null };
+  });
+
+  server.handle(command, ({ showHidden, enableEscape }) => {
     if (online && helper && showHidden) send({ showHidden });
+    if (helper) send(enableEscape ? { enableEscape } : { checkEscape: true });
     return {
       serverId,
       online: online && helper !== null,
       partial,
+      escapeAvailable,
       projects: projects.map((project) => ({
         id: project.id,
         name: project.name,
@@ -238,11 +321,12 @@ export default function contribute(server: PluginServerContext) {
       })),
     };
   });
-  server.handle(reportTabs, ({ serverId: source, ids, workspaceIds: visible }) => {
+  server.handle(reportTabs, ({ serverId: source, ids, workspaceIds: visible, recent }) => {
     if (source === serverId) {
       const now = Date.now();
       tabIds = rememberSidebarIds(tabIds, ids, now);
       workspaceIds = rememberSidebarIds(workspaceIds, visible, now, 6_000);
+      if (recent?.length) recentAgentIds = recent;
     }
     return {};
   });

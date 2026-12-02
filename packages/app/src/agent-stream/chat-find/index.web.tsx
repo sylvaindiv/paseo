@@ -11,7 +11,14 @@ import {
 import { View, Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { PaneFind, findShortcutPlatform, isFindShortcut, type PaneFindHandle } from "@/pane-find";
+import {
+  PaneFind,
+  findShortcutPlatform,
+  isFindShortcut,
+  useDesktopPaneFind,
+  usesDesktopFindBinding,
+  type PaneFindHandle,
+} from "@/pane-find";
 import { Button } from "@/components/ui/button";
 import { usePaneFocus } from "@/panels/pane-context";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -101,12 +108,16 @@ export function ChatFind({
   useEffect(() => {
     if (!active) model.close();
   }, [active, model]);
+  useDesktopPaneFind(active && isInteractive, () => {
+    model.open();
+    widget.current?.focus();
+  });
   useEffect(() => {
     if (!active || !isInteractive) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || hasActiveWebOverlay() || isImeComposingKeyboardEvent(event))
         return;
-      if (isFindShortcut(event, findShortcutPlatform())) {
+      if (!usesDesktopFindBinding() && isFindShortcut(event, findShortcutPlatform())) {
         event.preventDefault();
         model.open();
         widget.current?.focus();

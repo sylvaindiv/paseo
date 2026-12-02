@@ -1,3 +1,4 @@
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 import { useQuery } from "@tanstack/react-query";
 import { useRpc, type PluginProjectSummary } from "@getpaseo/plugin/client";
 import { Modal, ScrollView } from "@getpaseo/plugin/client/react-native";
@@ -59,15 +60,19 @@ export function ProjectsOverview({
     const frame = requestAnimationFrame(() => focusOverviewControl(closeButton.current));
     return () => cancelAnimationFrame(frame);
   }, [compact]);
+  const matches = useProjectShortcut();
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (!matches("overview-close", event)) return;
       event.stopPropagation();
       close();
     },
-    [close],
+    [close, matches],
   );
-  const webProps = Platform.OS === "web" ? { onKeyDown: handleKeyDown } : undefined;
+  const webProps =
+    Platform.OS === "web"
+      ? { onKeyDown: handleKeyDown, "data-paseo-shortcut-context": "projets:overview" }
+      : undefined;
   const isLoading = loadingProjects || overview.isLoading;
   const content = (
     <View style={styles.body} testID="projets-overview">

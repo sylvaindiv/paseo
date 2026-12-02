@@ -61,6 +61,7 @@ export function BubbleControls({ theme }: PluginScreenProps) {
     [rpc],
   );
   const showHidden = useCallback(() => void select({ showHidden: true }), [select]);
+  const enableEscape = useCallback(() => void select({ enableEscape: true }), [select]);
   let status: string | undefined;
   if (failed || snapshot?.online === false) status = "Fenêtre indisponible";
   else if (snapshot?.partial) status = "Affichage de Paseo indisponible";
@@ -71,6 +72,11 @@ export function BubbleControls({ theme }: PluginScreenProps) {
         <Button disabled={pending || !snapshot?.online} onPress={showHidden}>
           Conversations masquées
         </Button>
+        {snapshot?.online && snapshot.escapeAvailable === false && (
+          <Button disabled={pending} onPress={enableEscape}>
+            Activer Échap
+          </Button>
+        )}
       </View>
       {status && <Text style={colors.muted}>{status}</Text>}
       {serverId &&

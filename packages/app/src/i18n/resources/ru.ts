@@ -2581,6 +2581,7 @@ export const ru: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "Сочетания клавиш",
       searchPlaceholder: "Поиск сочетаний клавиш",
       unavailableOnMobile: "Сочетания клавиш доступны только на рабочем столе.",
@@ -2604,6 +2605,10 @@ export const ru: TranslationResources = {
         agentInput: "Ввод для агента",
       },
       help: {
+        toggleFastMode: "Переключить быстрый режим",
+        cycleAgentProfile: "Сменить профиль агента",
+        alternateSend: "Переключить способ отправки",
+        confirmDictation: "Подтвердить диктовку",
         openProject: "Открыть проект",
         newWorkspace: "Новое рабочее пространство",
         newWorktree: "Новый worktree",

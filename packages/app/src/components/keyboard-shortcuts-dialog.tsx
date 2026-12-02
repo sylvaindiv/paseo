@@ -7,10 +7,7 @@ import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-moda
 import { Shortcut } from "@/components/ui/shortcut";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { getShortcutOs } from "@/utils/shortcut-platform";
-import {
-  buildEffectiveBindings,
-  buildKeyboardShortcutHelpSections,
-} from "@/keyboard/keyboard-shortcuts";
+import { useKeyboardShortcutSections } from "@/hooks/use-keyboard-shortcut-sections";
 import { filterShortcutHelpSections } from "@/keyboard/shortcut-help-search";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 
@@ -26,17 +23,8 @@ export function KeyboardShortcutsDialog() {
   const isMac = shortcutOs === "mac";
   const isDesktopApp = getIsElectronRuntime();
   const { overrides } = useKeyboardShortcutOverrides();
-  // Effective bindings, so a shortcut the user unassigned lists no keys here
-  // instead of advertising a default that no longer fires.
-  const bindings = useMemo(() => buildEffectiveBindings(overrides), [overrides]);
-  const sections = useMemo(
-    () => buildKeyboardShortcutHelpSections({ isMac, isDesktop: isDesktopApp }, bindings),
-    [bindings, isDesktopApp, isMac],
-  );
-  const visibleSections = useMemo(
-    () => filterShortcutHelpSections({ sections, query, translate: t, shortcutOs }),
-    [query, sections, shortcutOs, t],
-  );
+  const { sections } = useKeyboardShortcutSections({ isMac, isDesktop: isDesktopApp }, overrides);
+  const visibleSections = filterShortcutHelpSections({ sections, query, translate: t, shortcutOs });
 
   useEffect(() => {
     if (!open) setQuery("");
@@ -72,7 +60,9 @@ export function KeyboardShortcutsDialog() {
               {section.rows.map((row) => (
                 <View key={row.id} style={styles.row} testID={`shortcut-help-row-${row.id}`}>
                   <View style={styles.rowText}>
-                    <Text style={styles.rowLabel}>{t(row.labelKey)}</Text>
+                    <Text style={styles.rowLabel}>
+                      {t(row.labelKey, { defaultValue: row.label })}
+                    </Text>
                     {row.note ? (
                       <Text style={styles.rowNote}>{row.noteKey ? t(row.noteKey) : row.note}</Text>
                     ) : null}

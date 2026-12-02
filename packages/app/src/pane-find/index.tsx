@@ -1,3 +1,6 @@
+import { useId } from "react";
+import { getIsElectronRuntime } from "@/constants/layout";
+import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
 import {
   forwardRef,
   useCallback,
@@ -41,6 +44,24 @@ export { isFindShortcut, type FindShortcutPlatform } from "./find-shortcut";
 /** The platform every Find surface judges the shortcut against. */
 export function findShortcutPlatform(): FindShortcutPlatform {
   return { isMac: getShortcutOs() === "mac" };
+}
+
+export function usesDesktopFindBinding(): boolean {
+  return isWeb && getIsElectronRuntime() && getShortcutOs() === "mac";
+}
+
+export function useDesktopPaneFind(enabled: boolean, open: () => void) {
+  const handlerId = useId();
+  useKeyboardActionHandler({
+    handlerId,
+    enabled: enabled && usesDesktopFindBinding(),
+    actions: ["pane.find"],
+    priority: 100,
+    handle: () => {
+      open();
+      return true;
+    },
+  });
 }
 
 const TextInput = withUnistyles(EditingTextInput, (theme) => ({
@@ -182,7 +203,7 @@ export const PaneFind = forwardRef<PaneFindHandle, PaneFindProps>(function PaneF
         shiftKey: key.shiftKey === true,
         altKey: key.altKey === true,
       };
-      if (isFindShortcut(shortcut, findShortcutPlatform())) {
+      if (!usesDesktopFindBinding() && isFindShortcut(shortcut, findShortcutPlatform())) {
         // RN Web inputs stop keydown before the pane's document listener.
         event.preventDefault();
         event.stopPropagation();

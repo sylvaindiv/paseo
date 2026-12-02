@@ -394,7 +394,7 @@ describe("translation resources", () => {
     expect(en.settings.about.releaseChannel.label).toBe("Release channel");
     expect(en.settings.appearance.theme.title).toBe("Theme");
     expect(en.settings.appearance.fonts.interfaceFont).toBe("Interface font");
-    expect(en.settings.shortcuts.actions.rebind).toBe("Rebind");
+    expect(en.settings.shortcuts.actions.rebind).toBe("Change");
     expect(en.settings.integrations.commandLine.title).toBe("Command line");
     expect(en.settings.notifications.playSound).toBe("Play sound");
     expect(en.settings.notifications.permission).toBe("Notification permission");

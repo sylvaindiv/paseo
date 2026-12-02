@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreGraphics
 import QuartzCore
 import SwiftUI
 
@@ -104,7 +105,7 @@ private final class PopoverFollow {
     }
 }
 
-final class FloatingWindow {
+final class FloatingWindow: NSObject {
     let panel = FloatingPanel(title: "Bulles de projets")
     let popover = FloatingPanel(title: "Conversations du projet")
     let content: ClickableHostingView
@@ -113,6 +114,7 @@ final class FloatingWindow {
     private var popoverPhase = PopoverPhase.hidden
     private var transitionID = 0
     private var popoverRestFrame = NSRect.zero
+    private var workspaceResizeTop: CGFloat?
     private var presentedProjectID: String?
     private var popoverOffset: CGFloat = 0
     private let popoverContainer = NSView()
@@ -122,24 +124,33 @@ final class FloatingWindow {
     var shownPopoverFrame: NSRect { following?.frame ?? popover.frame }
     var isFollowingBubble: Bool { following != nil }
     private let reduceMotion: () -> Bool
-    private let reportPlacement: ([String: Any]) -> Void
+    private let report: ([String: Any]) -> Void
     private let model: BubbleModel
     private var updates: AnyCancellable?
     private var displayUpdates: AnyCancellable?
     private var railSizeBudget: CGSize = .zero
     private var screenSize: CGSize = .zero
     private var placementQueued = false
-    private var activeBubbleFrame: CGRect?
+    private var activeBubble: BubbleAnchor?
     private var drag: (pointer: CGPoint, start: CGPoint, anchor: CGPoint)?
+    private var localKeyMonitor: Any?
+    private var escapeTap: CFMachPort?
+    private var escapeSource: CFRunLoopSource?
+    private var lastEscapeAccess: Bool?
+    var closeShortcut: BubbleCloseShortcut? = BubbleCloseShortcut(keyCode: 53, modifiers: 0)
+    private var colorProjectID: String?
+    private let monitorsInput: Bool
 
-    init(model: BubbleModel, reportPlacement: @escaping ([String: Any]) -> Void = { _ in }, reduceMotion: @escaping () -> Bool = {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }) {
+    init(model: BubbleModel, report: @escaping ([String: Any]) -> Void = { _ in },
+         monitorsInput: Bool = true,
+         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         self.model = model
-        self.reportPlacement = reportPlacement
+        self.report = report
+        self.monitorsInput = monitorsInput
         self.reduceMotion = reduceMotion
         content = ClickableHostingView(rootView: BubbleView(model: model, screenSize: .zero))
         popoverContent = ClickableHostingView(rootView: BubbleView(model: model, screenSize: .zero, isSidePopover: true))
+        super.init()
         content.sizingOptions = [.intrinsicContentSize]
         popoverContent.sizingOptions = [.intrinsicContentSize]
         popoverContent.wantsLayer = true
@@ -207,9 +218,9 @@ final class FloatingWindow {
         if railSizeBudget != budget {
             railSizeBudget = budget
             content.rootView = BubbleView(model: model, screenSize: railSizeBudget,
-                                          onActiveBubbleFrame: { [weak self] frame in
-                                              guard let self, self.activeBubbleFrame != frame else { return }
-                                              self.activeBubbleFrame = frame
+                                          onActiveBubble: { [weak self] anchor in
+                                              guard let self, self.activeBubble != anchor else { return }
+                                              self.activeBubble = anchor
                                               self.queuePlacement()
                                           }, onRailDrag: { [weak self] phase, point in self?.moveRail(phase, to: point) })
         }
@@ -225,12 +236,13 @@ final class FloatingWindow {
         var rect: Any = NSNull()
         if let projectId, let primary = NSScreen.screens.first,
            let index = model.projects.firstIndex(where: { $0.id == projectId }) {
-            let fromTop = min(frame.height - 42, activeBubbleFrame?.minY ?? (35 + CGFloat(index) * 60))
+            let bubbleY = activeBubble.flatMap { $0.projectId == projectId ? $0.frame.minY : nil }
+            let fromTop = min(frame.height - 42, bubbleY ?? (35 + CGFloat(index) * 60))
             rect = ["x": frame.minX, "y": primary.frame.maxY - frame.maxY + max(0, fromTop),
                     "width": frame.width, "height": CGFloat(50)]
         }
-        reportPlacement(["type": "placement", "covered": model.requests.map(\.key),
-                         "projectId": projectId as Any? ?? NSNull(), "frame": rect])
+        report(["type": "placement", "covered": model.requests.map(\.key),
+                "projectId": projectId as Any? ?? NSNull(), "frame": rect])
     }
 
     private func capturePopover(frame: NSRect) -> PopoverSnapshot? {
@@ -295,9 +307,46 @@ final class FloatingWindow {
     }
 
     private func updatePopoverContent(projectID: String?) {
+        if presentedProjectID != projectID { workspaceResizeTop = nil }
         presentedProjectID = projectID
         popoverContent.rootView = BubbleView(model: model, screenSize: screenSize, isSidePopover: true,
-                                              sideProjectID: projectID)
+                                              sideProjectID: projectID, onCustomTint: { [weak self] project in
+                                                  self?.showColorPanel(for: project)
+                                              }, onToggleWorkspace: { [weak self] id in
+                                                  guard let self else { return }
+                                                  self.workspaceResizeTop = self.popoverRestFrame.maxY
+                                                  self.model.toggleWorkspace(id)
+                                              })
+    }
+
+    private func showColorPanel(for project: Project) {
+        let picker = NSColorPanel.shared
+        picker.setTarget(nil)
+        let (red, green, blue) = model.tints[project.id]?.rgb ?? (0.25, 0.45, 0.8)
+        picker.color = NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        picker.showsAlpha = false
+        picker.isContinuous = true
+        picker.hidesOnDeactivate = false
+        picker.collectionBehavior = popover.collectionBehavior
+        if let area = popover.screen?.visibleFrame {
+            let size = picker.frame.size
+            let left = popover.frame.minX - size.width - 8
+            let x = left >= area.minX ? left : popover.frame.maxX + 8
+            let y = popover.frame.maxY - size.height
+            picker.setFrameOrigin(NSPoint(x: max(area.minX, min(x, area.maxX - size.width)),
+                                          y: max(area.minY, min(y, area.maxY - size.height))))
+        }
+        colorProjectID = project.id
+        picker.setTarget(self)
+        picker.setAction(#selector(applyCustomColor(_:)))
+        picker.orderFrontRegardless()
+    }
+
+    @objc func applyCustomColor(_ picker: NSColorPanel) {
+        guard let colorProjectID, let color = picker.color.usingColorSpace(.sRGB) else { return }
+        func channel(_ value: CGFloat) -> UInt32 { UInt32((min(1, max(0, value)) * 255).rounded()) }
+        let hex = (channel(color.redComponent) << 16) | (channel(color.greenComponent) << 8) | channel(color.blueComponent)
+        model.setTint(.custom(hex), for: colorProjectID)
     }
 
     private func placePopover(in area: NSRect) {
@@ -309,20 +358,25 @@ final class FloatingWindow {
             }
             return
         }
+        let activityID = model.activityProject?.id
+        let isActivity = activityID != nil && model.sideProject?.id == activityID
+        let activityAnchor = activeBubble.flatMap { $0.projectId == activityID ? $0 : nil }
+        if isActivity && activityAnchor == nil { return }
         if presentedProjectID != model.sideProject?.id {
             updatePopoverContent(projectID: model.sideProject?.id)
         }
         let size = model.sideProject.map {
-            SideCardLayout.size(count: model.visible($0).count, screen: area.size, showsTints: model.sideColorsOpen)
+            SideCardLayout.size(groups: model.visibleWorkspaces($0), screen: area.size, showsTints: model.sideColorsOpen)
         } ?? popoverContent.fittingSize
         guard size.width > 0, size.height > 0 else {
             queuePlacement(after: 0.008)
             return
         }
         let rail = panel.frame
-        let offset = model.drawer == .hidden ? 0 : model.sideCardOffset
+        let offset = model.drawer == .hidden ? 0 : (activityAnchor?.offset ?? model.sideCardOffset)
         let docked = model.railPosition?.docked != false
-        let preferredY = docked ? rail.minY + 9 + offset : rail.maxY - 9 - offset - size.height
+        let dockedY = docked ? rail.minY + 9 + offset : rail.maxY - 9 - offset - size.height
+        let preferredY = workspaceResizeTop.map { $0 - size.height } ?? dockedY
         let y = max(area.minY + 10, min(preferredY, area.maxY - size.height - 10))
         let left = rail.minX + 8 - size.width
         let preferredX = left >= area.minX + 10 ? left : rail.maxX - 8
@@ -358,6 +412,7 @@ final class FloatingWindow {
         }
         animatePopover(shift: 0, opacity: 1, duration: animated ? 0.125 : 0,
                        from: wasHidden && animated ? popoverOffset : nil)
+        startEscapeMonitoring()
     }
 
     private func fadeOutPopover() {
@@ -409,6 +464,7 @@ final class FloatingWindow {
 
     private func hidePopover() {
         stopFollowing()
+        stopEscapeMonitoring()
         if popoverPhase != .hidden {
             popoverPhase = .hidden
             transitionID += 1
@@ -418,9 +474,80 @@ final class FloatingWindow {
         model.finishSideClose()
     }
 
+    func handleCloseShortcut(keyCode: Int64, modifiers: UInt64) {
+        let mask: UInt64 = (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20)
+        guard let closeShortcut, closeShortcut.keyCode == keyCode,
+              closeShortcut.modifiers == (modifiers & mask), popoverPhase == .shown else { return }
+        model.dismissProjectPanel()
+    }
+
+    private func startEscapeMonitoring() {
+        guard monitorsInput, localKeyMonitor == nil else { return }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleCloseShortcut(keyCode: Int64(event.keyCode), modifiers: UInt64(event.modifierFlags.rawValue))
+            return event
+        }
+        updateEscapeAccess()
+    }
+
+    func updateEscapeAccess(requested: Bool = false) {
+        var available = CGPreflightListenEventAccess()
+        if requested && !available {
+            available = CGRequestListenEventAccess()
+            if !available, let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                NSWorkspace.shared.open(settings)
+            }
+        }
+        if available && popoverPhase == .shown && escapeTap == nil {
+            startEscapeTap()
+            available = escapeTap != nil
+        } else if !available {
+            stopEscapeTap()
+        }
+        if available != lastEscapeAccess {
+            lastEscapeAccess = available
+            report(["type": "escape", "available": available])
+        }
+    }
+
+    private func startEscapeTap() {
+        guard monitorsInput, let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+            eventsOfInterest: 1 << CGEventType.keyDown.rawValue, callback: { _, type, event, context in
+                if let context {
+                    let window = Unmanaged<FloatingWindow>.fromOpaque(context).takeUnretainedValue()
+                    if type == .keyDown {
+                        window.handleCloseShortcut(keyCode: event.getIntegerValueField(.keyboardEventKeycode), modifiers: event.flags.rawValue)
+                    } else if let tap = window.escapeTap {
+                        CGEvent.tapEnable(tap: tap, enable: true)
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
+              let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return }
+        escapeTap = tap
+        escapeSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func stopEscapeTap() {
+        if let escapeSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), escapeSource, .commonModes) }
+        if let escapeTap { CFMachPortInvalidate(escapeTap) }
+        escapeTap = nil
+        escapeSource = nil
+    }
+
+    private func stopEscapeMonitoring() {
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        localKeyMonitor = nil
+        stopEscapeTap()
+    }
+
     func orderOut() {
         hidePopover()
         panel.orderOut(nil)
+        if colorProjectID != nil { NSColorPanel.shared.orderOut(nil) }
     }
 }
 
@@ -435,14 +562,18 @@ if args.count == 3 && args[1] == "--verify" {
 #endif
 guard args.count == 2 else { exit(64) }
 let preferences = URL(fileURLWithPath: args[1])
-let model = BubbleModel(preferences: preferences) { id in
-    FileHandle.standardOutput.write(Data("\(id)\n".utf8))
-}
-let floatingWindow = FloatingWindow(model: model, reportPlacement: { value in
+func writeHelperMessage(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
         FileHandle.standardOutput.write(data + Data("\n".utf8))
     }
-})
+}
+let model = BubbleModel(preferences: preferences, openProject: { id in
+    writeHelperMessage(["type": "openProject", "projectId": id])
+}) { id in
+    FileHandle.standardOutput.write(Data("\(id)\n".utf8))
+}
+let floatingWindow = FloatingWindow(model: model, report: writeHelperMessage)
+floatingWindow.updateEscapeAccess()
 DispatchQueue.global(qos: .utility).async {
     let decoder = JSONDecoder()
     while let line = readLine() {
@@ -450,8 +581,13 @@ DispatchQueue.global(qos: .utility).async {
         DispatchQueue.main.async {
             if let snapshot = message.snapshot { model.apply(snapshot) }
             if let requests = message.requests { model.applyRequests(requests, extra: message.extra ?? []) }
+            if let activity = message.activity { model.showActivity(activity) }
             if message.collapse == true { model.collapseRequest() }
             if message.showHidden == true, model.drawer != .hidden { model.toggleDrawer(.hidden) }
+            if let update = message.closeShortcut { floatingWindow.closeShortcut = update.shortcut }
+            if message.enableEscape == true || message.checkEscape == true {
+                floatingWindow.updateEscapeAccess(requested: message.enableEscape == true)
+            }
         }
     }
     DispatchQueue.main.async {

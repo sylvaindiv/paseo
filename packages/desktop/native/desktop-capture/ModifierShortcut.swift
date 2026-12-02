@@ -18,6 +18,7 @@ struct ModifierShortcut {
   }
 
   mutating func update(modifiers: UInt64) -> ModifierShortcutEvent? {
+    guard required != 0 else { return nil }
     currentModifiers = modifiers
     let extra = modifiers & ~required != 0
     var event: ModifierShortcutEvent?

@@ -1,11 +1,9 @@
 import { Buffer } from "buffer";
-import type { ProjectIconSource } from "@getpaseo/protocol/messages";
+import type { PrepareProjectIcon } from "./prepare-project-icon.shared";
 
-const MAX_ICON_BYTES = 512 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_ICON_CANDIDATES = 8;
 
-type UploadSource = Extract<ProjectIconSource, { type: "upload" }>;
 type FetchIcon = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 function parseHttpUrl(value: string): URL {
@@ -27,14 +25,19 @@ async function fetchOk(fetchIcon: FetchIcon, url: URL): Promise<Response> {
   return response;
 }
 
-async function readBytes(response: Response, maxBytes: number): Promise<Buffer> {
+async function readHtml(response: Response): Promise<string> {
   const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new Error("Icon must be 512 KB or smaller");
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_HTML_BYTES) {
+    throw new Error("Website HTML must be 512 KB or smaller");
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > maxBytes) throw new Error("Icon must be 512 KB or smaller");
-  return bytes;
+  if (bytes.length > MAX_HTML_BYTES) throw new Error("Website HTML must be 512 KB or smaller");
+  return bytes.toString("utf8");
+}
+
+async function prepareResponse(response: Response, prepareIcon: PrepareProjectIcon) {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  return prepareIcon(bytes, response.headers.get("content-type") ?? "");
 }
 
 function parseTagAttribute(tag: string, name: string): string | null {
@@ -62,25 +65,23 @@ function iconCandidates(html: string, pageUrl: URL): URL[] {
 /** Acquires a URL on the client and collapses it into the normal upload payload. */
 export async function importProjectIconFromUrl(
   value: string,
+  prepareIcon: PrepareProjectIcon,
   fetchIcon: FetchIcon = fetch,
-): Promise<UploadSource> {
+) {
   const url = parseHttpUrl(value.trim());
   const response = await fetchOk(fetchIcon, url);
   const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
 
   if (!contentType.includes("text/html")) {
-    return { type: "upload", data: (await readBytes(response, MAX_ICON_BYTES)).toString("base64") };
+    return prepareResponse(response, prepareIcon);
   }
 
-  const html = (await readBytes(response, MAX_HTML_BYTES)).toString("utf8");
+  const html = await readHtml(response);
   let lastError: unknown = new Error("Website does not expose a supported icon");
   for (const candidate of iconCandidates(html, url)) {
     try {
       const iconResponse = await fetchOk(fetchIcon, candidate);
-      return {
-        type: "upload",
-        data: (await readBytes(iconResponse, MAX_ICON_BYTES)).toString("base64"),
-      };
+      return await prepareResponse(iconResponse, prepareIcon);
     } catch (error) {
       lastError = error;
     }

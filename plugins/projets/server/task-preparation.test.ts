@@ -46,3 +46,66 @@ test("concurrent clicks and a lost response replay one reviewed mission in the s
   );
   expect(create).toHaveBeenCalledTimes(3);
 });
+
+test.each([
+  { provider: "codex", planMode: true, modeId: "auto", toggle: true },
+  { provider: "codex", planMode: false, modeId: "auto", toggle: true },
+  { provider: "claude", planMode: true, modeId: "plan", toggle: false },
+  { provider: "claude", planMode: false, modeId: "default", toggle: false },
+])(
+  "honors $provider profile and plan=$planMode",
+  async ({ provider, planMode, modeId, toggle }) => {
+    const launchId = randomUUID();
+    const create = vi.fn(async () => ({ id: launchId }));
+    const api = {
+      config: {
+        get: async () => ({
+          config: {
+            agentProfiles: [
+              {
+                id: "selected",
+                provider,
+                model: "test-model",
+                thinkingOptionId: "high",
+                modeId: toggle ? "auto" : "plan",
+                featureValues: { retained: "value" },
+              },
+            ],
+          },
+        }),
+      },
+      providers: {
+        listFeatures: async () => ({
+          features: toggle ? [{ type: "toggle", id: "plan_mode" }] : [],
+        }),
+        listModes: async () => ({ modes: [{ id: "default" }, { id: "plan" }] }),
+      },
+      workspaces: { open: async () => ({ agents: { create } }) },
+    } as unknown as PluginHandlerContext["paseo"];
+    await launchPreparedTask(
+      {
+        launchId,
+        projectId: "",
+        projectFolder: "/work/client",
+        taskId: "test",
+        title: "Test",
+        brief: "Mission",
+        sources: [],
+        profileId: "selected",
+        planMode,
+      },
+      api,
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        launchProfileId: "selected",
+        config: {
+          provider: provider + "/test-model",
+          modeId,
+          thinkingOptionId: "high",
+          featureValues: { retained: "value", ...(toggle ? { plan_mode: planMode } : {}) },
+        },
+      }),
+    );
+  },
+);

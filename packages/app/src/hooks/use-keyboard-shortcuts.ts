@@ -1,3 +1,5 @@
+import { useInstalledPlugins } from "@/plugins/registry";
+import { effectivePluginCombo } from "@/plugins/keyboard-shortcuts";
 import { useBrowserStore } from "@/desktop/browser/store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -14,6 +16,8 @@ import {
   resolveKeyboardShortcut,
   buildEffectiveBindings,
   getWorkspaceIndexJumpModifierKey,
+  matchesCombo,
+  parseBindingChord,
 } from "@/keyboard/keyboard-shortcuts";
 import { resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
 import {
@@ -74,11 +78,27 @@ export function useKeyboardShortcuts({
   const pathname = usePathname();
   const router = useRouter();
   const resetModifiers = useKeyboardShortcutsStore((s) => s.resetModifiers);
-  const { overrides } = useKeyboardShortcutOverrides();
+  const { overrides, isLoading: shortcutsLoading } = useKeyboardShortcutOverrides();
+  const installedPlugins = useInstalledPlugins();
   const bindings = useMemo(() => buildEffectiveBindings(overrides), [overrides]);
   const shortcutsAvailable = keyboardShortcutsAvailable({ isNative, isCompact: isMobile });
   const isDesktopApp = getIsElectronRuntime();
   const isMac = getShortcutOs() === "mac";
+  useEffect(() => {
+    if (isMac && isDesktopApp && !shortcutsLoading) {
+      void getDesktopHost()?.menu?.applyShortcuts?.(overrides, true)?.catch(console.error);
+    }
+  }, [isMac, isDesktopApp, shortcutsLoading, overrides]);
+  useEffect(() => {
+    if (!isMac || !isDesktopApp || shortcutsLoading) return;
+    for (const plugin of installedPlugins) {
+      for (const shortcut of plugin.keyboardShortcuts ?? []) {
+        if (!shortcut.apply) continue;
+        const combo = effectivePluginCombo(overrides, plugin.id, shortcut);
+        void shortcut.apply(combo, true).catch(console.error);
+      }
+    }
+  }, [installedPlugins, isDesktopApp, isMac, overrides, shortcutsLoading]);
   const chordStateRef = useRef<ChordState>({
     candidateIndices: [],
     step: 0,
@@ -331,6 +351,22 @@ export function useKeyboardShortcuts({
   // The window listeners must outlive ordinary re-renders: removing them resets
   // any in-progress chord. Stable events let them read the latest render instead
   // of being re-registered whenever a route, callback, or selection changes.
+  function matchesPluginContextKey(context: string, event: KeyboardShortcutInput): boolean {
+    for (const plugin of installedPlugins) {
+      for (const shortcut of plugin.keyboardShortcuts ?? []) {
+        if (`${plugin.id}:${shortcut.context}` !== context) continue;
+        const combo = effectivePluginCombo(overrides, plugin.id, shortcut);
+        try {
+          if (combo && parseBindingChord(combo).some((step) => matchesCombo(step, event, isMac)))
+            return true;
+        } catch {
+          continue;
+        }
+      }
+    }
+    return false;
+  }
+
   const handleKeyDown = useStableEvent((event: KeyboardEvent) => {
     if (!shouldHandle()) {
       return;
@@ -374,6 +410,13 @@ export function useKeyboardShortcuts({
       target: event.target,
       commandCenterOpen: store.commandCenterOpen,
     });
+    const pluginContext =
+      event.target instanceof Element
+        ? event.target
+            .closest("[data-paseo-shortcut-context]")
+            ?.getAttribute("data-paseo-shortcut-context")
+        : null;
+    if (pluginContext && matchesPluginContextKey(pluginContext, event)) return;
     if (shouldSkipTabInCapture(event, focusScope)) return;
     resolveAndPerformShortcut({
       event,

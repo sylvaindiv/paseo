@@ -3,6 +3,8 @@ import { formatShortcut } from "@/utils/format-shortcut";
 import {
   buildKeyboardShortcutHelpSections,
   buildEffectiveBindings,
+  DEFAULT_BINDINGS,
+  findShortcutConflict,
   getBindingIdForAction,
   getDefaultKeysForAction,
   getWorkspaceIndexJumpModifierKey,
@@ -839,9 +841,9 @@ describe("keyboard-shortcut help sections", () => {
       expect(rowChord({}, "show-shortcuts")).toEqual([["?"]]);
     });
 
-    it("replaces the default-only wildcard when the index jump is rebound", () => {
+    it("shows the range with the rebound modifier for a numbered shortcut", () => {
       expect(rowChord({ [MAC_INDEX_BINDING]: "Ctrl+Digit" }, "workspace-jump-index")).toEqual([
-        ["ctrl", "Digit"],
+        ["ctrl", "1–9"],
       ]);
     });
 
@@ -929,17 +931,19 @@ describe("keyboard-shortcut help sections", () => {
     ).not.toBeNull();
   });
 
-  it("does not expose Enter send behavior as rebindable shortcut rows", () => {
-    const sections = buildKeyboardShortcutHelpSections({ isMac: true, isDesktop: true });
-
-    expect(findRow(sections, "message-input-send")).toBeNull();
-    expect(findRow(sections, "message-input-queue")).toBeNull();
-    expect(
-      getBindingIdForAction("message-input-send", { isMac: true, isDesktop: true }),
-    ).toBeNull();
-    expect(
-      getBindingIdForAction("message-input-queue", { isMac: true, isDesktop: true }),
-    ).toBeNull();
+  it("shows each composer send command on Mac desktop", () => {
+    const sections = buildKeyboardShortcutHelpSections(
+      { isMac: true, isDesktop: true },
+      undefined,
+      true,
+    );
+    expect(findRow(sections, "message-input-send")?.bindingId).toBe("composer-send-enter-mac");
+    expect(findRow(sections, "message-input-queue")?.bindingId).toBe(
+      "composer-alternate-send-cmd-enter-mac",
+    );
+    expect(findRow(sections, "composer-alternate-send-ctrl-enter-mac")?.chord).toEqual([
+      ["ctrl", "Enter"],
+    ]);
   });
 });
 
@@ -1351,5 +1355,39 @@ describe("Fast mode shortcut", () => {
         context: { isMac: true },
       }).match,
     ).toBeNull();
+  });
+});
+
+describe("shortcut editing", () => {
+  const platform = { isMac: true, isDesktop: true };
+  it("lists every Mac desktop binding exactly once", () => {
+    const rows = buildKeyboardShortcutHelpSections(platform, DEFAULT_BINDINGS, true)
+      .flatMap((section) => section.rows)
+      .map((row) => row.bindingId);
+    const bindings = DEFAULT_BINDINGS.filter(
+      (binding) => binding.when?.mac !== false && binding.when?.desktop !== false,
+    ).map((binding) => binding.id);
+    expect(rows.toSorted()).toEqual(bindings.toSorted());
+  });
+
+  it("shows each supported variant with its own assignment", () => {
+    const id = "sidebar-toggle-right-ctrl-backquote";
+    const sections = buildKeyboardShortcutHelpSections(
+      platform,
+      buildEffectiveBindings({ [id]: null }),
+      true,
+    );
+    const rows = sections.flatMap((section) => section.rows);
+    expect(rows.find((row) => row.bindingId === id)?.chord).toBeNull();
+    expect(rows.some((row) => row.id === "toggle-right-sidebar" && row.chord)).toBe(true);
+  });
+
+  it("rejects a menu prefix and a concrete key in a numbered shortcut", () => {
+    expect(findShortcutConflict("menu-test", "Mod+K C", {}, platform)).toBe(
+      "settings.shortcuts.help.toggleCommandCenter",
+    );
+    expect(findShortcutConflict("menu-test", "Cmd+3", {}, platform)).toBe(
+      "settings.shortcuts.help.jumpToWorkspace",
+    );
   });
 });

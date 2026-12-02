@@ -1,3 +1,4 @@
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 /* oxlint-disable react-perf/jsx-no-new-function-as-prop -- Interactive design study with local fixtures. */
 import {
   useLayoutEffect,
@@ -129,6 +130,7 @@ function Checklist({ task, change }: { task: Task; change(patch: Partial<Task>):
 }
 
 function SubtaskEditor({ task, change }: { task: Task; change(children: Subtask[]): void }) {
+  const matches = useProjectShortcut();
   const [nextId, setNextId] = useState(() => crypto.randomUUID());
   const list = useRef<HTMLDivElement>(null);
   function rename(child: Subtask, title: string) {
@@ -168,8 +170,9 @@ function SubtaskEditor({ task, change }: { task: Task; change(children: Subtask[
             value={child.title}
             placeholder={child.id === nextId ? "Ajouter une sous-tâche…" : "Sous-tâche"}
             onChange={(e) => rename(child, e.target.value)}
+            data-paseo-shortcut-context="projets:prototype"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (!e.nativeEvent.isComposing && matches("prototype-next", e.nativeEvent)) {
                 e.preventDefault();
                 list.current?.querySelectorAll<HTMLInputElement>(".childTitle")[i + 1]?.focus();
               }

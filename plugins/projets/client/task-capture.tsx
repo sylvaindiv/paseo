@@ -6,6 +6,7 @@ import {
   type PluginDesktopCapture,
   type PluginDesktopCaptureFields,
 } from "@getpaseo/plugin/client";
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -63,6 +64,7 @@ export function TaskCapture({
   close(): void;
   capture?: PluginDesktopCapture;
 }) {
+  const matches = useProjectShortcut();
   const rpc = useRpc(captureSession);
   const call = useRef(rpc);
   call.current = rpc;
@@ -353,8 +355,13 @@ export function TaskCapture({
                 attach(e.clipboardData.files);
               }
             }}
+            data-paseo-shortcut-context="projets:capture"
             onKeyDown={(e) => {
-              if (!capture && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (
+                !capture &&
+                !e.nativeEvent.isComposing &&
+                matches("capture-submit", e.nativeEvent)
+              ) {
                 e.preventDefault();
                 e.currentTarget.form?.requestSubmit();
               }

@@ -2560,6 +2560,7 @@ export const ja: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "ショートカット",
       searchPlaceholder: "ショートカットを検索",
       unavailableOnMobile: "キーボードショートカットはデスクトップでのみ利用できます",
@@ -2583,6 +2584,10 @@ export const ja: TranslationResources = {
         agentInput: "エージェント入力",
       },
       help: {
+        toggleFastMode: "高速モードを切り替え",
+        cycleAgentProfile: "エージェントのプロフィールを切り替え",
+        alternateSend: "送信モードを切り替え",
+        confirmDictation: "音声入力を確定",
         openProject: "プロジェクトを開く",
         newWorkspace: "新しいワークスペース",
         newWorktree: "新しいワークツリー",

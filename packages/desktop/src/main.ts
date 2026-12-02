@@ -63,7 +63,7 @@ import { createDirectoryOpener, createExternalUrlOpener } from "./features/opene
 import { createBrowserCaptureService } from "./features/browser-capture.js";
 import { registerEditorTargetHandlers } from "./features/editor-targets/ipc.js";
 import { resolveAppIconPath } from "./features/stamped-icon.js";
-import { setupApplicationMenu } from "./features/menu.js";
+import { matchesMacBrowserShortcut, setupApplicationMenu } from "./features/menu.js";
 import {
   BROWSER_NEW_TAB_REQUEST_EVENT,
   decideBrowserWindowOpenRequest,
@@ -211,7 +211,10 @@ function readActiveBrowserInput(
   return { workspaceId: record.workspaceId.trim(), browserId: browserId || null };
 }
 
-const browserKeyboard = new BrowserKeyboard(getPaseoBrowserWebviewRegistry());
+const browserKeyboard = new BrowserKeyboard(
+  getPaseoBrowserWebviewRegistry(),
+  matchesMacBrowserShortcut,
+);
 browserKeyboard.registerIpc();
 
 function showBrowserWebviewContextMenu(
@@ -1077,13 +1080,18 @@ async function bootstrap(): Promise<void> {
   });
 
   await applyAppIcon();
+  let pendingCaptureShortcut: number | undefined;
   setupApplicationMenu({
     capture: {
       permissions: () => {
         desktopCapture?.permissions();
       },
-      setShortcut: (modifiers) => {
-        desktopCapture?.setShortcut(modifiers);
+      suspendShortcut: (suspended) => desktopCapture?.suspendShortcut(suspended),
+      setShortcut: (modifiers, restoring) => {
+        if (desktopCapture) return desktopCapture.setShortcut(modifiers, restoring);
+        if (!restoring) return false;
+        pendingCaptureShortcut = modifiers;
+        return true;
       },
     },
     onNewWindow: () => {
@@ -1137,6 +1145,9 @@ async function bootstrap(): Promise<void> {
       : `${APP_SCHEME}://app/desktop-capture`,
     preload: path.join(__dirname, "preload.js"),
   });
+  if (pendingCaptureShortcut !== undefined) {
+    desktopCapture?.setShortcut(pendingCaptureShortcut, true);
+  }
   const restored = localUpdate?.restoreWindows ?? [];
   const primary = BrowserWindow.getAllWindows().find(
     (win) => !agentWidget?.isWindow(win) && !desktopCapture?.isWindow(win),

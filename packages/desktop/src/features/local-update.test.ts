@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { LocalUpdatePolicy } from "./local-update-policy";
 import type { WidgetDisplay } from "@getpaseo/protocol/desktop-agent-widget";
+import { widgetDocument } from "./agent-widget/document";
 
-it("submits widget comments with Enter while preserving multiline and composition input", async () => {
+it("reduces plan and question widgets from their header and preserves comment shortcuts", async () => {
   const { chromium } = await import("playwright");
   const { readFileSync } = await import("node:fs");
   const { default: ts } = await import("typescript");
@@ -46,17 +47,20 @@ it("submits widget comments with Enter while preserving multiline and compositio
   };
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
-    await page.setContent('<div id="widget"></div>');
+    const page = await browser.newPage({ bypassCSP: true });
+    await page.setContent(widgetDocument);
     await page.evaluate(
       ({ code, display }) => {
         const actions: unknown[] = [];
+        const sizes: unknown[] = [];
+        const moves: [number, number][] = [];
         const listeners = new Map<string, (...args: unknown[]) => void>();
         const ipcRenderer = {
           on: (name: string, listener: (...args: unknown[]) => void) =>
             listeners.set(name, listener),
           invoke: async (name: string, action: unknown) => {
             if (name.endsWith(":ready")) return display;
+            if (name.endsWith(":reduce")) sizes.push(action);
             if (name.endsWith(":act")) {
               actions.push(action);
               return new Promise(() => {});
@@ -72,6 +76,9 @@ it("submits widget comments with Enter while preserving multiline and compositio
         window.dispatchEvent(new Event("DOMContentLoaded"));
         Object.assign(window, {
           widgetActions: actions,
+          widgetSizes: sizes,
+          widgetMoves: moves,
+          moveTo: (x: number, y: number) => moves.push([x, y]),
           updateWidget: (value: WidgetDisplay) =>
             listeners.get("paseo:agent-widget:update")!({}, value),
         });
@@ -80,10 +87,56 @@ it("submits widget comments with Enter while preserving multiline and compositio
     );
     const actions = () =>
       page.evaluate(() => (window as unknown as { widgetActions: unknown[] }).widgetActions);
+    const sizes = () =>
+      page.evaluate(() => (window as unknown as { widgetSizes: unknown[] }).widgetSizes);
+    const updateWidget = (display: WidgetDisplay) =>
+      page.evaluate((value) => {
+        (window as unknown as { updateWidget: (update: WidgetDisplay) => void }).updateWidget(
+          value,
+        );
+      }, display);
+    const header = page.locator("header");
+    await header.locator("b").click();
+    expect(await sizes()).toEqual([true]);
+    const bounds = (await header.boundingBox())!;
+    await page.mouse.move(bounds.x + 45, bounds.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 80, bounds.y + 20);
+    await page.mouse.up();
+    expect(
+      await page.evaluate(() => (window as unknown as { widgetMoves: unknown[] }).widgetMoves),
+    ).toHaveLength(1);
+    expect(await sizes()).toEqual([true]);
+    await updateWidget({
+      ...initialDisplay,
+      anchored: true,
+      requests: [
+        {
+          ...initialDisplay.requests[0],
+          kind: "question",
+          key: "question",
+          questions: [
+            {
+              question: "Continuer ?",
+              header: "Choix",
+              options: [{ label: "Oui" }],
+              allowOther: false,
+              allowEmpty: false,
+              multiSelect: false,
+            },
+          ],
+        },
+      ],
+    });
+    await page.locator(".question-title").click();
+    expect(await sizes()).toEqual([true]);
+    await header.click({ position: { x: bounds.width - 4, y: bounds.height - 4 } });
+    expect(await sizes()).toEqual([true, true]);
+    await updateWidget(initialDisplay);
     const comment = page.locator("#comment");
     await comment.fill("   ");
     await comment.press("Enter");
-    expect(await comment.inputValue()).toBe("   ");
+    expect(await comment.inputValue()).toBe("   \n");
     expect(await actions()).toEqual([]);
     await comment.fill("Réponse");
     await comment.press("Shift+Enter");

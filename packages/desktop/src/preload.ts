@@ -172,6 +172,9 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
   menu: {
     showContextMenu: (input?: Record<string, unknown>) =>
       ipcRenderer.invoke("paseo:menu:showContextMenu", input),
+    listShortcuts: () => ipcRenderer.invoke("paseo:menu:list-shortcuts"),
+    applyShortcuts: (overrides: Record<string, string | null>, restoring: boolean) =>
+      ipcRenderer.invoke("paseo:menu:apply-shortcuts", overrides, restoring),
     setCapturingShortcut: (capturing: boolean) =>
       ipcRenderer.invoke("paseo:menu:set-capturing-shortcut", capturing),
   },

@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
+import type { PaseoAgentConfig, PaseoAgentProvider } from "@getpaseo/client";
 import { defineRpc } from "@getpaseo/plugin";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
@@ -13,6 +14,18 @@ const draft = z.object({
   citations: z.array(z.number().int().nonnegative()).max(30),
 });
 const destination = z.object({ id: z.string(), name: z.string() });
+const launchProfiles = defineRpc({
+  name: "coach.launchProfiles",
+  input: z.object({}),
+  output: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      model: z.string().optional(),
+      thinkingOptionId: z.string().optional(),
+    }),
+  ),
+});
 export const prepareTask = defineRpc({
   name: "coach.prepareTask",
   input: z.object({
@@ -43,18 +56,82 @@ export const launchTask = defineRpc({
     title: z.string().min(1),
     brief: z.string().trim().min(1).max(16000),
     sources: z.array(source).max(60),
+    profileId: z.string().min(1).optional(),
+    planMode: z.boolean().optional(),
   }),
-  output: z.object({ agentId: z.string().min(1) }),
+  output: z.union([
+    z.object({ agentId: z.string().min(1) }),
+    z.object({ configurationError: z.string() }),
+  ]),
 });
 
 type Api = PluginHandlerContext["paseo"];
 type Launch = z.infer<typeof launchTask.input>;
+class LaunchConfigurationError extends Error {}
+
+async function configurePlanMode(
+  paseo: Api,
+  config: PaseoAgentConfig,
+  provider: PaseoAgentProvider,
+  cwd: string,
+  enabled: boolean,
+) {
+  const options = await paseo.providers.listFeatures({ ...config, cwd });
+  if (options.error) throw new LaunchConfigurationError("Impossible de vérifier le mode Plan.");
+  if (
+    options.features?.some((feature) => feature.id === "plan_mode" && feature.type === "toggle")
+  ) {
+    config.featureValues = { ...config.featureValues, plan_mode: enabled };
+    return;
+  }
+
+  const { modes = [], error } = await paseo.providers.listModes(provider, { cwd });
+  if (error) throw new LaunchConfigurationError("Impossible de vérifier le mode Plan.");
+  const planning = (mode: (typeof modes)[number]) =>
+    mode.colorTier === "planning" || mode.id === "plan" || mode.id.endsWith("#plan");
+  if (enabled) {
+    const plan = modes.find(planning);
+    if (!plan) throw new LaunchConfigurationError("Le mode Plan est indisponible pour ce profil.");
+    config.modeId = plan.id;
+  } else if (modes.some((mode) => mode.id === config.modeId && planning(mode))) {
+    const regular =
+      modes.find((mode) => !planning(mode) && !mode.isUnattended) ??
+      modes.find((mode) => !planning(mode));
+    if (!regular)
+      throw new LaunchConfigurationError("Ce profil ne peut pas être lancé hors du mode Plan.");
+    config.modeId = regular.id;
+  }
+}
+
 export async function launchPreparedTask(input: Launch, paseo: Api) {
   const root =
     input.projectFolder ??
     (await paseo.projects.list()).projects.find((p) => p.projectId === input.projectId)
       ?.projectRootPath;
   if (!root || !isAbsolute(root)) throw new Error("Le projet Paseo choisi est indisponible.");
+  let config: PaseoAgentConfig = { provider: captureProfile.provider + "/" + captureProfile.model };
+  if (input.profileId || input.planMode !== undefined) {
+    const profile = input.profileId
+      ? (await paseo.config.get()).config.agentProfiles?.find((p) => p.id === input.profileId)
+      : { ...captureProfile, modeId: undefined };
+    if (!profile) throw new LaunchConfigurationError("Ce profil Paseo n’est plus disponible.");
+    let model = profile.model?.trim();
+    if (!model) {
+      const { models } = await paseo.providers.listModels(profile.provider, { cwd: root });
+      const selectable = models?.filter((entry) => entry.isSelectable !== false);
+      model = (selectable?.find((entry) => entry.isDefault) ?? selectable?.[0])?.id;
+    }
+    if (!model) throw new LaunchConfigurationError("Modèle indisponible pour ce profil.");
+    config = {
+      provider: profile.provider + "/" + model,
+      thinkingOptionId: profile.thinkingOptionId,
+      modeId: profile.modeId,
+      featureValues: { ...profile.featureValues },
+    };
+    if (input.planMode !== undefined) {
+      await configurePlanMode(paseo, config, profile.provider, root, input.planMode);
+    }
+  }
   const workspace = await paseo.workspaces.open(root);
   const refs = input.sources.map((s) => (s.url ? `${s.label} — ${s.url}` : s.label));
   const prompt = [input.brief, ...(refs.length ? ["Sources", ...refs] : [])].join("\n\n");
@@ -65,7 +142,8 @@ export async function launchPreparedTask(input: Launch, paseo: Api) {
     clientMessageId: input.launchId,
     title: input.title,
     prompt,
-    config: { provider: captureProfile.provider + "/" + captureProfile.model },
+    config,
+    launchProfileId: input.profileId,
     labels: { "projets.thingsTask": input.taskId },
   });
   return { agentId: agent.id };
@@ -75,7 +153,23 @@ export function registerTaskPreparation(
   server: PluginServerContext,
   open: ReturnType<typeof registerTaskCapture>["open"],
 ) {
-  server.handle(launchTask, (input, { paseo }) => launchPreparedTask(input, paseo));
+  server.handle(launchProfiles, async (_, { paseo }) => {
+    const { config } = await paseo.config.get();
+    return (config.agentProfiles ?? []).map(({ id, name, model, thinkingOptionId }) => ({
+      id,
+      name,
+      model,
+      thinkingOptionId,
+    }));
+  });
+  server.handle(launchTask, async (input, { paseo }) => {
+    try {
+      return await launchPreparedTask(input, paseo);
+    } catch (error) {
+      if (error instanceof LaunchConfigurationError) return { configurationError: error.message };
+      throw error;
+    }
+  });
   server.handle(prepareTask, async (input, { paseo }) => {
     const rules = [
       "Prépare exactement la tâche sélectionnée pour un agent Paseo. Réponds en français. Ne lance rien.",

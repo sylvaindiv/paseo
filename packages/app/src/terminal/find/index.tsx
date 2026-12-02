@@ -10,7 +10,14 @@ import {
 import { View, type LayoutChangeEvent } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { PaneFind, findShortcutPlatform, isFindShortcut, type PaneFindHandle } from "@/pane-find";
+import {
+  PaneFind,
+  findShortcutPlatform,
+  isFindShortcut,
+  useDesktopPaneFind,
+  usesDesktopFindBinding,
+  type PaneFindHandle,
+} from "@/pane-find";
 import { isWeb } from "@/constants/platform";
 import { hasActiveWebOverlay } from "@/lib/overlay-root";
 import { isImeComposingKeyboardEvent } from "@/utils/keyboard-ime";
@@ -59,12 +66,19 @@ export const TerminalFind = forwardRef<
     }),
     [show],
   );
+  useDesktopPaneFind(active, () => {
+    if (terminal.current?.find) show();
+  });
   useEffect(() => {
     if (!isWeb || !active) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || hasActiveWebOverlay() || isImeComposingKeyboardEvent(event))
         return;
-      if (isFindShortcut(event, findShortcutPlatform()) && terminal.current?.find) {
+      if (
+        !usesDesktopFindBinding() &&
+        isFindShortcut(event, findShortcutPlatform()) &&
+        terminal.current?.find
+      ) {
         event.preventDefault();
         show();
       }

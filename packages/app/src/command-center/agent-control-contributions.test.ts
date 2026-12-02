@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentFeature, AgentMode, AgentSelectOption } from "@getpaseo/protocol/agent-types";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import type { CommandCenterContribution } from "./contributions";
@@ -360,6 +360,34 @@ describe("Command Center agent-control contributions", () => {
 
     const unavailable = buildAgentControlContributions(makeSource());
     expect(unavailable.filter((contribution) => contribution.group === "fast-mode")).toEqual([]);
+  });
+
+  it("uses the provider's Fast tier id in both directions", () => {
+    const set = vi.fn();
+    const feature: AgentFeature = {
+      type: "select",
+      id: "service_tier",
+      label: "Speed",
+      value: "priority",
+      options: [
+        { id: "default", label: "Normal", isDefault: true },
+        { id: "priority", label: "Fast" },
+      ],
+    };
+    const choices = buildAgentControlContributions(
+      makeSource({ features: { list: [feature], set } }),
+    ).filter((choice) => choice.group === "fast-mode");
+    expect(choices.map(selected)).toEqual([true, false]);
+    choices[1]?.run();
+    const normalChoices = buildAgentControlContributions(
+      makeSource({ features: { list: [{ ...feature, value: "default" }], set } }),
+    ).filter((choice) => choice.group === "fast-mode");
+    expect(normalChoices.map(selected)).toEqual([false, true]);
+    normalChoices[0]?.run();
+    expect(set.mock.calls).toEqual([
+      ["service_tier", "default"],
+      ["service_tier", "priority"],
+    ]);
   });
 
   it("centralizes query-only group ordering between built-in result sections", () => {

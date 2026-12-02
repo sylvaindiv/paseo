@@ -1,3 +1,4 @@
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 import { TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import {
   useCallback,
@@ -60,23 +61,24 @@ export function TaskNotes({
       void commit(isFocusWithinTask(event) ? undefined : close),
     [close, commit],
   );
+  const matches = useProjectShortcut();
   const keyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      const { key, currentTarget } = event;
+      const { currentTarget } = event;
       if (event.nativeEvent.isComposing) return;
-      const shortcut = key === "n" && (event.metaKey || event.ctrlKey);
-      const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      const input = event.nativeEvent;
       let next: (() => void) | undefined;
-      if (key === "Escape") next = close;
-      else if (shortcut) next = createBelow;
-      else if (plain && key === "ArrowUp" && cursorAtEdge(currentTarget, "start")) next = up;
-      else if (plain && key === "ArrowDown" && cursorAtEdge(currentTarget, "end")) next = down;
+      if (matches("task-close", input)) next = close;
+      else if (matches("task-create-below", input)) next = createBelow;
+      else if (matches("task-previous-field", input) && cursorAtEdge(currentTarget, "start"))
+        next = up;
+      else if (matches("task-next-field", input) && cursorAtEdge(currentTarget, "end")) next = down;
       if (!next) return;
       event.preventDefault();
       event.stopPropagation();
       void commit(next);
     },
-    [close, commit, createBelow, down, up],
+    [close, commit, createBelow, down, matches, up],
   );
   const change = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value),
@@ -112,6 +114,7 @@ export function TaskNotes({
           onChange={change}
           onFocus={focus}
           onBlur={blurWeb}
+          data-paseo-shortcut-context="projets:task"
           onKeyDown={keyDown}
         />
       ) : (

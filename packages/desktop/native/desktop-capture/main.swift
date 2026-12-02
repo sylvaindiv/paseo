@@ -366,6 +366,7 @@ let modifiers: CGEventFlags = [
 ]
 var shortcut = ModifierShortcut(required: CGEventFlags([.maskAlternate, .maskControl]).rawValue)
 var tap: CFMachPort?
+var shortcutSuspended = false
 let gestureOverlay = MainActor.assumeIsolated { GestureOverlay() }
 var activeGestureId: String?
 
@@ -404,6 +405,8 @@ func installTap() {
       if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         gestureEvent(shortcut.cancel())
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      } else if shortcutSuspended {
+        return Unmanaged.passUnretained(event)
       } else if type == .flagsChanged {
         gestureEvent(shortcut.update(modifiers: event.flags.intersection(modifiers).rawValue))
       } else {
@@ -451,8 +454,15 @@ if #available(macOS 14.0, *) {
           installTap()
         case "capture":
           if let id = command["id"] as? String { Task { await capture(id: id) } }
+        case "shortcut_suspended":
+          if let suspended = command["suspended"] as? Bool {
+            shortcutSuspended = suspended
+            gestureEvent(shortcut.cancel())
+            shortcut = ModifierShortcut(required: shortcut.required)
+          }
         case "shortcut":
-          if let raw = command["modifiers"] as? UInt64, raw != 0, raw & ~modifiers.rawValue == 0 {
+          if let raw = command["modifiers"] as? UInt64, raw & ~modifiers.rawValue == 0 {
+            gestureEvent(shortcut.cancel())
             shortcut = ModifierShortcut(required: raw)
           }
         default: break

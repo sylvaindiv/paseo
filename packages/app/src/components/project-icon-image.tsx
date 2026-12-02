@@ -51,5 +51,5 @@ export function ProjectIconImage({ dataUri, fallback, style }: ProjectIconImageP
     );
   }
   if (parts && ICO_MIME_TYPES.has(parts.mimeType)) return fallback;
-  return <Image source={source} style={style} />;
+  return <Image source={source} style={style} resizeMode="cover" />;
 }

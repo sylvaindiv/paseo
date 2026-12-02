@@ -1,3 +1,4 @@
+export type { PluginKeyboardShortcut } from "./contracts.js";
 export type {
   PluginHostProps,
   PluginSurfaceProps,
@@ -103,3 +104,17 @@ export declare function openExternalUrl(
   url: string,
   event?: { metaKey?: boolean; nativeEvent?: unknown },
 ): Promise<void>;
+
+/** Matches shortcuts declared by this plugin against keyboard events from its controls. */
+export declare function usePluginKeyboardShortcut(): (
+  id: string,
+  event: {
+    key: string;
+    code: string;
+    altKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    repeat: boolean;
+  },
+) => boolean;

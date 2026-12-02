@@ -7,6 +7,7 @@ import type {
 } from "@/keyboard/actions";
 import {
   chordStringToShortcutKeys,
+  keyComboToString,
   isModifierKeyCode,
   type KeyCombo,
   parseChordString,
@@ -49,12 +50,16 @@ export interface KeyboardShortcutHelpRow {
   chord: ShortcutKey[][] | null;
   note?: string;
   noteKey?: string;
+  bindingId?: string;
+  capturePromptKey?: string;
 }
 
 export type ShortcutSectionId = "general" | "workspaces" | "tabs-panes" | "layout" | "agent-input";
 
-export interface KeyboardShortcutHelpSection {
-  id: ShortcutSectionId;
+export interface KeyboardShortcutHelpSection<
+  Id extends string = ShortcutSectionId | "desktop" | "plugins",
+> {
+  id: Id;
   title: string;
   titleKey: string;
   rows: KeyboardShortcutHelpRow[];
@@ -108,6 +113,7 @@ interface ShortcutBinding {
   action: KeyboardActionId;
   combo: string;
   repeat?: false;
+  composerOnly?: true;
   when?: ShortcutWhen;
   payload?: ShortcutPayloadDef;
   preventDefault?: boolean;
@@ -159,6 +165,7 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
   general: [
     "toggle-command-center",
     "search-files",
+    "find-in-pane",
     "show-shortcuts",
     "toggle-settings",
     "cycle-theme",
@@ -200,6 +207,10 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
   "agent-input": [
     "focus-message-input",
     "cycle-agent-mode",
+    "cycle-agent-profile",
+    "confirm-dictation",
+    "message-input-send",
+    "message-input-queue",
     "toggle-fast-mode",
     "voice-toggle",
     "dictation-toggle",
@@ -239,6 +250,7 @@ const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
   "workspace-pane-close": "settings.shortcuts.help.closePane",
   "workspace-terminal-new": "settings.shortcuts.help.newTerminal",
   "search-files": "settings.shortcuts.help.searchFiles",
+  "find-in-pane": "paneFind.placeholder",
   "toggle-command-center": "settings.shortcuts.help.toggleCommandCenter",
   "show-shortcuts": "settings.shortcuts.help.showKeyboardShortcuts",
   "toggle-left-sidebar": "settings.shortcuts.help.toggleLeftSidebar",
@@ -248,8 +260,12 @@ const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
   "toggle-focus": "settings.shortcuts.help.toggleFocusMode",
   "cycle-theme": "settings.shortcuts.help.cycleTheme",
   "focus-message-input": "settings.shortcuts.help.focusMessageInput",
+  "cycle-agent-profile": "settings.shortcuts.help.cycleAgentProfile",
+  "confirm-dictation": "settings.shortcuts.help.confirmDictation",
+  "message-input-send": "settings.shortcuts.help.sendMessage",
+  "message-input-queue": "settings.shortcuts.help.alternateSend",
   "cycle-agent-mode": "settings.shortcuts.help.cycleAgentMode",
-  "toggle-fast-mode": "shell.commandCenter.fastModeGroupLabel",
+  "toggle-fast-mode": "settings.shortcuts.help.toggleFastMode",
   "voice-toggle": "settings.shortcuts.help.toggleVoiceMode",
   "dictation-toggle": "settings.shortcuts.help.startStopDictation",
   "agent-interrupt": "settings.shortcuts.help.interruptAgent",
@@ -263,6 +279,20 @@ const SHORTCUT_HELP_NOTE_KEYS: Record<string, string> = {
 // --- Binding definitions ---
 
 const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
+  {
+    id: "pane-find-cmd-f-mac",
+    action: "pane.find",
+    combo: "Cmd+F",
+    when: {
+      mac: true,
+      desktop: true,
+      commandCenter: false,
+      focusScope: ["editable", "message-input", "terminal", "other"],
+    },
+    repeat: false,
+    help: { id: "find-in-pane", section: "general", label: "Find in pane" },
+  },
+
   // --- Open project ---
   // Open project moved from Cmd+Shift+O to Cmd+O. The binding ids intentionally
   // keep their original "cmd-shift-o" / "ctrl-shift-o" names: user shortcut
@@ -967,6 +997,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     action: "sidebar.toggle.right",
     combo: "Ctrl+`",
     when: { commandCenter: false },
+    help: { id: "toggle-right-sidebar", section: "layout", label: "Toggle right sidebar" },
   },
 
   // --- Toggle both sidebars ---
@@ -1100,7 +1131,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     help: {
       id: "toggle-fast-mode",
       section: "agent-input",
-      label: "Fast",
+      label: "Toggle fast mode",
     },
   },
   {
@@ -1110,6 +1141,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     repeat: false,
     when: { commandCenter: false, focusScope: "message-input" },
     payload: { type: "message-input", kind: "profile-next" },
+    help: { id: "cycle-agent-profile", section: "agent-input", label: "Cycle agent profile" },
   },
   {
     id: "message-input-mode-cycle-shift-tab",
@@ -1188,11 +1220,36 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
   {
+    id: "composer-send-enter-mac",
+    action: "message-input.action",
+    combo: "Enter",
+    composerOnly: true,
+    when: { mac: true, desktop: true, commandCenter: false, focusScope: "message-input" },
+    help: { id: "message-input-send", section: "agent-input", label: "Send message" },
+  },
+  {
+    id: "composer-alternate-send-cmd-enter-mac",
+    action: "message-input.action",
+    combo: "Cmd+Enter",
+    composerOnly: true,
+    when: { mac: true, desktop: true, commandCenter: false, focusScope: "message-input" },
+    help: { id: "message-input-queue", section: "agent-input", label: "Alternate send action" },
+  },
+  {
+    id: "composer-alternate-send-ctrl-enter-mac",
+    action: "message-input.action",
+    combo: "Ctrl+Enter",
+    composerOnly: true,
+    when: { mac: true, desktop: true, commandCenter: false, focusScope: "message-input" },
+    help: { id: "message-input-queue", section: "agent-input", label: "Alternate send action" },
+  },
+  {
     id: "message-input-dictation-confirm-enter",
     action: "message-input.action",
     combo: "Enter",
     when: { commandCenter: false, terminal: false },
     payload: { type: "message-input", kind: "dictation-confirm" },
+    help: { id: "confirm-dictation", section: "agent-input", label: "Confirm dictation" },
   },
 
   {
@@ -1332,7 +1389,11 @@ function matchesKeyOrCode(combo: KeyCombo, event: KeyboardShortcutInput): boolea
   return combo.codeFallback === true && event.code === combo.code;
 }
 
-function matchesCombo(combo: KeyCombo, event: KeyboardShortcutInput, isMac: boolean): boolean {
+export function matchesCombo(
+  combo: KeyCombo,
+  event: KeyboardShortcutInput,
+  isMac: boolean,
+): boolean {
   if (combo.mod) {
     if (isMac) {
       if (!event.metaKey) return false;
@@ -1461,6 +1522,7 @@ function resolveInitialChordStep(input: {
   let singleComboMatch: KeyboardShortcutMatch | null = null;
 
   for (const [index, binding] of bindings.entries()) {
+    if (binding.composerOnly) continue;
     const firstCombo = binding.parsedChord[0];
     if (!firstCombo) {
       continue;
@@ -1732,7 +1794,8 @@ export function getWorkspaceIndexJumpModifierKey(
 export function buildKeyboardShortcutHelpSections(
   input: KeyboardShortcutPlatformContext,
   bindings: readonly ParsedShortcutBinding[] = DEFAULT_BINDINGS,
-): KeyboardShortcutHelpSection[] {
+  includeVariants = false,
+): KeyboardShortcutHelpSection<ShortcutSectionId>[] {
   const seenRows = new Set<string>();
   const rowsBySection = new Map<ShortcutSectionId, KeyboardShortcutHelpRow[]>(
     SHORTCUT_HELP_SECTION_ORDER.map((sectionId) => [sectionId, []]),
@@ -1747,7 +1810,8 @@ export function buildKeyboardShortcutHelpSections(
       continue;
     }
     const rowKey = `${help.section}:${help.id}`;
-    if (seenRows.has(rowKey)) {
+    const isVariant = seenRows.has(rowKey);
+    if (isVariant && !includeVariants) {
       continue;
     }
     seenRows.add(rowKey);
@@ -1757,7 +1821,8 @@ export function buildKeyboardShortcutHelpSections(
       continue;
     }
     rows.push({
-      id: help.id,
+      id: isVariant ? binding.id : help.id,
+      ...(includeVariants ? { bindingId: binding.id } : {}),
       label: help.label,
       labelKey: SHORTCUT_HELP_LABEL_KEYS[help.id] ?? help.label,
       chord: displayChordForBinding(binding),
@@ -1786,4 +1851,74 @@ export function buildKeyboardShortcutHelpSections(
       },
     ];
   });
+}
+
+const FOCUS_SCOPES: readonly KeyboardFocusScope[] = [
+  "message-input",
+  "editable",
+  "other",
+  "terminal",
+  "browser",
+];
+
+function areOverlappingCombos(a: KeyCombo, b: KeyCombo, isMac: boolean): boolean {
+  const modifier = (combo: KeyCombo) =>
+    [
+      !!(combo.meta || (combo.mod && isMac)),
+      !!(combo.ctrl || (combo.mod && !isMac)),
+      !!combo.alt,
+      !!combo.shift,
+    ].join(",");
+  if (modifier(a) !== modifier(b)) return false;
+  if (a.code === b.code) {
+    return !a.key || !b.key || a.key === b.key || a.shiftedKey === b.key || b.shiftedKey === a.key;
+  }
+  const numbered = /^(Digit[1-9]|Numpad[1-9])$/;
+  return (
+    (a.code === "Digit" && numbered.test(b.code)) || (b.code === "Digit" && numbered.test(a.code))
+  );
+}
+
+export function shortcutChordsConflict(a: KeyCombo[], b: KeyCombo[], isMac: boolean): boolean {
+  const length = Math.min(a.length, b.length);
+  return (
+    length > 0 && a.slice(0, length).every((combo, i) => areOverlappingCombos(combo, b[i]!, isMac))
+  );
+}
+
+export function findShortcutConflict(
+  bindingId: string,
+  combo: string,
+  overrides: ShortcutOverrides,
+  platform: KeyboardShortcutPlatformContext,
+  onlyScope?: KeyboardFocusScope,
+): string | null {
+  const chord = parseBindingChord(combo);
+  const bindings = buildEffectiveBindings({ ...overrides, [bindingId]: combo });
+  const selected = bindings.find((binding) => binding.id === bindingId);
+  for (const binding of bindings) {
+    // Dictation confirms before the composer runs its send action.
+    if (
+      (binding.id === "message-input-dictation-confirm-enter" && selected?.composerOnly) ||
+      (bindingId === "message-input-dictation-confirm-enter" && binding.composerOnly)
+    )
+      continue;
+    if (
+      binding.id === bindingId ||
+      !shortcutChordsConflict(chord, binding.parsedChord, platform.isMac)
+    )
+      continue;
+    const overlaps = (onlyScope ? [onlyScope] : FOCUS_SCOPES).some((focusScope) => {
+      const context = { ...platform, focusScope, commandCenterOpen: false, browserCanReopen: true };
+      return (
+        matchesKeyboardShortcutContext(selected?.when, context) &&
+        matchesKeyboardShortcutContext(binding.when, context)
+      );
+    });
+    if (overlaps)
+      return binding.help
+        ? (SHORTCUT_HELP_LABEL_KEYS[binding.help.id] ?? binding.help.label)
+        : keyComboToString(binding.parsedChord[0]!);
+  }
+  return null;
 }

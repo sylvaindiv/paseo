@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   AgentFeature,
@@ -13,7 +13,7 @@ import {
   PlanModeIcon,
   ThinkingIcon,
 } from "@/agent-controls/icons";
-import { FAST_MODE_FEATURE_ID } from "@/agent-controls/policy";
+import { resolveFastMode } from "@/agent-controls/policy";
 import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
 import { useProviderIcons } from "@/components/provider-icons";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
@@ -90,17 +90,30 @@ export function useAgentControlCommandCenterActions(input: {
   const { t } = useTranslation();
   const { controls } = input;
   const { features, models, modes, thinking } = controls;
-  const fastFeature = features.list?.find(
-    (feature) => feature.id === FAST_MODE_FEATURE_ID && feature.type === "toggle",
-  );
+  const fastMode = resolveFastMode(features.list);
+  const pendingFastMode = useRef<{
+    key: string;
+    on: boolean;
+    settled: Promise<void>;
+  } | null>(null);
   useKeyboardActionHandler({
     handlerId: `${input.sourceId}:fast-toggle`,
     actions: ["message-input.fast-toggle"],
     enabled: input.enabled && Boolean(features.set),
     priority: 200,
     handle: (action) => {
-      if (action.id !== "message-input.fast-toggle" || fastFeature?.type !== "toggle") return false;
-      features.set?.(FAST_MODE_FEATURE_ID, !fastFeature.value);
+      const setFeature = features.set;
+      if (action.id !== "message-input.fast-toggle" || !fastMode || !setFeature) return false;
+      const key = `${input.sourceId}:${fastMode.feature.id}:${fastMode.on}`;
+      const pending = pendingFastMode.current?.key === key ? pendingFastMode.current : null;
+      const on = !(pending?.on ?? fastMode.isOn);
+      const settled = (pending?.settled ?? Promise.resolve())
+        .then(() => setFeature(fastMode.feature.id, on ? fastMode.on : fastMode.off))
+        .catch(console.error)
+        .finally(() => {
+          if (pendingFastMode.current?.settled === settled) pendingFastMode.current = null;
+        });
+      pendingFastMode.current = { key, on, settled };
       return true;
     },
   });

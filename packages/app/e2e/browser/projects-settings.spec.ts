@@ -62,11 +62,57 @@ import { getServerId } from "../support/helpers/server-id";
 
 const updatedSetup = ["npm install", "npm run build"];
 
-// Smallest valid square PNG the daemon will accept as a custom project icon.
-const PNG_1X1 = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00,
-]);
+async function projectIconPng(page: Page, orientation: "landscape" | "portrait") {
+  const data = await page.evaluate((direction) => {
+    const landscape = direction === "landscape";
+    const canvas = document.createElement("canvas");
+    canvas.width = landscape ? 1800 : 600;
+    canvas.height = landscape ? 600 : 1800;
+    const context = canvas.getContext("2d")!;
+    // Keep noise outside the crop so the source exceeds the upload limit,
+    // and use solid markers to make the exact center of the crop testable.
+    const noise = context.createImageData(canvas.width, canvas.height);
+    for (let offset = 0; offset < noise.data.length; offset += 65_536) {
+      crypto.getRandomValues(noise.data.subarray(offset, offset + 65_536));
+    }
+    context.putImageData(noise, 0, 0);
+    const x = landscape ? 600 : 0;
+    const y = landscape ? 0 : 600;
+    context.clearRect(x, y, 600, 600);
+    context.fillStyle = "#ff0000";
+    context.fillRect(x, y, 300, 300);
+    context.fillStyle = "#00ff00";
+    context.fillRect(x + 300, y, 300, 300);
+    context.fillStyle = "#0000ff";
+    context.fillRect(x, y + 300, 300, 300);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  }, orientation);
+  return Buffer.from(data, "base64");
+}
+
+async function expectCenteredProjectIcon(page: Page, container: string) {
+  const image = page.getByTestId(container).locator('img[src^="data:image/png"]');
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() =>
+      image.evaluate((element: HTMLImageElement) => {
+        if (!element.complete || element.naturalWidth !== 256 || element.naturalHeight !== 256) {
+          return null;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 256;
+        const context = canvas.getContext("2d")!;
+        context.drawImage(element, 0, 0);
+        return [
+          Array.from(context.getImageData(16, 16, 1, 1).data),
+          Array.from(context.getImageData(240, 16, 1, 1).data),
+          Array.from(context.getImageData(16, 240, 1, 1).data),
+          context.getImageData(240, 240, 1, 1).data[3],
+        ];
+      }),
+    )
+    .toEqual([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], 0]);
+}
 
 interface ProjectsSettingsProject {
   name: string;
@@ -288,18 +334,65 @@ test.describe("Projects settings", () => {
     await expectProjectEditsSaveDisabled(page);
   });
 
-  test("user picks a custom project icon from a file", async ({ page, editableProject }) => {
+  test("user saves a large landscape project icon centered from a file", async ({
+    page,
+    editableProject,
+  }, testInfo) => {
     await openProjects(page);
     await openProjectSettings(page, editableProject.name);
     await openProjectEditSheet(page);
+    const buffer = await projectIconPng(page, "landscape");
+    expect(buffer.length).toBeGreaterThan(512 * 1024);
     await chooseProjectIconImage(page, {
       name: "logo.png",
       mimeType: "image/png",
-      buffer: PNG_1X1,
+      buffer,
     });
+    await expectCenteredProjectIcon(page, "project-edit-sheet");
+    await page
+      .getByTestId("project-edit-sheet")
+      .screenshot({ path: testInfo.outputPath("preview.png") });
     await saveProjectEdits(page);
 
     await expectProjectEditSaved(page);
+    await expectCenteredProjectIcon(page, "project-settings-header");
+    await page
+      .getByTestId("project-settings-header")
+      .screenshot({ path: testInfo.outputPath("saved.png") });
+    await openProjectEditSheet(page);
+    await expectCenteredProjectIcon(page, "project-edit-sheet");
+  });
+
+  test("user saves a large portrait project icon from a URL and can recover from invalid bytes", async ({
+    page,
+    editableProject,
+  }) => {
+    await openProjects(page);
+    await openProjectSettings(page, editableProject.name);
+    await openProjectEditSheet(page);
+    const buffer = await projectIconPng(page, "portrait");
+    expect(buffer.length).toBeGreaterThan(512 * 1024);
+    await page.route("https://example.test/portrait.png", (route) =>
+      route.fulfill({ contentType: "image/png", body: buffer }),
+    );
+    await fillProjectIconUrl(page, "https://example.test/portrait.png");
+    await saveProjectEdits(page);
+    await expectProjectEditSaved(page);
+    await openProjectEditSheet(page);
+    await expectCenteredProjectIcon(page, "project-edit-sheet");
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose image" }).click();
+    await (
+      await chooser
+    ).setFiles({
+      name: "broken.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("broken"),
+    });
+    await expectProjectEditFailed(page, "Couldn't load image");
+    await expectProjectEditsSaveDisabled(page);
+    await expectCenteredProjectIcon(page, "project-edit-sheet");
   });
 
   test("user sets and reopens a project emoji", async ({ page, editableProject }) => {
@@ -329,7 +422,7 @@ test.describe("Projects settings", () => {
     await chooseProjectIconImage(page, {
       name: "logo.png",
       mimeType: "image/png",
-      buffer: PNG_1X1,
+      buffer: await projectIconPng(page, "portrait"),
     });
     await saveProjectEdits(page);
 

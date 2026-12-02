@@ -1,3 +1,4 @@
+import { useProjectShortcut } from "./keyboard-shortcuts.js";
 import { TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import {
   useCallback,
@@ -158,38 +159,53 @@ function EditingTitle({
     [blur, finish, persist, subtask],
   );
   const submit = useCallback(() => void finish(enter ?? down), [down, enter, finish]);
+  const matches = useProjectShortcut();
   const keyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.nativeEvent.isComposing) return;
-      const { key, currentTarget } = event;
+      const { currentTarget } = event;
       if (
         runEditingShortcut(
           event,
+          matches,
           () => void finish(),
           createBelow && (() => void finish(createBelow)),
           move,
         )
       )
         return;
-      if (key === "Enter" && !event.shiftKey) {
+      if (matches("task-submit", event.nativeEvent)) {
         event.preventDefault();
         submit();
-      } else if (key === "ArrowDown" && down && (!subtask || cursorAtEdge(currentTarget, "end"))) {
+      } else if (
+        matches("task-next-field", event.nativeEvent) &&
+        down &&
+        (!subtask || cursorAtEdge(currentTarget, "end"))
+      ) {
         event.preventDefault();
         if (subtask) void finish(down);
         else {
           void persist();
           down();
         }
-      } else if (key === "ArrowUp" && up && cursorAtEdge(currentTarget, "start")) {
+      } else if (
+        matches("task-previous-field", event.nativeEvent) &&
+        up &&
+        cursorAtEdge(currentTarget, "start")
+      ) {
         event.preventDefault();
         void finish(up, true);
-      } else if ((key === "Backspace" || key === "Delete") && !value.trim() && empty) {
+      } else if (
+        (matches("task-delete-empty", event.nativeEvent) ||
+          matches("task-delete-empty-forward", event.nativeEvent)) &&
+        !value.trim() &&
+        empty
+      ) {
         event.preventDefault();
         void finish(up, true);
       }
     },
-    [createBelow, down, empty, finish, move, persist, submit, subtask, up, value],
+    [createBelow, down, empty, finish, matches, move, persist, submit, subtask, up, value],
   );
   const changeWeb = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => change(event.target.value),
@@ -235,6 +251,7 @@ function EditingTitle({
         onChange={changeWeb}
         onFocus={focusField}
         onBlur={blurWeb}
+        data-paseo-shortcut-context="projets:task"
         onKeyDown={keyDown}
       />
     );
@@ -257,21 +274,26 @@ function EditingTitle({
 
 function runEditingShortcut(
   event: KeyboardEvent<HTMLTextAreaElement>,
+  matches: ReturnType<typeof useProjectShortcut>,
   exit: () => void,
   next?: () => void,
   move?: (direction: -1 | 1) => void,
 ) {
-  const { key } = event;
-  if (key === "Escape") {
+  const input = event.nativeEvent;
+  if (matches("task-close", input)) {
     event.preventDefault();
     event.stopPropagation();
     exit();
-  } else if (key === "n" && (event.metaKey || event.ctrlKey) && next) {
+  } else if (next && matches("task-create-below", input)) {
     event.preventDefault();
     next();
-  } else if (event.altKey && move && (key === "ArrowUp" || key === "ArrowDown")) {
+  } else if (move) {
+    let direction: -1 | 1;
+    if (matches("task-move-up", input)) direction = -1;
+    else if (matches("task-move-down", input)) direction = 1;
+    else return false;
     event.preventDefault();
-    move(key === "ArrowUp" ? -1 : 1);
+    move(direction);
   } else return false;
   return true;
 }

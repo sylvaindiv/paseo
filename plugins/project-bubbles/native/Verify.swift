@@ -7,12 +7,13 @@ func verifyBubbles(in directory: URL) throws {
     defer { try? FileManager.default.removeItem(at: preferences) }
     try Data(#"{"mode":"dock","hidden":["previous"],"tints":{"studio":"teal"},"railPosition":{"point":[190,460],"docked":false}}"#.utf8).write(to: preferences)
     let migrated = BubbleModel(preferences: preferences) { _ in }
-    precondition(migrated.hidden == ["previous"] && migrated.tints == ["studio": .teal] && migrated.railPosition?.point == CGPoint(x: 190, y: 460))
+    precondition(migrated.hidden == ["previous"] && migrated.tints == ["studio": .preset(.teal)] && migrated.railPosition?.point == CGPoint(x: 190, y: 460))
     try FileManager.default.removeItem(at: preferences)
     var opened: [String] = []
-    let model = BubbleModel(preferences: preferences) { opened.append($0) }
+    var openedProjects: [String] = []
+    let model = BubbleModel(preferences: preferences, openProject: { openedProjects.append($0) }) { opened.append($0) }
     var reduceMotion = false
-    let display = FloatingWindow(model: model, reduceMotion: { reduceMotion })
+    let display = FloatingWindow(model: model, monitorsInput: false, reduceMotion: { reduceMotion })
     display.panel.ignoresMouseEvents = true
     display.popover.ignoresMouseEvents = true
     defer { display.orderOut() }
@@ -26,8 +27,8 @@ func verifyBubbles(in directory: URL) throws {
         precondition(model.selectedProject == nil)
     }
 
-    func capture(_ name: String, includesPopover: Bool = false) throws {
-        let windows = includesPopover ? [display.popover, display.panel] : [display.panel]
+    func capture(_ name: String, includesPopover: Bool = false, window: NSPanel? = nil) throws {
+        let windows = window.map { [$0] } ?? (includesPopover ? [display.popover, display.panel] : [display.panel])
         let area = windows.map(\.frame).reduce(NSRect.null) { $0.union($1) }
         let image = NSImage(size: area.size)
         image.lockFocus()
@@ -65,6 +66,10 @@ func verifyBubbles(in directory: URL) throws {
     func hoverViews(in view: NSView) -> [HoverRegion.TrackingView] {
         if let tracker = view as? HoverRegion.TrackingView { return [tracker] }
         return view.subviews.flatMap(hoverViews(in:))
+    }
+
+    func cardHoverView() -> HoverRegion.TrackingView {
+        hoverViews(in: display.popoverContent).max { $0.bounds.height < $1.bounds.height }!
     }
 
     func hover(_ tracker: NSView, entered: Bool) {
@@ -180,7 +185,7 @@ func verifyBubbles(in directory: URL) throws {
             settle()
             precondition(model.selectedProject == "studio" && display.popover.isVisible)
             precondition(display.panel.frame == rail)
-            let card = hoverViews(in: display.popoverContent)[0]
+            let card = cardHoverView()
             hover(bubble, entered: false)
             hover(card, entered: true)
             settle(0.3)
@@ -263,19 +268,35 @@ func verifyBubbles(in directory: URL) throws {
             precondition(firstFrame.width > 300)
             let bubbleCenter = bubble.convert(NSPoint(x: bubble.bounds.midX, y: bubble.bounds.midY), to: nil)
             click(display.panel, x: bubbleCenter.x, fromTop: display.panel.frame.height - bubbleCenter.y)
-            precondition(model.sideColorsOpen, "The bubble icon must open customization")
-            click(display.popover, x: 29, fromTop: 25)
-            precondition(!model.sideColorsOpen, "The header icon must close customization")
+            precondition(openedProjects == ["studio"] && !model.sideColorsOpen,
+                         "The bubble must open the project's most recent conversation")
             click(display.popover, x: 29, fromTop: 25)
             precondition(model.sideColorsOpen, "The header icon must open customization")
-            click(display.popover, x: 140, fromTop: 61)
-            precondition(model.tints == ["studio": .teal], "Tint click did not apply to the selected project")
+            click(display.popover, x: 169, fromTop: 61)
+            precondition(model.tints == ["studio": .preset(.teal)], "Tint click did not apply to the selected project")
             let reloaded = BubbleModel(preferences: preferences) { _ in }
-            precondition(reloaded.tints == ["studio": .teal])
+            precondition(reloaded.tints == ["studio": .preset(.teal)])
+            let picker = NSColorPanel.shared
+            picker.ignoresMouseEvents = true
+            click(display.popover, x: 53, fromTop: 61)
+            precondition(picker.isVisible, "The custom color opens the macOS picker")
+            let onscreen = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+            precondition(!picker.hidesOnDeactivate && onscreen.contains {
+                ($0[kCGWindowNumber as String] as? Int) == picker.windowNumber
+            }, "The picker must stay onscreen while another app is active")
+            precondition(display.popover.screen?.visibleFrame.contains(picker.frame) == true,
+                         "The picker must open on the same display as the project card")
+            try capture("color-picker", window: picker)
+            picker.color = NSColor(srgbRed: 0.1, green: 0.42, blue: 0.85, alpha: 1)
+            NSApp.sendAction(#selector(FloatingWindow.applyCustomColor(_:)), to: display, from: picker)
+            picker.orderOut(nil)
+            settle()
+            let custom = BubbleModel(preferences: preferences) { _ in }
+            precondition(custom.tints == ["studio": .custom(0x1A6BD9)], "The custom color persists on the chosen project")
             try capture("side-colors", includesPopover: true)
             click(display.popover, x: 24, fromTop: 61)
             precondition(model.tints.isEmpty, "Reset did not remove the tint")
-            model.setTint(.teal, for: model.projects[0])
+            model.setTint(.preset(.teal), for: model.projects[0].id)
             click(display.popover, x: 29, fromTop: 25)
             precondition(!model.sideColorsOpen)
         }
@@ -309,6 +330,122 @@ func verifyBubbles(in directory: URL) throws {
         print("Requests: pinned selection, project counts, collapse, reopen, remote resolution")
     }
     settle()
+    do {
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let closedTab = Conversation(id: "closed", title: "Export terminé", state: .finished)
+        let completed = Project(id: "studio", name: "Studio Éclipse", conversations: [closedTab])
+        let failed = Conversation(id: "retry", title: "Échec de la vérification", state: .error)
+        let failedProject = Project(id: "club", name: "Padel Club", conversations: [failed])
+        model.showActivity(completed)
+        model.apply(snapshot(paused))
+        settle()
+        precondition(display.popover.isVisible && model.sideProject?.id == "studio")
+        precondition(model.visible(model.sideProject!).first?.id == closedTab.id)
+        model.sideCardHover(false)
+        settle(0.35)
+        precondition(display.popover.isVisible && !display.popover.canBecomeKey)
+        precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmost)
+        click(display.panel, x: 1, fromTop: 1)
+        precondition(display.popover.isVisible, "A click outside the card must keep it open")
+        try capture("activity-open", includesPopover: true)
+        display.handleCloseShortcut(keyCode: 0, modifiers: 0)
+        precondition(model.sideProject?.id == "studio")
+        display.closeShortcut = nil
+        display.handleCloseShortcut(keyCode: 53, modifiers: 0)
+        precondition(model.sideProject?.id == "studio")
+        display.closeShortcut = BubbleCloseShortcut(keyCode: 0, modifiers: 1 << 20)
+        display.handleCloseShortcut(keyCode: 0, modifiers: 0)
+        precondition(model.sideProject?.id == "studio")
+        display.handleCloseShortcut(keyCode: 0, modifiers: 1 << 20)
+        display.closeShortcut = BubbleCloseShortcut(keyCode: 53, modifiers: 0)
+        model.apply(snapshot(paused))
+        settle()
+        precondition(!display.popover.isVisible && !model.visible(model.projects[0]).contains { $0.id == closedTab.id })
+        try capture("activity-closed")
+
+        let plan = BubbleRequest(key: "next-plan", projectId: "studio", agentId: waiting.id)
+        model.applyRequests([plan], extra: [])
+        model.showActivity(completed)
+        model.showActivity(failedProject)
+        settle()
+        precondition(model.requestProject == "studio" && !display.popover.isVisible)
+        model.collapseRequest()
+        settle(0.3)
+        precondition(display.popover.isVisible && model.sideProject?.id == "club")
+        precondition(model.visible(model.sideProject!).first?.state == .error)
+        let activityCard = cardHoverView()
+        hover(activityCard, entered: true)
+        settle()
+        precondition(display.popover.isVisible)
+        hover(activityCard, entered: false)
+        settle()
+        precondition(!display.popover.isVisible && model.selectedProject == nil, "Leaving the card must close it")
+        try capture("activity-closed-after-hover")
+        print("Activity: closed tab, request priority, latest project, Escape, outside click ignored, hover exit, inactive window")
+    }
+    do {
+        model.applyRequests([], extra: [])
+        let payments = Conversation(id: running.id, title: running.title, state: .running,
+                                    workspaceId: "payments", workspaceName: "Paiements")
+        let form = Conversation(id: "check", title: "Vérification du formulaire", state: .running,
+                                workspaceId: "forms", workspaceName: "Formulaires")
+        let page = Conversation(id: paused.id, title: paused.title, state: .paused,
+                                workspaceId: "payments", workspaceName: "Paiements")
+        let studio = Project(id: "studio", name: "Studio Éclipse", conversations: [
+            payments, form, page,
+        ], asset: .init(data: image))
+        model.apply(Snapshot(projects: [studio], online: true, partial: false))
+        model.showSideProject(studio.id, offset: 0)
+        settle()
+        precondition(display.popover.isVisible)
+        let first = (0..<9).map { ConversationActivityGrid.opacity(for: $0, at: 0, reduceMotion: false) }
+        let later = (0..<9).map { ConversationActivityGrid.opacity(for: $0, at: 0.5, reduceMotion: false) }
+        precondition(first != later && first.allSatisfy { (0.3...1).contains($0) })
+        precondition((0..<9).allSatisfy { ConversationActivityGrid.opacity(for: $0, at: 0.5, reduceMotion: true) == 0.8 })
+        let groups = model.visibleWorkspaces(studio)
+        precondition(groups.map(\.name) == ["Paiements", "Formulaires"])
+        precondition(groups.map { $0.conversations.map(\.id) } == [[payments.id, page.id], [form.id]])
+        try capture("workspace-groups", includesPopover: true)
+        let expandedFrame = display.popover.frame
+        let secondHeading = 57 + SideCardLayout.workspaceHeadingHeight + 4 + 2 * 40
+        click(display.popover, x: expandedFrame.width - 45, fromTop: secondHeading)
+        precondition(display.popover.frame.height < expandedFrame.height,
+                     "The workspace title must collapse its conversations")
+        precondition(display.popover.frame.maxY == expandedFrame.maxY,
+                     "The workspace title must stay under the pointer")
+        let reloaded = BubbleModel(preferences: preferences) { _ in }
+        reloaded.apply(model.snapshot)
+        precondition(reloaded.visibleWorkspaces(studio).map(\.isCollapsed) == [false, true],
+                     "Only the selected workspace must stay collapsed after reloading")
+        try capture("workspace-collapsed", includesPopover: true)
+        click(display.popover, x: expandedFrame.width - 45, fromTop: secondHeading)
+        precondition(display.popover.frame == expandedFrame, "The workspace title must expand its conversations")
+        let pausedRow = hoverViews(in: display.popoverContent).first { $0.bounds.height == 36 }!
+        let actionPoint = pausedRow.convert(NSPoint(x: pausedRow.bounds.maxX - 21, y: pausedRow.bounds.midY), to: nil)
+        let actionTop = expandedFrame.height - actionPoint.y
+        click(display.popover, x: actionPoint.x, fromTop: actionTop)
+        precondition(!model.hidden.contains(page.id), "The hide action must ignore clicks without hover")
+        hover(pausedRow, entered: true)
+        settle()
+        try capture("conversation-hover", includesPopover: true)
+        hover(pausedRow, entered: false)
+        settle()
+        click(display.popover, x: actionPoint.x, fromTop: actionTop)
+        precondition(!model.hidden.contains(page.id), "The hide action must disappear on hover exit")
+        hover(pausedRow, entered: true)
+        settle()
+        click(display.popover, x: actionPoint.x, fromTop: actionTop)
+        precondition(model.hidden.contains(page.id), "The hovered conversation can be hidden")
+        model.restore(page)
+        let finished = Conversation(id: "finished-form", title: "Formulaire livré", state: .finished,
+                                    workspaceId: "forms", workspaceName: "Formulaires")
+        model.showActivity(Project(id: studio.id, name: studio.name, conversations: [finished]))
+        let alertedGroups = model.visibleWorkspaces(studio)
+        precondition(alertedGroups.first?.id == "forms" && alertedGroups.first?.conversations.first?.id == finished.id)
+        model.dismissProjectPanel()
+        model.apply(snapshot(paused))
+        settle()
+    }
     let screen = NSScreen.screens.first!.visibleFrame
     let dock = display.panel.frame
     let trackers = hoverViews(in: display.content)

@@ -2511,6 +2511,7 @@ export const zhCN: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "快捷键",
       searchPlaceholder: "搜索快捷键",
       unavailableOnMobile: "键盘快捷键仅在桌面端可用",
@@ -2534,6 +2535,10 @@ export const zhCN: TranslationResources = {
         agentInput: "Agent 输入",
       },
       help: {
+        toggleFastMode: "切换快速模式",
+        cycleAgentProfile: "切换智能体配置",
+        alternateSend: "切换发送模式",
+        confirmDictation: "确认听写",
         openProject: "打开项目",
         newWorkspace: "新建 workspace",
         newWorktree: "新建 worktree",

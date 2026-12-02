@@ -11,7 +11,14 @@ import { EditorView } from "@codemirror/view";
 import { View, type View as ViewInstance } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { PaneFind, findShortcutPlatform, isFindShortcut, type PaneFindHandle } from "@/pane-find";
+import {
+  PaneFind,
+  findShortcutPlatform,
+  isFindShortcut,
+  useDesktopPaneFind,
+  usesDesktopFindBinding,
+  type PaneFindHandle,
+} from "@/pane-find";
 import { usePaneFocus } from "@/panels/pane-context";
 import { hasActiveWebOverlay } from "@/lib/overlay-root";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -40,12 +47,15 @@ export function FileFind({
     (node: ViewInstance | null) => model.setWidgetNode(node as unknown as HTMLElement | null),
     [model],
   );
+  useDesktopPaneFind(isInteractive && active, () => {
+    model.open(editor.current);
+  });
   useEffect(() => {
     if (!isInteractive || !active) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || hasActiveWebOverlay() || isImeComposingKeyboardEvent(event))
         return;
-      if (isFindShortcut(event, findShortcutPlatform())) {
+      if (!usesDesktopFindBinding() && isFindShortcut(event, findShortcutPlatform())) {
         event.preventDefault();
         model.open(editor.current);
       }

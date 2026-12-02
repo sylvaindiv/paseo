@@ -92,7 +92,8 @@ export function startCaptureHelper(input: {
         | { command: "capture"; id: string }
         | { command: "permissions" }
         | { command: "cancel_gesture" }
-        | { command: "shortcut"; modifiers: number },
+        | { command: "shortcut"; modifiers: number }
+        | { command: "shortcut_suspended"; suspended: boolean },
     ) {
       if (stopped) throw new Error("Desktop capture helper is unavailable.");
       child.stdin.write(`${JSON.stringify(command)}\n`);

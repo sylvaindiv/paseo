@@ -1839,7 +1839,7 @@ export const AgentControls = memo(function AgentControls({
       ).catch((error) => {
         console.warn("[AgentControls] persist feature preference failed", error);
       });
-      void client.setAgentFeature(agentId, featureId, value).catch((error) => {
+      return client.setAgentFeature(agentId, featureId, value).catch((error) => {
         console.warn("[AgentControls] setAgentFeature failed", error);
         toast.error(toErrorMessage(error));
       });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readVisibleWorkspaceIds } from "./web.js";
+import { collectTabActivity, readVisibleWorkspaceIds, recentAgentIds } from "./web.js";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 afterEach(() => vi.unstubAllGlobals());
@@ -31,4 +31,51 @@ it("distinguishes an empty sidebar from an unavailable sidebar", () => {
   expect(readVisibleWorkspaceIds("local")).toEqual([]);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
   expect(readVisibleWorkspaceIds("local")).toBeNull();
+});
+
+it("reports the active conversation for the current host and sorts open tabs by opening time", () => {
+  const pane = (id: string, agentId: string, createdAt: number) => ({
+    kind: "pane",
+    pane: {
+      id,
+      focusedTabId: agentId,
+      tabs: [{ tabId: agentId, createdAt, target: { kind: "agent", agentId } }],
+    },
+  });
+  const raw = JSON.stringify({
+    version: 2,
+    state: {
+      layoutByWorkspace: {
+        "local:wks_one": {
+          focusedPaneId: "left",
+          root: {
+            kind: "group",
+            group: { children: [pane("left", "first", 1), pane("right", "newest", 3)] },
+          },
+        },
+        "local:wks_two": { focusedPaneId: "main", root: pane("main", "other", 2) },
+        "remote:wks_one": { focusedPaneId: "main", root: pane("main", "ignore", 4) },
+      },
+    },
+  });
+  expect(collectTabActivity(raw, "local", "/h/local/workspace/wks_one")).toEqual({
+    ids: ["newest", "other", "first"],
+    focused: "first",
+  });
+  expect(collectTabActivity(raw, "local", "/h/remote/workspace/wks_one")?.focused).toBeNull();
+});
+
+it("keeps the selection order across reloads and isolates each host's history", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    },
+  });
+  expect(recentAgentIds("local", "first")).toEqual(["first"]);
+  expect(recentAgentIds("local", "second")).toEqual(["second", "first"]);
+  expect(recentAgentIds("local", "first")).toEqual(["first", "second"]);
+  expect(recentAgentIds("local", null)).toEqual(["first", "second"]);
+  expect(recentAgentIds("remote", null)).toEqual([]);
 });

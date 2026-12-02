@@ -1,3 +1,5 @@
+import { parseBindingChord } from "@/keyboard/keyboard-shortcuts";
+import { usePluginKeyboardShortcutMatcher } from "./keyboard-shortcuts";
 import type { createPluginHosts } from "./hosts";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useProjects } from "@/hooks/use-projects";
@@ -117,6 +119,7 @@ export function runPluginClientBundle(
     legacySidebarItems: [],
     workspacePanels: [],
     workspaceTodosViews: [],
+    keyboardShortcuts: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],
@@ -223,6 +226,17 @@ export function runPluginClientBundle(
         { Component: contribution.Component },
         () => undefined,
       );
+    },
+    addKeyboardShortcut(shortcut) {
+      const shortcutId = requireId(shortcut.id, "keyboard shortcut id");
+      const context = requireId(shortcut.context, "keyboard shortcut context");
+      if (!shortcut.label.trim() || parseBindingChord(shortcut.combo).length === 0) {
+        throw new Error(`Invalid keyboard shortcut: ${shortcutId}`);
+      }
+      const shortcuts = collector.keyboardShortcuts!;
+      if (shortcuts.some((item) => item.id === shortcutId))
+        throw new Error(`Duplicate shortcut: ${shortcutId}`);
+      return register(shortcuts, { ...shortcut, id: shortcutId, context }, () => undefined);
     },
     addPlanAction(contribution) {
       if (stopped) throw new Error("Plugin has stopped");
@@ -503,6 +517,8 @@ export function runPluginClientBundle(
     if (name === "@getpaseo/plugin/client")
       return {
         ...pluginClientRuntime,
+        usePluginKeyboardShortcut: () =>
+          usePluginKeyboardShortcutMatcher(id, collector.keyboardShortcuts ?? []),
         useSettings,
         useProjects,
         openExternalUrl,
@@ -576,6 +592,7 @@ export function runPluginClientBundle(
     legacySidebarItems: collector.legacySidebarItems,
     workspacePanels: collector.workspacePanels as EvaluatedPlugin["workspacePanels"],
     workspaceTodosViews: collector.workspaceTodosViews,
+    keyboardShortcuts: collector.keyboardShortcuts,
     commandCenterItems: collector.commandCenterItems,
     clientSlashCommands: collector.clientSlashCommands,
     attachmentSources: collector.attachmentSources,

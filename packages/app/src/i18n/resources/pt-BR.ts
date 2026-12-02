@@ -2576,6 +2576,7 @@ export const ptBR: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "Atalhos",
       searchPlaceholder: "Pesquisar atalhos",
       unavailableOnMobile: "Atalhos de teclado estão disponíveis apenas no desktop",
@@ -2599,6 +2600,10 @@ export const ptBR: TranslationResources = {
         agentInput: "Entrada do agente",
       },
       help: {
+        toggleFastMode: "Alternar o modo rápido",
+        cycleAgentProfile: "Trocar o perfil do agente",
+        alternateSend: "Inverter modo de envio",
+        confirmDictation: "Confirmar o ditado",
         openProject: "Abrir projeto",
         newWorkspace: "Novo workspace",
         newWorktree: "Novo worktree",

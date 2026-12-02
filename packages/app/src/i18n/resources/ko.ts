@@ -2550,6 +2550,7 @@ export const ko: TranslationResources = {
       },
     },
     shortcuts: {
+      ...en.settings.shortcuts,
       dialogTitle: "단축키",
       searchPlaceholder: "검색 단축키",
       unavailableOnMobile: "키보드 단축키는 데스크톱에서만 사용할 수 있습니다",
@@ -2573,6 +2574,10 @@ export const ko: TranslationResources = {
         agentInput: "에이전트 입력",
       },
       help: {
+        toggleFastMode: "빠른 모드 전환",
+        cycleAgentProfile: "에이전트 프로필 전환",
+        alternateSend: "전송 모드 전환",
+        confirmDictation: "받아쓰기 확인",
         openProject: "프로젝트 열기",
         newWorkspace: "새 워크스페이스",
         newWorktree: "새 워크트리",

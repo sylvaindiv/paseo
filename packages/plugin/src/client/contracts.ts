@@ -185,6 +185,15 @@ interface PluginClientContextAliases {
   addSidebarItem(contribution: PluginSidebarContribution): PluginCleanup;
 }
 
+export interface PluginKeyboardShortcut {
+  id: string;
+  label: string;
+  combo: string;
+  context: string;
+  global?: boolean;
+  apply?: (combo: string | null, restoring: boolean) => Promise<string | null>;
+}
+
 export interface PluginClientContext extends PluginCommandCapabilities, PluginClientContextAliases {
   /** Storage on the current device, shared by installations of this plugin ID. */
   readonly localStorage: PluginLocalStorage;
@@ -196,6 +205,7 @@ export interface PluginClientContext extends PluginCommandCapabilities, PluginCl
   addSidebarFooterItem(contribution: PluginSidebarItemContribution): PluginCleanup;
   addWorkspacePanel(contribution: PluginWorkspacePanelContribution): PluginCleanup;
   addWorkspaceTodosView(contribution: PluginWorkspaceTodosViewContribution): PluginCleanup;
+  addKeyboardShortcut?(shortcut: PluginKeyboardShortcut): PluginCleanup;
   addCommandCenterItem(contribution: PluginCommandCenterItemContribution): PluginCleanup;
   addSlashCommand(contribution: PluginClientSlashCommandContribution): PluginCleanup;
   addHeaderButton(contribution: PluginHeaderButtonContribution): PluginButtonRegistration;

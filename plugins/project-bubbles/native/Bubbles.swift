@@ -1,29 +1,40 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct SideCardLayout {
     static let paletteColumns = 9
     static let transitionInset: CGFloat = 4
+    static let workspaceHeadingHeight: CGFloat = 18
 
     static func width(in screen: CGSize) -> CGFloat {
         min(max(270, screen.width - 44) - 82, 360)
     }
 
-    static func rowsHeight(count: Int, screen: CGSize, showsTints: Bool) -> CGFloat {
-        max(0, min(max(100, screen.height - 44) - (showsTints ? 189 : 105), CGFloat(count) * 40))
+    static func rowsHeight(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGFloat {
+        let contentHeight = groups.reduce(CGFloat.zero) { height, group in
+            height + CGFloat(group.visibleConversations.count) * 40 + (group.name == nil ? 0 : workspaceHeadingHeight + 4)
+        }
+        return max(0, min(max(100, screen.height - 44) - (showsTints ? 189 : 105), contentHeight))
     }
 
-    static func size(count: Int, screen: CGSize, showsTints: Bool) -> CGSize {
-        let paletteRows = (BubbleTint.allCases.count + 1 + paletteColumns - 1) / paletteColumns
+    static func size(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGSize {
+        let paletteRows = (BubbleTint.allCases.count + 2 + paletteColumns - 1) / paletteColumns
         let paletteHeight = showsTints ? CGFloat(paletteRows * 28 + (paletteRows - 1) * 4 + 8) : 0
         return CGSize(width: width(in: screen) + 2 * transitionInset,
-                      height: 58 + paletteHeight + rowsHeight(count: count, screen: screen, showsTints: showsTints))
+                      height: 58 + paletteHeight + rowsHeight(groups: groups, screen: screen, showsTints: showsTints))
     }
 }
 
-private struct ActiveBubbleFrame: PreferenceKey {
-    static let defaultValue: CGRect? = nil
-    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+struct BubbleAnchor: Equatable {
+    let projectId: String
+    let frame: CGRect
+    let offset: CGFloat
+}
+
+private struct ActiveBubble: PreferenceKey {
+    static let defaultValue: BubbleAnchor? = nil
+    static func reduce(value: inout BubbleAnchor?, nextValue: () -> BubbleAnchor?) {
         value = nextValue() ?? value
     }
 }
@@ -33,8 +44,11 @@ struct BubbleView: View {
     let screenSize: CGSize
     var isSidePopover = false
     var sideProjectID: String?
-    var onActiveBubbleFrame: ((CGRect?) -> Void)?
+    var onActiveBubble: ((BubbleAnchor?) -> Void)?
     var onRailDrag: ((RailDrag, CGPoint) -> Void)?
+    var onCustomTint: ((Project) -> Void)?
+    var onToggleWorkspace: ((String) -> Void)?
+    @State private var hoveredConversationId: String? = nil
 
     private let palette: [Color] = [
         Color(red: 0.39, green: 0.36, blue: 0.81), Color(red: 0.11, green: 0.49, blue: 0.44),
@@ -90,12 +104,7 @@ struct BubbleView: View {
                                         ? max(0, row.minY) + gripHeight + accessoryHeight
                                         : max(0, railHeight - row.maxY)
                                     Button {
-                                        if model.requestCount(for: project.id) > 0 {
-                                            model.showRequest(project.id)
-                                        } else if model.requestProject == nil {
-                                            model.showSideProject(project.id, offset: offset)
-                                            model.toggleSideColors()
-                                        }
+                                        model.openProject(project)
                                     } label: {
                                         identity(project, size: bubbleSize, showBadge: true, tint: model.tints[project.id])
                                             .padding(3)
@@ -110,14 +119,15 @@ struct BubbleView: View {
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("\(project.name), \(waiting(project)) en attente")
                                     .accessibilityValue(project.isRunning ? "Agent en cours" : "")
-                                    .accessibilityHint(model.requestCount(for: project.id) > 0 ? "Ouvrir les demandes" : "Personnaliser la bulle")
+                                    .accessibilityHint("Ouvrir la dernière conversation")
                                     .background {
                                         HoverRegion { inside in
                                             model.sideBubbleHover(project.id, inside: inside, offset: offset)
                                         }
                                     }
-                                    .preference(key: ActiveBubbleFrame.self, value: model.requestProject == project.id
-                                                ? geometry.frame(in: .global) : nil)
+                                    .preference(key: ActiveBubble.self, value: model.anchoredProject == project.id
+                                                ? BubbleAnchor(projectId: project.id, frame: geometry.frame(in: .global),
+                                                               offset: offset) : nil)
                                 }.frame(width: rowSize, height: rowSize).id(project.id)
                             }
                         }.padding(5)
@@ -125,10 +135,11 @@ struct BubbleView: View {
                     .scrollIndicators(.hidden)
                     .frame(width: rowSize + 12, height: railHeight)
                     .coordinateSpace(name: "project-rail")
-                    .onReceive(model.$requestProject.removeDuplicates()) { id in
+                    .onReceive(model.$requestProject.combineLatest(model.$activityProject)
+                        .map { request, activity in request ?? activity?.id }.removeDuplicates()) { id in
                         if let id { DispatchQueue.main.async { proxy.scrollTo(id) } }
                     }
-                    .onPreferenceChange(ActiveBubbleFrame.self) { onActiveBubbleFrame?($0) }
+                    .onPreferenceChange(ActiveBubble.self) { onActiveBubble?($0) }
                 }
             }
         }
@@ -156,19 +167,19 @@ struct BubbleView: View {
     }
 
     private func projectCard(_ project: Project, width: CGFloat, allowsTint: Bool = false) -> some View {
-        let conversations = model.visible(project)
+        let groups = model.visibleWorkspaces(project)
         let showsTints = allowsTint && model.sideColorsOpen
-        let rowsHeight = SideCardLayout.rowsHeight(count: conversations.count, screen: screenSize, showsTints: showsTints)
+        let rowsHeight = SideCardLayout.rowsHeight(groups: groups, screen: screenSize, showsTints: showsTints)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if allowsTint {
                     Button(action: model.toggleSideColors) {
-                        identity(project, size: 30)
+                        identity(project, size: 30, tint: model.tints[project.id])
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Personnaliser la bulle")
-                    .accessibilityLabel("Personnaliser la bulle")
+                    .help("Couleur de la bulle")
+                    .accessibilityLabel("Couleur de la bulle")
                 } else {
                     identity(project, size: 30)
                 }
@@ -178,8 +189,33 @@ struct BubbleView: View {
             }
             if showsTints { tintPicker(for: project) }
             ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(conversations) { item in conversationRow(item) }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(groups) { group in
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let id = group.id, let name = group.name {
+                                Button {
+                                    onToggleWorkspace?(id)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: group.isCollapsed ? "chevron.right" : "chevron.down")
+                                            .font(.system(size: 8, weight: .semibold))
+                                            .frame(width: 10)
+                                            .accessibilityHidden(true)
+                                        Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                                    }
+                                    .foregroundStyle(.white.opacity(0.72))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(height: SideCardLayout.workspaceHeadingHeight)
+                                    .padding(.horizontal, 7)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityValue(group.isCollapsed ? "Replié" : "Déplié")
+                                .accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(group.visibleConversations) { item in conversationRow(item) }
+                        }
+                    }
                 }
             }
             .scrollIndicators(.hidden)
@@ -194,18 +230,21 @@ struct BubbleView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(25), spacing: 4), count: SideCardLayout.paletteColumns),
                   alignment: .leading, spacing: 4) {
             iconButton("arrow.uturn.backward", label: "Couleur par défaut", selected: model.tints[project.id] == nil) {
-                model.setTint(nil, for: project)
+                model.setTint(nil, for: project.id)
+            }
+            iconButton("paintpalette", label: "Couleur personnalisée") {
+                onCustomTint?(project)
             }
             ForEach(BubbleTint.allCases, id: \.self) { tint in
                 Button {
-                    model.setTint(tint, for: project)
+                    model.setTint(.preset(tint), for: project.id)
                 } label: {
-                    Circle().fill(tintColor(tint))
+                    Circle().fill(tintColor(.preset(tint)))
                         .frame(width: 19, height: 19)
                         .padding(2)
                         .frame(width: 25, height: 28)
                         .overlay {
-                            if model.tints[project.id] == tint {
+                            if model.tints[project.id] == .preset(tint) {
                                 Circle().strokeBorder(.white, lineWidth: 1.5).frame(width: 23, height: 23)
                             }
                         }
@@ -216,12 +255,12 @@ struct BubbleView: View {
         }
     }
 
-    private func tintColor(_ tint: BubbleTint) -> Color {
+    private func tintColor(_ tint: ProjectTint) -> Color {
         let (red, green, blue) = tint.rgb
         return Color(red: red, green: green, blue: blue)
     }
 
-    private func tintTextColor(_ tint: BubbleTint?) -> Color {
+    private func tintTextColor(_ tint: ProjectTint?) -> Color {
         guard let tint else { return .white }
         let (red, green, blue) = tint.rgb
         return red * 0.21 + green * 0.72 + blue * 0.07 > 0.63 ? ink : .white
@@ -259,19 +298,31 @@ struct BubbleView: View {
         case .waiting: "En attente"
         case .running: "En cours"
         case .paused: "En pause"
+        case .finished: "Terminé"
+        case .error: "Erreur"
         }
         let color: Color = switch item.state {
         case .waiting: amber
-        case .running: .mint
         case .paused: .white.opacity(0.42)
+        case .running, .finished: .mint
+        case .error: .red
         }
+        let showAction = restoring || hoveredConversationId == item.id
 
         return HStack(spacing: 5) {
             Button {
                 if restoring { model.restore(item) } else { model.open(item) }
             } label: {
                 HStack(spacing: 8) {
-                    Circle().fill(color).frame(width: 6, height: 6)
+                    Group {
+                        if item.state == .running {
+                            ConversationActivityGrid()
+                        } else {
+                            Circle().fill(color).frame(width: 6, height: 6)
+                        }
+                    }
+                    .frame(width: 14, height: 14)
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.system(size: 11, weight: .semibold))
                         Text(subtitle ?? stateLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.66))
@@ -286,14 +337,28 @@ struct BubbleView: View {
                 iconButton(restoring ? "eye" : "eye.slash", label: restoring ? "Réafficher" : "Masquer") {
                     if restoring { model.restore(item) } else { model.hide(item) }
                 }
+                .opacity(showAction ? 1 : 0)
+                .allowsHitTesting(showAction)
+                .accessibilityHidden(!showAction)
             }
         }
         .padding(.horizontal, 7)
         .frame(height: 36)
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+        .background {
+            if !restoring && item.state == .paused {
+                HoverRegion { inside in
+                    if inside { hoveredConversationId = item.id }
+                    else if hoveredConversationId == item.id { hoveredConversationId = nil }
+                }
+            }
+        }
+        .onDisappear {
+            if hoveredConversationId == item.id { hoveredConversationId = nil }
+        }
     }
 
-    private func identity(_ project: Project, size: CGFloat, showBadge: Bool = false, tint: BubbleTint? = nil) -> some View {
+    private func identity(_ project: Project, size: CGFloat, showBadge: Bool = false, tint: ProjectTint? = nil) -> some View {
         Group {
             if let emoji = project.asset?.emoji {
                 Text(emoji).font(.system(size: size * 0.78))
@@ -380,6 +445,35 @@ struct HoverRegion: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func mouseEntered(with event: NSEvent) { onChange(true) }
         override func mouseExited(with event: NSEvent) { onChange(false) }
+    }
+}
+
+struct ConversationActivityGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            VStack(spacing: 1.25) {
+                ForEach(0..<3) { row in
+                    HStack(spacing: 1.25) {
+                        ForEach(0..<3) { column in
+                            RoundedRectangle(cornerRadius: 0.8)
+                                .fill(Color(red: 212.0 / 255, green: 168.0 / 255, blue: 0))
+                                .frame(width: 3.5, height: 3.5)
+                                .opacity(Self.opacity(for: row * 3 + column, at: time, reduceMotion: reduceMotion))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Match the conversation indicator in the Paseo sidebar.
+    static func opacity(for index: Int, at time: TimeInterval, reduceMotion: Bool) -> Double {
+        if reduceMotion { return 0.8 }
+        let phase = time.truncatingRemainder(dividingBy: 1.5) / 1.5 + Double(index) / 9
+        return 0.65 + 0.35 * cos(phase * 2 * .pi)
     }
 }
 
