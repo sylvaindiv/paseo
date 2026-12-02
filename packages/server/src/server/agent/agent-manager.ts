@@ -1,3 +1,4 @@
+import type { NotificationSound } from "@getpaseo/protocol/notification-sounds";
 import { AgentLaunchPressure, type MacMemoryPressure } from "./agent-launch-pressure.js";
 import type { ResourceMemorySample } from "../resource-retention.js";
 import { DaemonBusyError } from "../lifecycle-reasons.js";
@@ -268,6 +269,7 @@ export type AgentManagerEvent =
   | { type: "agent_state"; agent: ManagedAgent }
   | { type: "provider_subagent"; event: ProviderSubagentStoreEvent }
   | { type: "timeline_replacement"; agentId: string; epoch: string }
+  | { type: "notification_sound"; agentId: string; eventId: string; sound: NotificationSound }
   | {
       type: "agent_stream";
       agentId: string;
@@ -1697,6 +1699,7 @@ export class AgentManager {
       historyPrimed: true,
     });
     this.armInitialAgentTitleGeneration(agent, options);
+    this.dispatchNotificationSound(agent, "session-start");
     if (!agent.internal) {
       this.pluginLifecycle?.emit("agent.created", {
         agent: describeHookAgent({ ...agent, title: agent.config.title }),
@@ -2882,10 +2885,8 @@ export class AgentManager {
     if (!handler) {
       return false;
     }
-    if (options?.clientMessageId) {
-      this.recordSubmittedPrompt(agent, prompt, options.clientMessageId);
-      this.emitState(agent);
-    }
+    this.recordAcceptedUserPrompt(agent, prompt, options?.clientMessageId);
+    if (options?.clientMessageId) this.emitState(agent);
     const dispatch = (event: AgentStreamEvent): void => {
       // Persist timeline items so they show up in fetchAgentTimeline; broadcast
       // for live subscribers. Other event types are broadcast only.
@@ -3094,16 +3095,14 @@ export class AgentManager {
               event.item.clientMessageId === options.clientMessageId,
           )
         : undefined;
-      if (options?.clientMessageId) {
-        this.recordSubmittedPrompt(agent, prompt, options.clientMessageId, {
-          messageId: options.clientMessageId,
-          turnId,
-          providerMessageId:
-            stagedSubmittedPromptEcho?.item.type === "user_message"
-              ? stagedSubmittedPromptEcho.item.messageId
-              : undefined,
-        });
-      }
+      this.recordAcceptedUserPrompt(agent, prompt, options?.clientMessageId, {
+        messageId: options?.clientMessageId,
+        turnId,
+        providerMessageId:
+          stagedSubmittedPromptEcho?.item.type === "user_message"
+            ? stagedSubmittedPromptEcho.item.messageId
+            : undefined,
+      });
       for (const stagedEvent of pendingRun.stagedEvents.splice(0)) {
         const isAcceptedTurnStart =
           stagedEvent.type === "turn_started" && getAgentStreamEventTurnId(stagedEvent) === turnId;
@@ -3402,14 +3401,11 @@ export class AgentManager {
     clientMessageId: string | undefined,
     expectedTurnId: string,
   ): Promise<void> {
-    if (!clientMessageId) {
-      return;
-    }
-    this.recordSubmittedPrompt(agent, prompt, clientMessageId, {
+    this.recordAcceptedUserPrompt(agent, prompt, clientMessageId, {
       messageId: clientMessageId,
       turnId: expectedTurnId,
     });
-    this.emitState(agent);
+    if (clientMessageId) this.emitState(agent);
   }
 
   async waitForAgentRunStart(agentId: string, options?: WaitForAgentStartOptions): Promise<void> {
@@ -5260,6 +5256,7 @@ export class AgentManager {
       if (flags.shouldDispatchEvent) {
         this.dispatchStream(agent.id, event, { timestamp: new Date().toISOString() });
       }
+      this.notifyTurnSound(agent, event, terminalDisposition, eventTurnId);
     }
 
     this.traceHandleStreamEventEnd(agent, event, eventTurnId, flags);
@@ -5411,7 +5408,7 @@ export class AgentManager {
         this.onStreamTurnStarted({ agent, eventTurnId, isForegroundEvent, flags });
         return undefined;
       case "permission_requested":
-        this.onStreamPermissionRequested(agent, event);
+        this.onStreamPermissionRequested(agent, event, options?.fromHistory === true);
         return undefined;
       case "permission_resolved":
         this.onStreamPermissionResolved({ agent, event, options, flags });
@@ -5444,6 +5441,13 @@ export class AgentManager {
     flags: StreamEventFlags;
   }): Promise<void> {
     const { agent, event, options, flags } = params;
+
+    if (event.item.type === "notification" && event.item.kind === "idle_reminder") {
+      if (!options?.fromHistory) this.dispatchNotificationSound(agent, "idle-reminder");
+      flags.shouldDispatchEvent = false;
+      flags.shouldNotifyWaiters = false;
+      return;
+    }
 
     if (event.item.type === "user_message" && isSystemInjectedEnvelope(event.item.text)) {
       flags.shouldDispatchEvent = false;
@@ -5642,9 +5646,18 @@ export class AgentManager {
   private onStreamPermissionRequested(
     agent: ActiveManagedAgent,
     event: Extract<AgentStreamEvent, { type: "permission_requested" }>,
+    fromHistory: boolean,
   ): void {
+    const alreadyPending = agent.pendingPermissions.has(event.request.id);
     const hadPendingPermissions = agent.pendingPermissions.size > 0;
     agent.pendingPermissions.set(event.request.id, event.request);
+    if (!fromHistory && !alreadyPending) {
+      const kind = event.request.kind;
+      this.dispatchNotificationSound(
+        agent,
+        kind === "question" || kind === "plan" ? kind : "permission",
+      );
+    }
     this.refreshSessionPersistence(agent);
     if (!hadPendingPermissions && !agent.internal && !isCoachAgent(agent)) {
       this.broadcastAgentAttention(agent, "permission");
@@ -5695,6 +5708,13 @@ export class AgentManager {
     turnId?: string,
     options?: { providerMessageId?: string },
   ): AgentStreamEvent {
+    const agent = this.agents.get(agentId);
+    if (agent && item.type === "compaction") {
+      const active = this.activeNotificationCompactions.has(agent);
+      if (item.status === "loading") this.activeNotificationCompactions.add(agent);
+      else this.activeNotificationCompactions.delete(agent);
+      if (!active) this.dispatchNotificationSound(agent, "compaction");
+    }
     const row = this.recordTimeline(agentId, item, { ...options, turnId });
     if (item.type === "user_message") {
       this.startInitialAgentTitleGeneration(agentId, item.text);
@@ -5717,7 +5737,6 @@ export class AgentManager {
       item.detail?.type === "shell" &&
       commandMayHaveChangedExternalState(item.detail.command)
     ) {
-      const agent = this.agents.get(agentId);
       if (agent) {
         this.onWorkspaceStateMayHaveChanged?.({ cwd: agent.cwd });
       }
@@ -5786,14 +5805,26 @@ export class AgentManager {
     });
   }
 
+  private recordAcceptedUserPrompt(
+    agent: ActiveManagedAgent,
+    prompt: AgentPromptInput,
+    clientMessageId?: string,
+    options?: { messageId?: string; providerMessageId?: string; turnId?: string },
+  ): void {
+    if (clientMessageId && !this.recordSubmittedPrompt(agent, prompt, clientMessageId, options)) {
+      return;
+    }
+    if (!isSystemInjectedEnvelope(submittedPromptText(prompt))) this.notifyPromptSound(agent);
+  }
+
   private recordSubmittedPrompt(
     agent: ActiveManagedAgent,
     prompt: AgentPromptInput,
     clientMessageId: string,
     options?: { messageId?: string; providerMessageId?: string; turnId?: string },
-  ): void {
+  ): boolean {
     if (this.timelineStore.getSubmittedUserMessage(agent.id, clientMessageId)) {
-      return;
+      return false;
     }
     this.touchUpdatedAt(agent);
     agent.lastUserMessageAt = new Date();
@@ -5804,6 +5835,7 @@ export class AgentManager {
       ...(options?.messageId ? { messageId: options.messageId } : {}),
     };
     this.recordAndDispatchTimelineItem(agent.id, item, agent.provider, options?.turnId, options);
+    return true;
   }
 
   private async reconcileSubmittedPromptEcho(
@@ -6098,6 +6130,47 @@ export class AgentManager {
     });
   }
 
+  private notifyTurnSound(
+    agent: ManagedAgent,
+    event: AgentStreamEvent,
+    terminalDisposition: ActiveTurnTerminalDisposition,
+    eventTurnId: string | undefined,
+  ): void {
+    if (terminalDisposition === "closed_current" && event.type === "turn_completed") {
+      this.dispatchNotificationSound(agent, "completed");
+    } else if (
+      terminalDisposition !== "stale" &&
+      event.type === "turn_failed" &&
+      (terminalDisposition === "closed_current" || !eventTurnId)
+    ) {
+      this.dispatchNotificationSound(agent, "failed");
+    }
+  }
+
+  private readonly notificationPromptTimes = new WeakMap<ManagedAgent, number[]>();
+  private readonly activeNotificationCompactions = new WeakSet<ManagedAgent>();
+
+  private canPlayNotificationSound(agent: ManagedAgent): boolean {
+    return Boolean(
+      agent.workspaceId && !agent.internal && !isDelegatedAgent(agent) && !isCoachAgent(agent),
+    );
+  }
+
+  private dispatchNotificationSound(agent: ManagedAgent, sound: NotificationSound): void {
+    if (!this.canPlayNotificationSound(agent)) return;
+    this.dispatch({ type: "notification_sound", agentId: agent.id, eventId: randomUUID(), sound });
+  }
+
+  private notifyPromptSound(agent: ManagedAgent): void {
+    if (!this.canPlayNotificationSound(agent)) return;
+    const now = Date.now();
+    const recent = (this.notificationPromptTimes.get(agent) ?? []).filter(
+      (time) => now - time < 10_000,
+    );
+    this.notificationPromptTimes.set(agent, [...recent.slice(-2), now]);
+    this.dispatchNotificationSound(agent, recent.length >= 2 ? "rapid-prompts" : "prompt");
+  }
+
   private dispatchStream(
     agentId: string,
     event: AgentStreamEvent,
@@ -6138,6 +6211,7 @@ export class AgentManager {
 
   private dispatch(event: AgentManagerEvent): void {
     for (const subscriber of this.subscribers) {
+      if (event.type === "notification_sound" && subscriber.agentId) continue;
       if (
         subscriber.agentId &&
         event.type === "agent_stream" &&

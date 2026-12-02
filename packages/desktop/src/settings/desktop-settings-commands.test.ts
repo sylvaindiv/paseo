@@ -5,6 +5,7 @@ import { createDesktopSettingsCommandHandlers } from "./desktop-settings-command
 
 function createStoreMock(): DesktopSettingsStore {
   return {
+    toggleNotificationSound: vi.fn(async () => DEFAULT_DESKTOP_SETTINGS),
     get: vi.fn(async () => DEFAULT_DESKTOP_SETTINGS),
     patch: vi.fn(async () => ({
       ...DEFAULT_DESKTOP_SETTINGS,

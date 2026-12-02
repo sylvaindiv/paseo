@@ -7,6 +7,7 @@ interface OsNotificationPayload {
   title: string;
   body?: string;
   data?: Record<string, unknown>;
+  agentSoundHandled?: boolean;
 }
 
 export interface WebNotificationClickDetail {

@@ -1,12 +1,14 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { app, BrowserWindow, Notification, ipcMain, nativeImage } from "electron";
+import { hasNotificationSound, registerNotificationSounds } from "./notification-sounds.js";
 import { getDesktopSettingsStore } from "../settings/desktop-settings-electron.js";
 
 interface NotificationInput {
   title?: unknown;
   body?: unknown;
   data?: unknown;
+  agentSoundHandled?: unknown;
 }
 
 interface NotificationClickPayload {
@@ -79,6 +81,7 @@ export function ensureNotificationCenterRegistration(): void {
 }
 
 export function registerNotificationHandlers(): void {
+  registerNotificationSounds();
   ipcMain.handle("paseo:notification:isSupported", () => {
     return Notification.isSupported();
   });
@@ -101,7 +104,11 @@ export function registerNotificationHandlers(): void {
       title,
       ...(body ? { body } : {}),
       ...(icon ? { icon } : {}),
-      silent: !settings.notifications.playSound,
+      silent:
+        !settings.notifications.playSound ||
+        (rawInput?.agentSoundHandled === true &&
+          ((data?.reason === "finished" && hasNotificationSound("completed")) ||
+            (data?.reason === "permission" && hasNotificationSound("permission")))),
     });
 
     activeNotifications.add(notification);

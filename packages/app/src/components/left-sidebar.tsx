@@ -1,3 +1,4 @@
+import { NotificationSoundToggle } from "@/desktop/components/notification-sound-toggle";
 import { router } from "expo-router";
 import { FolderPlus, GitBranch, Server, Settings, X } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
@@ -445,6 +446,7 @@ function SidebarFooter({
             onOpenHostSettings={handleOpenHostSettings}
           />
           <View style={styles.footerSpacer} />
+          <NotificationSoundToggle />
           <FooterIconButton
             onPress={handleSettings}
             testID="sidebar-settings"

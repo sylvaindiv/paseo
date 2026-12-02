@@ -1,3 +1,4 @@
+import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { randomUUID } from "node:crypto";
 import { MockLoadTestAgentClient } from "./agent/providers/mock-load-test-agent.js";
 import { createPaseoApi } from "@getpaseo/client";
@@ -15,6 +16,7 @@ import {
   TerminalStreamOpcode,
 } from "@getpaseo/protocol/binary-frames/index";
 import { DaemonClient } from "./test-utils/daemon-client.js";
+import { createTestAgentClients } from "./test-utils/fake-agent-client.js";
 import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
 import {
   SessionInboundMessageSchema,
@@ -1875,3 +1877,86 @@ test.skipIf(process.platform !== "darwin")(
     }
   },
 );
+
+test("live sounds keep the same identity across windows and stay silent on reconnect", async () => {
+  const daemon = await createTestPaseoDaemon({
+    mcpEnabled: false,
+    isDev: true,
+    agentClients: { ...createTestAgentClients(), mock: new MockLoadTestAgentClient() },
+  });
+  const admin = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  const peers: SubscriptionPeer[] = [];
+  const soundEvents = (peer: SubscriptionPeer) =>
+    peer.frames.flatMap((frame) =>
+      frame.type === "session" && frame.message.type === "agent.notification_sound"
+        ? [{ sound: frame.message.payload.sound, eventId: frame.message.payload.eventId }]
+        : [],
+    );
+  async function connect(subscribe: boolean) {
+    const peer = await SubscriptionPeer.connect(daemon.port, "notification-sound-windows");
+    peers.push(peer);
+    if (subscribe) {
+      await peer.request({
+        type: "session.events.set_subscription.request",
+        requestId: "listen-sounds",
+        events: ["agent.notification_sound"],
+      });
+    }
+    return peer;
+  }
+
+  try {
+    await admin.connect();
+    const workspace = (
+      await admin.createWorkspace({ source: { kind: "directory", path: daemon.staticDir } })
+    ).workspace!;
+    const first = await connect(true);
+    const second = await connect(true);
+    const old = await connect(false);
+    const agent = await admin.createAgent({
+      provider: "codex",
+      cwd: daemon.staticDir,
+      workspaceId: workspace.id,
+    });
+    await admin.sendMessage(agent.id, "Say hello once");
+    await expect
+      .poll(() => soundEvents(first).map(({ sound }) => sound), { timeout: 5000 })
+      .toEqual(["session-start", "prompt", "completed"]);
+    await expect.poll(() => soundEvents(second), { timeout: 5000 }).toEqual(soundEvents(first));
+    expect(soundEvents(old)).toEqual([]);
+
+    const reconnected = await connect(true);
+    await reconnected.request({ type: "ping", requestId: "reconnect-barrier", clientSentAt: 1 });
+    expect(soundEvents(reconnected)).toEqual([]);
+
+    const child = await daemon.daemon.agentManager.createAgent(
+      { provider: "codex", cwd: daemon.staticDir },
+      undefined,
+      { workspaceId: workspace.id, labels: { [PARENT_AGENT_ID_LABEL]: agent.id } },
+    );
+    await daemon.daemon.agentManager.runAgent(child.id, "Complete a child turn");
+    await reconnected.request({ type: "ping", requestId: "child-barrier", clientSentAt: 2 });
+    expect(soundEvents(reconnected)).toEqual([]);
+
+    const long = await admin.createAgent({
+      provider: "mock",
+      cwd: daemon.staticDir,
+      workspaceId: workspace.id,
+    });
+    await admin.sendMessage(long.id, "Stay active until cancellation");
+    await expect
+      .poll(() => soundEvents(reconnected).map(({ sound }) => sound), { timeout: 5000 })
+      .toEqual(["session-start", "prompt"]);
+    await admin.cancelAgent(long.id);
+    await reconnected.request({ type: "ping", requestId: "cancel-barrier", clientSentAt: 3 });
+    expect(soundEvents(reconnected).map(({ sound }) => sound)).toEqual(["session-start", "prompt"]);
+    await admin.sendMessage(long.id, "Emit a synthetic turn failure");
+    await expect
+      .poll(() => soundEvents(reconnected).map(({ sound }) => sound), { timeout: 5000 })
+      .toEqual(["session-start", "prompt", "prompt", "failed"]);
+  } finally {
+    for (const peer of peers) peer.close();
+    await admin.close();
+    await daemon.close();
+  }
+}, 15_000);

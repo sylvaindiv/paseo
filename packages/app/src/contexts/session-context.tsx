@@ -38,6 +38,7 @@ import {
   type SessionState,
 } from "@/stores/session-store";
 import { useWorkspaceSetupStore } from "@/stores/workspace-setup-store";
+import { useDesktopAgentSounds, useDesktopQuotaSounds } from "@/desktop/notification-sounds";
 import { sendOsNotification } from "@/utils/os-notifications";
 import { getIsAppActivelyVisible, getIsAppVisible } from "@/utils/app-visibility";
 import {
@@ -224,6 +225,8 @@ function SessionProviderInternal({
   backgroundEffects = true,
 }: SessionProviderClientProps) {
   useAgentWidget(serverId, backgroundEffects);
+  const agentSoundHandled = useDesktopAgentSounds(client, serverId, backgroundEffects);
+  useDesktopQuotaSounds(serverId, backgroundEffects);
   const { t } = useTranslation();
   const voiceRuntime = useVoiceRuntimeOptional();
   const voiceAudioEngine = useVoiceAudioEngineOptional();
@@ -334,9 +337,10 @@ function SessionProviderInternal({
         title: notification.title,
         body: notification.body,
         data: notification.data,
+        ...(agentSoundHandled ? { agentSoundHandled } : {}),
       });
     },
-    [serverId],
+    [agentSoundHandled, serverId],
   );
 
   useEffect(() => {

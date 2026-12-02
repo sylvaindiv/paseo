@@ -151,6 +151,27 @@ describe("desktop-settings", () => {
     expect(settings.notifications.playSound).toBe(false);
   });
 
+  it("persists separate alert choices during concurrent global and per-alert changes", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const store = createDesktopSettingsStore({ userDataPath });
+
+    await Promise.all([
+      store.patch({ notifications: { playSound: false } }),
+      store.patch({ notifications: { sounds: { question: false } } }),
+      store.patch({ notifications: { sounds: { prompt: true, invented: true } } }),
+    ]);
+
+    const reopened = createDesktopSettingsStore({ userDataPath });
+    const settings = await reopened.get();
+    expect(settings.notifications).toEqual({
+      playSound: false,
+      sounds: { question: false, prompt: true },
+    });
+    const enabled = await reopened.patch({ notifications: { playSound: true } });
+    expect(enabled.notifications.sounds).toEqual({ question: false, prompt: true });
+  });
+
   it("does not let stale legacy renderer settings override an explicit desktop patch", async () => {
     const userDataPath = await createTempUserDataDir();
     directories.add(userDataPath);

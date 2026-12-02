@@ -3,6 +3,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { z } from "zod";
+import {
+  readNotificationSoundChoices,
+  type NotificationSoundChoices,
+} from "@getpaseo/protocol/notification-sounds";
 
 import type { AppReleaseChannel } from "../features/auto-updater.js";
 
@@ -10,6 +14,7 @@ export interface DesktopSettings {
   releaseChannel: AppReleaseChannel;
   notifications: {
     playSound: boolean;
+    sounds?: NotificationSoundChoices;
   };
   daemon: {
     manageBuiltInDaemon: boolean;
@@ -26,6 +31,7 @@ interface DesktopSettingsPatch {
 export interface DesktopSettingsStore {
   get(): Promise<DesktopSettings>;
   patch(patch: unknown): Promise<DesktopSettings>;
+  toggleNotificationSound(): Promise<DesktopSettings>;
   migrateLegacyRendererSettings(legacySettings: unknown): Promise<DesktopSettings>;
 }
 
@@ -47,6 +53,7 @@ const ReleaseChannelSchema = z.enum(["stable", "beta"]);
 const NotificationsSchema = z
   .looseObject({
     playSound: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.notifications.playSound),
+    sounds: z.unknown().optional(),
   })
   .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.notifications }));
 
@@ -123,9 +130,10 @@ function buildDefaultDocument(): PersistedDesktopSettingsDocument {
 }
 
 function toDesktopSettings(stored: StoredDesktopSettings): DesktopSettings {
+  const sounds = readNotificationSoundChoices(stored.notifications.sounds);
   return {
     releaseChannel: stored.releaseChannel,
-    notifications: { playSound: stored.notifications.playSound },
+    notifications: { playSound: stored.notifications.playSound, ...(sounds ? { sounds } : {}) },
     daemon: {
       manageBuiltInDaemon: stored.daemon.manageBuiltInDaemon,
       keepRunningAfterQuit: stored.daemon.keepRunningAfterQuit,
@@ -146,8 +154,12 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
 
   if (isRecord(input.notifications)) {
     const playSound = coerceBoolean(input.notifications.playSound);
-    if (playSound !== null) {
-      patch.notifications = { playSound };
+    const sounds = readNotificationSoundChoices(input.notifications.sounds);
+    if (playSound !== null || sounds) {
+      patch.notifications = {
+        ...(playSound === null ? {} : { playSound }),
+        ...(sounds ? { sounds } : {}),
+      };
     }
   }
 
@@ -194,10 +206,17 @@ function mergeDesktopSettings(
   current: StoredDesktopSettings,
   patch: DesktopSettingsPatch,
 ): StoredDesktopSettings {
+  const sounds = patch.notifications?.sounds;
   return {
     ...current,
     releaseChannel: patch.releaseChannel ?? current.releaseChannel,
-    notifications: { ...current.notifications, ...patch.notifications },
+    notifications: {
+      ...current.notifications,
+      ...patch.notifications,
+      ...(sounds
+        ? { sounds: { ...readNotificationSoundChoices(current.notifications.sounds), ...sounds } }
+        : {}),
+    },
     daemon: { ...current.daemon, ...patch.daemon },
   };
 }
@@ -227,24 +246,27 @@ function coerceDocument(input: unknown): PersistedDesktopSettingsDocument {
 
 export function createDesktopSettingsStore({
   userDataPath,
+  onChange,
 }: {
   userDataPath: string;
+  onChange?: (settings: DesktopSettings) => void;
 }): DesktopSettingsStore {
   const filePath = path.join(userDataPath, DESKTOP_SETTINGS_FILENAME);
   let cachedDocument: PersistedDesktopSettingsDocument | null = null;
-  let persistQueue: Promise<void> = Promise.resolve();
+  let operations: Promise<unknown> = Promise.resolve();
+
+  function serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const next = operations.then(operation, operation);
+    operations = next;
+    return next;
+  }
 
   async function persistDocument(document: PersistedDesktopSettingsDocument): Promise<void> {
-    const write = async () => {
-      await mkdir(userDataPath, { recursive: true });
-      const tempFilePath = `${filePath}.tmp.${process.pid}.${randomUUID()}`;
-      await writeFile(tempFilePath, `${JSON.stringify(document, null, 2)}\n`, "utf8");
-      await rename(tempFilePath, filePath);
-      cachedDocument = document;
-    };
-    const queued = persistQueue.then(write, write);
-    persistQueue = queued.catch(() => undefined);
-    await queued;
+    await mkdir(userDataPath, { recursive: true });
+    const tempFilePath = `${filePath}.tmp.${process.pid}.${randomUUID()}`;
+    await writeFile(tempFilePath, `${JSON.stringify(document, null, 2)}\n`, "utf8");
+    await rename(tempFilePath, filePath);
+    cachedDocument = document;
   }
 
   async function loadDocument(): Promise<PersistedDesktopSettingsDocument> {
@@ -278,48 +300,50 @@ export function createDesktopSettingsStore({
     }
   }
 
+  async function savePatch(
+    current: PersistedDesktopSettingsDocument,
+    patch: DesktopSettingsPatch,
+    migrate = false,
+  ): Promise<DesktopSettings> {
+    const next = mergeDesktopSettings(current.settings, patch);
+    await persistDocument({
+      ...current,
+      settings: next,
+      migrations: {
+        ...current.migrations,
+        legacyRendererSettingsImported:
+          migrate ||
+          current.migrations.legacyRendererSettingsImported ||
+          hasLegacyRendererOwnedPatch(patch),
+      },
+    });
+    const result = toDesktopSettings(next);
+    onChange?.(result);
+    return result;
+  }
+
   return {
-    async get(): Promise<DesktopSettings> {
-      const document = await loadDocument();
-      return toDesktopSettings(document.settings);
-    },
-
-    async patch(patch: unknown): Promise<DesktopSettings> {
-      const current = await loadDocument();
-      const coercedPatch = coerceDesktopSettingsPatch(patch);
-      const next = mergeDesktopSettings(current.settings, coercedPatch);
-      await persistDocument({
-        ...current,
-        settings: next,
-        migrations: {
-          ...current.migrations,
-          legacyRendererSettingsImported:
-            current.migrations.legacyRendererSettingsImported ||
-            hasLegacyRendererOwnedPatch(coercedPatch),
-        },
-      });
-      return toDesktopSettings(next);
-    },
-
-    async migrateLegacyRendererSettings(legacySettings: unknown): Promise<DesktopSettings> {
-      const current = await initializeLegacyRendererMigration();
-      if (current.migrations.legacyRendererSettingsImported) {
-        return toDesktopSettings(current.settings);
-      }
-
-      const next = mergeDesktopSettings(
-        current.settings,
-        pickDesktopSettingsFromLegacyRendererSettings(legacySettings),
-      );
-      await persistDocument({
-        ...current,
-        settings: next,
-        migrations: {
-          ...current.migrations,
-          legacyRendererSettingsImported: true,
-        },
-      });
-      return toDesktopSettings(next);
-    },
+    get: () => serialize(async () => toDesktopSettings((await loadDocument()).settings)),
+    patch: (patch) =>
+      serialize(async () => savePatch(await loadDocument(), coerceDesktopSettingsPatch(patch))),
+    toggleNotificationSound: () =>
+      serialize(async () => {
+        const current = await loadDocument();
+        return savePatch(current, {
+          notifications: { playSound: !current.settings.notifications.playSound },
+        });
+      }),
+    migrateLegacyRendererSettings: (legacySettings) =>
+      serialize(async () => {
+        const current = await initializeLegacyRendererMigration();
+        if (current.migrations.legacyRendererSettingsImported) {
+          return toDesktopSettings(current.settings);
+        }
+        return savePatch(
+          current,
+          pickDesktopSettingsFromLegacyRendererSettings(legacySettings),
+          true,
+        );
+      }),
   };
 }

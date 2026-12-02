@@ -1674,7 +1674,8 @@ export class Session {
       this.wantsEvent("agent_attention_required") ||
       this.wantsEvent("agent_permission_request") ||
       this.wantsEvent("agent_permission_resolved") ||
-      this.wantsEvent("agent.provider_subagents.update");
+      this.wantsEvent("agent.provider_subagents.update") ||
+      this.wantsEvent("agent.notification_sound");
     if (agents && !this.unsubscribeAgentEvents) this.subscribeToAgentEvents();
     if (!agents) {
       this.unsubscribeAgentEvents?.();
@@ -1977,6 +1978,15 @@ export class Session {
         }
 
         if (!this.isAgentVisible(this.agentManager.getAgent(event.agentId))) return;
+
+        if (event.type === "notification_sound") {
+          const { agentId, eventId, sound } = event;
+          this.emitSubscribedEvent({
+            type: "agent.notification_sound",
+            payload: { agentId, eventId, sound },
+          });
+          return;
+        }
 
         if (
           this.voiceSessions.isActiveForAgent(event.agentId) &&
@@ -9201,6 +9211,7 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
     case "script_status_update":
     case "workspace_setup_progress":
     case "agent.provider_subagents.update":
+    case "agent.notification_sound":
     case "terminal_attention_required":
     case "activity_log":
     case "hub.execution.agent.update":
@@ -9237,6 +9248,8 @@ function legacyWantsEvent(
     case "agent_permission_request":
     case "agent_permission_resolved":
       return !capabilities.has(CLIENT_CAPS.explicitEventSubscriptions);
+    case "agent.notification_sound":
+      return false;
     case "agent.provider_subagents.update":
       return capabilities.has(CLIENT_CAPS.providerSubagents);
     default:

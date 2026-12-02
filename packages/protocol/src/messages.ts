@@ -1,3 +1,4 @@
+import { NOTIFICATION_SOUNDS } from "./notification-sounds.js";
 import {
   DesktopHostRegisterRequestSchema,
   DesktopHostRegisterResponseSchema,
@@ -3427,6 +3428,7 @@ export const SessionEventSubscriptionSchema = z.enum([
   "script_status_update",
   "workspace_setup_progress",
   "agent.provider_subagents.update",
+  "agent.notification_sound",
   "terminal_attention_required",
   "status.server_info",
   "status.daemon_config_changed",
@@ -4001,6 +4003,7 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContextCursor: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
         providerSubagents: z.boolean().optional(),
+        agentNotificationSounds: z.boolean().optional(),
         // COMPAT(projectedSubagentTimeline): added after v0.8.0, remove gates after 2027-03-14; retain wire field.
         projectedSubagentTimeline: z.boolean().optional(),
         // COMPAT(providerSubagentNesting): added in v0.7, remove gate after 2027-03-04.
@@ -5129,6 +5132,16 @@ export const SetAgentTimelineSubscriptionResponseMessageSchema = z.object({
     subscriptionId: z.string().optional(),
     agentIds: z.array(z.string()),
     requestId: z.string(),
+  }),
+});
+
+const AgentNotificationSoundMessageSchema = z.object({
+  type: z.literal("agent.notification_sound"),
+  payload: z.object({
+    subscriptionId: z.string().optional(),
+    agentId: z.string(),
+    eventId: z.string(),
+    sound: z.enum(NOTIFICATION_SOUNDS),
   }),
 });
 
@@ -7322,6 +7335,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ProviderSubagentUpdateMessageSchema,
   SetAgentTimelineSubscriptionResponseMessageSchema,
   AgentAttentionRequiredMessageSchema,
+  AgentNotificationSoundMessageSchema,
   AgentForkContextResponseMessageSchema,
   CancelAgentResponseMessageSchema,
   ClearAgentAttentionResponseMessageSchema,

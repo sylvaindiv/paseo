@@ -149,8 +149,16 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
   },
   notification: {
     isSupported: () => ipcRenderer.invoke("paseo:notification:isSupported"),
-    sendNotification: (payload: { title: string; body?: string; data?: Record<string, unknown> }) =>
-      ipcRenderer.invoke("paseo:notification:send", payload),
+    sendNotification: (payload: {
+      title: string;
+      body?: string;
+      data?: Record<string, unknown>;
+      agentSoundHandled?: boolean;
+    }) => ipcRenderer.invoke("paseo:notification:send", payload),
+    toggleSound: () => ipcRenderer.invoke("paseo:notification:toggleSound"),
+    availableSounds: () => ipcRenderer.invoke("paseo:notification:availableSounds"),
+    playSound: (sound: string, eventId?: string) =>
+      ipcRenderer.invoke("paseo:notification:playSound", { sound, eventId }),
   },
   opener: {
     openUrl: (url: string) => ipcRenderer.invoke("paseo:opener:openUrl", url),

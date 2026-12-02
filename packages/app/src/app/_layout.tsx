@@ -82,7 +82,9 @@ import { legacyFavoriteProfileMigration } from "@/agent-profiles/migration";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { updateDesktopWindowChrome } from "@/desktop/electron/window";
 import { getDesktopHost } from "@/desktop/host";
-import { loadDesktopSettings } from "@/desktop/settings/desktop-settings";
+import { loadDesktopSettings, useDesktopSettingsEvents } from "@/desktop/settings/desktop-settings";
+import { hasDesktopSoundControls } from "@/desktop/notification-sounds";
+import { NotificationSoundToggle } from "@/desktop/components/notification-sound-toggle";
 import { RosettaCalloutSource } from "@/desktop/updates/rosetta-callout-source";
 import { UpdateCalloutSource } from "@/desktop/updates/update-callout-source";
 import { useActiveWorktreeNewAction } from "@/hooks/use-active-worktree-new-action";
@@ -594,6 +596,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
               style={layoutStyles.windowSidebarToggle}
             >
               <WindowSidebarMenuToggle />
+              <NotificationSoundToggle visible={!desktopSidebarVisible} />
             </WindowChromeSafeArea>
           </WindowChromeRegion>
         ) : null}
@@ -688,6 +691,7 @@ function MobileGestureWrapper({
 }
 
 function ProvidersWrapper({ children, capture }: { children: ReactNode; capture: boolean }) {
+  useDesktopSettingsEvents(!capture && hasDesktopSoundControls());
   return (
     <AppearanceProvider>
       <VoiceProvider>

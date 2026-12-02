@@ -59,8 +59,18 @@ export interface DesktopDialogBridge {
 export interface DesktopNotificationBridge {
   isSupported?: () => Promise<boolean>;
   sendNotification?: (
-    payload: string | { title: string; body?: string; data?: Record<string, unknown> },
+    payload:
+      | string
+      | {
+          title: string;
+          body?: string;
+          data?: Record<string, unknown>;
+          agentSoundHandled?: boolean;
+        },
   ) => Promise<boolean>;
+  toggleSound?: () => Promise<unknown>;
+  availableSounds?: () => Promise<unknown>;
+  playSound?: (sound: string, eventId?: string) => Promise<boolean>;
 }
 
 export interface DesktopOpenerBridge {
