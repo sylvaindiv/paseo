@@ -369,6 +369,50 @@ test.skipIf(process.platform !== "darwin")(
   },
 );
 
+test.skipIf(process.platform !== "darwin")(
+  "retrying an unstarted read-only coach reuses its Paseo agent and write policy",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "paseo-readonly-retry-"));
+    const logger = createTestLogger();
+    const storage = new AgentStorage(join(root, "agents"), logger);
+    const clients = createTestAgentClients();
+    const manager = new AgentManager({ clients, registry: storage, logger });
+    try {
+      const agent = await manager.createAgent(
+        { provider: "codex", cwd: root, writePolicy: "read_only" },
+        undefined,
+        { labels: { "projets.coach": "fixture" }, workspaceId: "coach-workspace" },
+      );
+      await manager.closeAgent(agent.id);
+      await manager.flush();
+      const stored = (await storage.get(agent.id))!;
+      await storage.upsert({
+        ...stored,
+        persistence: { provider: "codex", sessionId: "unstarted", metadata: { cwd: root } },
+      });
+
+      const retried = await ensureAgentLoaded(agent.id, {
+        agentManager: manager,
+        agentStorage: storage,
+        logger,
+      });
+      expect(retried).toMatchObject({
+        id: agent.id,
+        config: { writePolicy: "read_only" },
+        labels: { "projets.coach": "fixture" },
+        workspaceId: "coach-workspace",
+      });
+      expect(manager.listAgents().map(({ id }) => id)).toEqual([agent.id]);
+    } finally {
+      manager.prepareForShutdown();
+      await Promise.all(manager.listAgents().map((agent) => manager.closeAgent(agent.id)));
+      await manager.flushForShutdown();
+      await storage.flush();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
 test("interactive response tools are available without an experimental opt-in", async () => {
   const logger = createTestLogger();
   const manager = new AgentManager({ clients: createTestAgentClients(), logger });
