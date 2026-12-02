@@ -43,11 +43,21 @@ export interface BubbleProject {
   asset?: { emoji: string } | { data: string };
 }
 
-function conversationState(agent: PaseoAgent, openTabs: ReadonlySet<string>) {
-  if (agent.pendingPermissions.length || agent.attentionReason === "permission") return "waiting";
+function conversationState(
+  agent: PaseoAgent,
+  openTabs: ReadonlySet<string>,
+  requestAgents: ReadonlySet<string>,
+) {
+  if (
+    requestAgents.has(agent.id) ||
+    agent.pendingPermissions.length ||
+    agent.attentionReason === "permission"
+  )
+    return "waiting";
   if (agent.status === "running" || agent.status === "initializing" || agent.activeTurn)
     return "running";
-  return openTabs.has(agent.id) ? "paused" : null;
+  if (!openTabs.has(agent.id)) return null;
+  return agent.attentionReason === "finished" ? "finished" : "paused";
 }
 
 export function isVisibleAgent(
@@ -92,10 +102,11 @@ export function projectSnapshot(
   entries: PaseoAgentListResult["entries"],
   openTabs: ReadonlySet<string>,
   visibleWorkspaces: ReadonlySet<string>,
+  requestAgents: ReadonlySet<string> = new Set(),
 ): BubbleProject[] {
   const ordered = [...entries].sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt));
   return groupConversations(projects, ordered, visibleWorkspaces, (agent) =>
-    conversationState(agent, openTabs),
+    conversationState(agent, openTabs, requestAgents),
   ).sort(
     (a, b) =>
       Number(b.conversations.some(({ state }) => state === "waiting")) -
@@ -109,6 +120,7 @@ export function activityProject(
   entries: PaseoAgentListResult["entries"],
   visibleWorkspaces: ReadonlySet<string>,
   activities: ReadonlyMap<string, BubbleActivity>,
+  requestAgents: ReadonlySet<string> = new Set(),
 ): BubbleProject | undefined {
   if (!activities.size) return;
   const byId = new Map(entries.map((entry) => [entry.agent.id, entry]));
@@ -117,6 +129,7 @@ export function activityProject(
     .flatMap((id) => byId.get(id) ?? []);
   return groupConversations(projects, ordered, visibleWorkspaces, (agent) => {
     const activity = activities.get(agent.id);
+    if (activity?.state === "finished" && requestAgents.has(agent.id)) return;
     if (
       activity?.requestId &&
       !agent.pendingPermissions.some(({ id }) => id === activity.requestId)

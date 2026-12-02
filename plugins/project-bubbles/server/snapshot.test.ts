@@ -114,6 +114,32 @@ it("keeps workspace ids and names on conversations, including when a closed tab 
   });
 });
 
+it("shows completed tabs and gives pending plans and questions priority over completion", () => {
+  const entries = [
+    entry("done", "visible", "idle", "finished"),
+    entry("plan", "visible", "idle", "finished"),
+    entry("question", "visible", "running"),
+    entry("closed", "visible", "idle", "finished"),
+  ];
+  const visible = new Set(["visible"]);
+  const requestAgents = new Set(["plan", "question"]);
+  const snapshot = projectSnapshot([], entries, new Set(["done", "plan"]), visible, requestAgents);
+  expect(snapshot[0]?.conversations.map(({ id, state }) => [id, state])).toEqual([
+    ["question", "waiting"],
+    ["plan", "waiting"],
+    ["done", "finished"],
+  ]);
+  expect(
+    activityProject(
+      [],
+      entries,
+      visible,
+      new Map([["plan", { state: "finished" }]]),
+      requestAgents,
+    ),
+  ).toBeUndefined();
+});
+
 it("keeps the filtered sidebar through unavailable renderers, respects real empty lists, and expires stale rows", () => {
   const first = rememberSidebarIds(null, ["visible"], 1_000);
   const unavailable = rememberSidebarIds(first, null, 2_000);

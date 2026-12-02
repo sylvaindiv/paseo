@@ -230,12 +230,19 @@ export default function contribute(server: PluginServerContext) {
       const now = Date.now();
       const visibleWorkspaces = freshSidebarIds(workspaceIds, now);
       const openTabs = freshSidebarIds(tabIds, now);
+      const requestAgents = new Set(widgetRequests.map(({ agentId }) => agentId));
       const groups = visibleWorkspaces
-        ? projectSnapshot(registered, entries, openTabs ?? new Set(), visibleWorkspaces)
+        ? projectSnapshot(
+            registered,
+            entries,
+            openTabs ?? new Set(),
+            visibleWorkspaces,
+            requestAgents,
+          )
         : [];
       partial = !visibleWorkspaces || !openTabs;
       if (visibleWorkspaces)
-        activity = activityProject(registered, entries, visibleWorkspaces, observed);
+        activity = activityProject(registered, entries, visibleWorkspaces, observed, requestAgents);
       await attachProjectIcons(registered, groups, activity);
       projectAgents = projectConversationIndex(entries);
       openableAgentIds = new Set(

@@ -307,6 +307,12 @@ struct BubbleView: View {
         case .running, .finished: .mint
         case .error: .red
         }
+        let outline: Color = switch item.state {
+        case .running: .yellow
+        case .finished: .green
+        case .waiting: .red
+        case .paused, .error: .clear
+        }
         let showAction = restoring || hoveredConversationId == item.id
 
         return HStack(spacing: 5) {
@@ -345,6 +351,11 @@ struct BubbleView: View {
         .padding(.horizontal, 7)
         .frame(height: 36)
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(outline.opacity(0.85), lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
         .background {
             if !restoring && item.state == .paused {
                 HoverRegion { inside in

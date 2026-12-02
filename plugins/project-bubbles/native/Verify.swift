@@ -443,6 +443,14 @@ func verifyBubbles(in directory: URL) throws {
         let alertedGroups = model.visibleWorkspaces(studio)
         precondition(alertedGroups.first?.id == "forms" && alertedGroups.first?.conversations.first?.id == finished.id)
         model.dismissProjectPanel()
+        let statuses = Project(id: studio.id, name: studio.name, conversations: [
+            payments, finished, waiting, question, page,
+        ], asset: studio.asset)
+        model.apply(Snapshot(projects: [statuses], online: true, partial: false))
+        model.showSideProject(statuses.id, offset: 0)
+        settle()
+        try capture("conversation-status", window: display.popover)
+        model.dismissProjectPanel()
         model.apply(snapshot(paused))
         settle()
     }
