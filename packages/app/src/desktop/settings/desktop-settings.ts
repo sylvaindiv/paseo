@@ -1,4 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import {
+  readNotificationSoundChoices,
+  type NotificationSoundChoices,
+} from "@getpaseo/protocol/notification-sounds";
+import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getIsElectron } from "@/constants/platform";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
@@ -15,6 +20,7 @@ export interface DesktopSettings {
   releaseChannel: ReleaseChannel;
   notifications: {
     playSound: boolean;
+    sounds?: NotificationSoundChoices;
   };
   daemon: {
     manageBuiltInDaemon: boolean;
@@ -38,6 +44,30 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
     keepRunningAfterQuit: false,
   },
 };
+
+export function useDesktopSettingsEvents(enabled: boolean): void {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    let remove: (() => void) | undefined;
+    async function subscribe(): Promise<void> {
+      const unlisten = await listenToDesktopEvent("desktop-settings-changed", (payload) => {
+        if (!disposed)
+          queryClient.setQueryData(DESKTOP_SETTINGS_QUERY_KEY, parseDesktopSettings(payload));
+      });
+      if (disposed) unlisten();
+      else remove = unlisten;
+    }
+    void subscribe().catch((error) =>
+      console.warn("[DesktopSettings] Could not listen for updates", error),
+    );
+    return () => {
+      disposed = true;
+      remove?.();
+    };
+  }, [enabled, queryClient]);
+}
 
 export function useDesktopSettings(): {
   settings: DesktopSettings;
@@ -153,6 +183,7 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
+  const sounds = readNotificationSoundChoices(notifications.sounds);
 
   return {
     releaseChannel: record.releaseChannel === "beta" ? "beta" : "stable",
@@ -161,6 +192,7 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
         typeof notifications.playSound === "boolean"
           ? notifications.playSound
           : DEFAULT_DESKTOP_SETTINGS.notifications.playSound,
+      ...(sounds ? { sounds } : {}),
     },
     daemon: {
       manageBuiltInDaemon:
@@ -184,6 +216,9 @@ function mergeDesktopSettings(
     notifications: {
       ...current.notifications,
       ...updates.notifications,
+      ...(updates.notifications?.sounds
+        ? { sounds: { ...current.notifications.sounds, ...updates.notifications.sounds } }
+        : {}),
     },
     daemon: {
       ...current.daemon,

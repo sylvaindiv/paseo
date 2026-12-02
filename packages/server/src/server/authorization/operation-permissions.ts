@@ -244,6 +244,7 @@ const OUTBOUND_PERMISSION = {
   "agent.provider_subagents.list.response": "workspace.read",
   "agent.provider_subagents.timeline.get.response": "workspace.read",
   "agent.provider_subagents.update": "workspace.read",
+  "agent.notification_sound": "workspace.read",
   "agent.rewind.response": "workspace.write",
   "agent.skills.get_status.response": "daemon.read",
   "agent.skills.import_legacy_selection.response": "daemon.manage",

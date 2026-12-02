@@ -3433,7 +3433,7 @@ class ClaudeAgentSession implements AgentSession {
       // subagents keep running. Without this declaration an interrupt kills every one of them.
       // Claude stops a helper itself with its TaskStop tool.
       perTaskStopAffordance: true,
-      hooks: this.buildSubagentEffortHooks(),
+      hooks: this.buildObservationHooks(),
       ...(this.persistSession === undefined ? {} : { persistSession: this.persistSession }),
       env: sdkEnv,
     };
@@ -5020,7 +5020,7 @@ class ClaudeAgentSession implements AgentSession {
    * These are observation-only: they record what they see and always return an empty result, so
    * they can never alter tool execution or turn control.
    */
-  private buildSubagentEffortHooks(): NonNullable<ClaudeOptions["hooks"]> {
+  private buildObservationHooks(): NonNullable<ClaudeOptions["hooks"]> {
     const observe = async (input: unknown): Promise<Record<string, never>> => {
       try {
         for (const event of foldSubagentObservations(
@@ -5040,6 +5040,31 @@ class ClaudeAgentSession implements AgentSession {
       PreToolUse: [{ hooks: [observe] }],
       PostToolUse: [{ hooks: [observe] }],
       SubagentStop: [{ hooks: [observe] }],
+      Notification: [
+        {
+          matcher: "idle_prompt",
+          hooks: [
+            async (input) => {
+              if (
+                input.hook_event_name === "Notification" &&
+                input.notification_type === "idle_prompt"
+              ) {
+                this.notifySubscribers({
+                  type: "timeline",
+                  provider: "claude",
+                  item: {
+                    type: "notification",
+                    kind: "idle_reminder",
+                    level: "info",
+                    message: input.message,
+                  },
+                });
+              }
+              return {};
+            },
+          ],
+        },
+      ],
     };
   }
 

@@ -1,3 +1,5 @@
+import { NotificationSoundToggle } from "@/desktop/components/notification-sound-toggle";
+import { hasDesktopSoundControls } from "@/desktop/notification-sounds";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type StyleProp, type ViewStyle } from "react-native";
@@ -126,7 +128,17 @@ export function SidebarMenuToggle({ style, ...props }: SidebarMenuToggleProps = 
     );
   }
 
-  return <SidebarMenuToggleButton {...props} isMobile={isMobile} resolvedStyle={resolvedStyle} />;
+  const toggle = (
+    <SidebarMenuToggleButton {...props} isMobile={isMobile} resolvedStyle={resolvedStyle} />
+  );
+  return isMobile && hasDesktopSoundControls() ? (
+    <View style={styles.compactToggles}>
+      {toggle}
+      <NotificationSoundToggle />
+    </View>
+  ) : (
+    toggle
+  );
 }
 
 export function WindowSidebarMenuToggle({ style, ...props }: SidebarMenuToggleProps = {}) {
@@ -158,6 +170,7 @@ export function MenuHeader({ title, rightContent, borderless }: MenuHeaderProps)
 }
 
 const styles = StyleSheet.create((theme) => ({
+  compactToggles: { flexDirection: "row", alignItems: "center" },
   leadingToggle: {
     marginLeft: {
       xs: 0,

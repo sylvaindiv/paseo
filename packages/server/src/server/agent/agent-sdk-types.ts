@@ -401,6 +401,7 @@ export type AgentTimelineItem =
   | { type: "error"; message: string }
   | {
       type: "notification";
+      kind?: "idle_reminder";
       level: "info" | "warning" | "error";
       message: string;
     }

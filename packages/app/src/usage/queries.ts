@@ -153,6 +153,19 @@ export function useHostUsage(serverId: string): { view: UsageView; refresh: () =
   return { view, refresh };
 }
 
+export function useUsageReportsForSounds(serverId: string, enabled: boolean) {
+  const queryClient = useQueryClient();
+  return useFetchQuery({
+    queryKey: usageReportsQueryKey(serverId),
+    queryFn: () => listReports(queryClient, serverId, true),
+    enabled,
+    refetchInterval: enabled ? REPORTS_STALE_TIME_MS : false,
+    refetchIntervalInBackground: true,
+    dataShape: "list",
+    staleTimeMs: REPORTS_STALE_TIME_MS,
+  });
+}
+
 const NO_REPORTS: UsageReportEntry[] = [];
 
 /**

@@ -1,3 +1,6 @@
+import type { NotificationSound } from "@getpaseo/protocol/notification-sounds";
+import { hasDesktopSoundControls } from "@/desktop/notification-sounds";
+import { NotificationSoundPreferences } from "./notification-sound-preferences";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
@@ -79,6 +82,15 @@ export function DesktopNotificationsSection() {
     [t],
   );
 
+  const setSound = useCallback(
+    (sound: NotificationSound, enabled: boolean) => {
+      void updateSettings({ notifications: { sounds: { [sound]: enabled } } }).catch(
+        () => undefined,
+      );
+    },
+    [updateSettings],
+  );
+
   if (!isDesktopApp) {
     return null;
   }
@@ -98,7 +110,11 @@ export function DesktopNotificationsSection() {
         <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
           <View style={settingsStyles.rowContent}>
             <Text style={settingsStyles.rowTitle}>{t("settings.notifications.playSound")}</Text>
-            <Text style={settingsStyles.rowHint}>{t("settings.notifications.playSoundHint")}</Text>
+            {hasDesktopSoundControls() ? null : (
+              <Text style={settingsStyles.rowHint}>
+                {t("settings.notifications.playSoundHint")}
+              </Text>
+            )}
           </View>
           <Switch
             value={settings.notifications.playSound}
@@ -129,6 +145,13 @@ export function DesktopNotificationsSection() {
           </Button>
         </View>
       </View>
+      {hasDesktopSoundControls() ? (
+        <NotificationSoundPreferences
+          notifications={settings.notifications}
+          isSaving={isSaving}
+          setSound={setSound}
+        />
+      ) : null}
       {testNotificationState.status === "success" ? (
         <Alert
           size="sm"

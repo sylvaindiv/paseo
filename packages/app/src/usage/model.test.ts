@@ -1,3 +1,4 @@
+import { usageNotificationSounds } from "./notification-sounds";
 import { describe, expect, it } from "vitest";
 import {
   displayPercent,
@@ -307,5 +308,46 @@ describe("resolveAgentUsageView", () => {
         query: { data: [report], error: new Error("Unknown agent"), isFetching: false },
       }),
     ).toEqual({ kind: "error", message: "Unable to load usage: Unknown agent" });
+  });
+});
+
+describe("usageNotificationSounds", () => {
+  const report = (
+    usedPct: number,
+    fetchedAt: string,
+    resetsAt: string,
+    count = 0,
+  ): UsageReportEntry => {
+    const sample = entry({ windows: [{ id: "5h", label: "5 hours", usedPct, resetsAt }] });
+    return {
+      ...sample,
+      fetchedAt,
+      report: {
+        status: "available",
+        windows: [{ id: "5h", label: "5 hours", usedPct, resetsAt }],
+        resetCredits: { count },
+      },
+    };
+  };
+  const time = (hour: number) => `2026-01-01T${String(hour).padStart(2, "0")}:00:00.000Z`;
+  const evaluate = (before: UsageReportEntry | undefined, after: UsageReportEntry) =>
+    usageNotificationSounds(before, after).map((notification) => notification.sound);
+
+  it("only plays when crossing a threshold or observing a confirmed renewal", () => {
+    const baseline = report(79, time(0), time(5));
+    const warned = report(80, time(1), time(5));
+    const exhausted = report(100, time(2), time(5));
+    expect(evaluate(undefined, warned)).toEqual([]);
+    expect(evaluate(baseline, warned)).toEqual(["quota-warning"]);
+    expect(evaluate(warned, exhausted)).toEqual(["quota-exhausted"]);
+    expect(evaluate(exhausted, report(100, time(3), time(5)))).toEqual([]);
+    expect(evaluate(exhausted, report(0, time(6), time(10)))).toEqual(["quota-reset"]);
+    expect(evaluate(exhausted, baseline)).toEqual([]);
+  });
+
+  it("plays the special sound when a new reset card arrives", () => {
+    expect(evaluate(report(20, time(0), time(5)), report(20, time(1), time(5), 1))).toEqual([
+      "quota-special",
+    ]);
   });
 });
