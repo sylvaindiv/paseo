@@ -1,4 +1,5 @@
 import type { Agent } from "@/stores/session-store";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 
 interface ShouldClearAgentAttentionInput {
   agentId: string | null | undefined;
@@ -26,7 +27,7 @@ export function pickAttentionAgent(agents: Agent[]): string | null {
   let selectedTimestamp = Number.POSITIVE_INFINITY;
 
   for (const agent of agents) {
-    if (agent.requiresAttention !== true) {
+    if (agent.requiresAttention !== true || isCoachAgent(agent)) {
       continue;
     }
 

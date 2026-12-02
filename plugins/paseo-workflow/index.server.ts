@@ -1,6 +1,7 @@
 import { captureRpc, captureSettings } from "./shared/desktop-capture";
 import { captureRuntime } from "./server/desktop-capture";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import {
   installRpc,
   reviewRpc,
@@ -56,7 +57,7 @@ export default function contribute(server: PluginServerContext) {
     ...(await workflow(paseo).status(input.agentId, input.workspaceId)),
   }));
   server.before("agent.create", ({ request }, { paseo, signal }) =>
-    prepareAgent(request, paseo, signal),
+    isCoachAgent(request) ? request : prepareAgent(request, paseo, signal),
   );
   server.on("agent.permission_requested", async ({ agent, request }, { paseo }) => {
     if (

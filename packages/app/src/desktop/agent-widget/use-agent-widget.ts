@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
 import {
   WidgetActionDeliverySchema,
@@ -17,9 +18,15 @@ import { useAgentProfiles, visibleAgentProfiles } from "@/agent-profiles";
 import { pluginRegistry } from "@/plugins/registry";
 import { handoffReason, handoffWidgetPlan } from "./handoff";
 import { useHostProjects } from "@/projects/host-projects";
+import { getHostProjectPlacement, type HostProjectListItem } from "@/projects/host-project-model";
 import { createProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { useStableEvent } from "@/hooks/use-stable-event";
+import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+
+function widgetProjectId(project: HostProjectListItem | undefined, serverId: string) {
+  return getHostProjectPlacement(project ?? null, serverId)?.projectId;
+}
 
 export function useAgentWidget(serverId: string, enabled = true): void {
   const { t } = useTranslation();
@@ -28,6 +35,17 @@ export function useAgentWidget(serverId: string, enabled = true): void {
     () => (enabled && getDesktopHost()?.agentWidget ? [serverId] : []),
     [serverId, enabled],
   );
+  const planAgents = useSessionStore(
+    useShallow((state) => {
+      const session = hostIds.length ? state.sessions[serverId] : undefined;
+      return [...(session?.pendingPermissions.values() ?? [])]
+        .filter((pending) => pending.request.kind === "plan")
+        .map((pending) => session?.agents.get(pending.agentId));
+    }),
+  );
+  const { entries: providers } = useProvidersSnapshot(serverId, {
+    enabled: planAgents.length > 0,
+  });
   const projects = useHostProjects(hostIds);
   const workspaces = useSessionStore((state) =>
     hostIds.length ? state.sessions[serverId]?.workspaces : undefined,
@@ -81,8 +99,11 @@ export function useAgentWidget(serverId: string, enabled = true): void {
         serverId,
         agentId: pending.agentId,
         request: pending.request,
+        projectId: widgetProjectId(project, serverId),
         project: projectWidgetIdentity(project, workspace, icons),
         agentTitle: agent.title ?? agent.provider,
+        agent,
+        providers,
         workspace: workspace ? `${workspace.projectDisplayName} · ${workspace.name}` : agent.cwd,
         workspaceId: agent.workspaceId ?? undefined,
         workspaceTitle: projectWidgetWorkspaceTitle(workspace),
@@ -102,7 +123,7 @@ export function useAgentWidget(serverId: string, enabled = true): void {
   });
   useEffect(() => {
     publish();
-  }, [publish, projects, workspaces, icons, profiles]);
+  }, [publish, projects, workspaces, icons, profiles, planAgents, providers]);
   useEffect(() => {
     const bridge = getDesktopHost()?.agentWidget;
     if (!enabled || !bridge) return;

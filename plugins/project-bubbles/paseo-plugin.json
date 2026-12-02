@@ -1,0 +1,6 @@
+{
+  "id": "project-bubbles",
+  "name": "Bulles de projets",
+  "description": "Les conversations, plans et questions de Paseo dans les bulles sur Mac.",
+  "requirements": { "paseo": ">=0.11.1" }
+}

@@ -1,4 +1,5 @@
 import type { Agent, SessionState } from "@/stores/session-store";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { getAttentionPriority } from "./agent-attention";
 
@@ -12,7 +13,7 @@ export function nextAttentionAgent(input: {
   for (const [serverId, session] of Object.entries(input.sessions)) {
     if (!input.connectedServerIds.has(serverId)) continue;
     for (const agent of session.agents.values()) {
-      if (!getActionableAttention(agent) || agent.archivedAt) continue;
+      if (isCoachAgent(agent) || agent.archivedAt || !getActionableAttention(agent)) continue;
       const workspace = agent.workspaceId && session.workspaces.get(agent.workspaceId);
       if (!workspace || workspace.archivingAt) continue;
       if (agent.parentAgentId) {

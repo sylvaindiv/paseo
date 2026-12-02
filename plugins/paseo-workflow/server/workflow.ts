@@ -12,6 +12,7 @@ import type {
   PaseoAgentConfig,
 } from "./types";
 import { handoffPlanTitle } from "../shared/handoff-presentation";
+import { PLAN_HANDOFF_ACTION_ID, planHandoffClosureMessage } from "@getpaseo/protocol/plan-handoff";
 
 export interface PlanContext {
   workspaceId: string;
@@ -203,6 +204,7 @@ function planResolution(
 }
 
 function closureMessage(workflow: Workflow, plan: StoredPlanContext, action: "review" | "handoff") {
+  if (action === "handoff") return planHandoffClosureMessage(workflow.id, plan.callId);
   return `Workflow ${workflow.id}: ${action} ${plan.callId}; stop without implementation.`;
 }
 
@@ -561,6 +563,7 @@ export class WorkflowController {
         await this.port.write(state);
         await this.port.respond(context.agentId, context.permissionRequestId, {
           behavior: "deny",
+          selectedActionId: PLAN_HANDOFF_ACTION_ID,
           interrupt: true,
           message: closureMessage(workflow, context, "handoff"),
         });

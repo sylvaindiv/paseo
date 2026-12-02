@@ -15,12 +15,14 @@ interface Draft {
   question: number;
 }
 const drafts = new Map<string, Draft>();
+const selectedByProject = new Map<string, string>();
 let display: WidgetDisplay | null = null;
 let selected = "";
 let reduced = false;
 let busy: WidgetDisplayItem | null = null;
 let busyProfileId: string | undefined;
 let notice = "";
+let noticeRequestKey = "";
 let failed = false;
 const escape = (value: string) =>
   value.replace(
@@ -37,7 +39,11 @@ function draft(key: string): Draft {
   return value;
 }
 function current() {
-  return busy ?? display?.requests.find((item) => item.key === selected) ?? display?.requests[0];
+  return (
+    display?.requests.find((item) => busy?.key === item.key) ??
+    display?.requests.find((item) => item.key === selected) ??
+    display?.requests[0]
+  );
 }
 function answered(question: WidgetQuestion, value: Draft, index: number) {
   if (value.selections[index]?.length) return true;
@@ -76,12 +82,15 @@ function actions(item: WidgetDisplayItem): string {
   const labels = display.labels;
   const disabled = busy !== null || !item.online;
   if (item.kind === "plan") {
+    const executeLabel = item.modelLabel
+      ? `${labels.execute} (${item.modelLabel})`
+      : labels.execute;
     const handoffReason = item.handoffDisabledReason;
     const profiles = item.handoffProfiles ?? [];
     const handoff = handoffReason
       ? ""
       : `<div class="action-row handoff-row"><span>${escape(labels.handoff)} :</span>${profiles.length ? profiles.map((profile) => `<button type="button" data-action="handoff" data-profile-id="${escape(profile.id)}" aria-busy="${busyProfileId === profile.id}" ${disabled ? "disabled" : ""}>${busyProfileId === profile.id ? `${escape(labels.pending)} · ` : ""}${escape(profile.name)}</button>`).join("") : `<span>${escape(labels.noProfiles ?? "Aucun profil disponible")}</span>`}</div>`;
-    return `<form class="actions plan-actions"><div class="action-row"><label class="sr-only" for="comment">${escape(labels.comment)}</label><textarea id="comment" data-focus="comment" rows="1" placeholder="${escape(labels.comment)}" ${disabled ? "disabled" : ""}>${escape(draft(item.key).message)}</textarea><button id="send-comment" type="submit" ${disabled || !draft(item.key).message.trim() ? "disabled" : ""}>${escape(labels.sendComment)}</button></div><div class="action-row"><button type="button" data-action="approve" class="primary" ${disabled || !item.canApprove ? "disabled" : ""}>${escape(labels.execute)} ↗</button></div>${handoff}${handoffReason ? `<small class="handoff-reason">${escape(handoffReason)}</small>` : ""}</form>`;
+    return `<form class="actions plan-actions"><div class="action-row"><label class="sr-only" for="comment">${escape(labels.comment)}</label><textarea id="comment" data-focus="comment" rows="1" placeholder="${escape(labels.comment)}" ${disabled ? "disabled" : ""}>${escape(draft(item.key).message)}</textarea><button id="send-comment" type="submit" ${disabled || !draft(item.key).message.trim() ? "disabled" : ""}>${escape(labels.sendComment)}</button></div><div class="action-row"><button type="button" data-action="approve" class="primary" ${disabled || !item.canApprove ? "disabled" : ""}>${escape(executeLabel)} ↗</button></div>${handoff}${handoffReason ? `<small class="handoff-reason">${escape(handoffReason)}</small>` : ""}</form>`;
   }
   const value = draft(item.key);
   const last = value.question >= item.questions.length - 1;
@@ -194,12 +203,15 @@ function render() {
   const item = current();
   selected = item?.key ?? "";
   const { labels, requests } = display;
+  document.body.classList.toggle("anchored", !!display.anchored);
+  if (display.anchored && item?.projectId)
+    selectedByProject.set(JSON.stringify([item.serverId, item.projectId]), selected);
   if (reduced) {
     root.innerHTML = `<div class="pill"><span aria-hidden="true">⠿</span><button data-action="restore"><b>Paseo</b> · ${requests.length}</button><button data-action="hide" aria-label="${escape(labels.close)}" title="${escape(labels.close)}">×</button></div>`;
     return;
   }
   const content = requestContent(item, labels);
-  let status = notice;
+  let status = !display.anchored || !item || item.key === noticeRequestKey ? notice : "";
   if (busy) status = labels.pending;
   else if (item && !item.online) status = labels.offline;
   const position =
@@ -222,6 +234,7 @@ async function submit(action: WidgetAction) {
   const item = current();
   if (!item || !item.online || busy || !display) return;
   busy = item;
+  noticeRequestKey = item.key;
   busyProfileId = action.type === "handoff" ? action.profileId : undefined;
   notice = "";
   failed = false;
@@ -229,14 +242,14 @@ async function submit(action: WidgetAction) {
   try {
     const result: WidgetActionResult = await ipcRenderer.invoke("paseo:agent-widget:act", action);
     if (result.error) throw new Error(result.error);
-    display.requests = display.requests.filter((entry) => entry.key !== action.key);
+    if (display) display.requests = display.requests.filter((entry) => entry.key !== action.key);
     drafts.delete(action.key);
-    notice = display.labels.sent;
+    notice = display?.labels.sent ?? "";
   } catch (error) {
     failed = true;
-    notice = error instanceof Error ? error.message : display.labels.failed;
+    notice = error instanceof Error ? error.message : (display?.labels.failed ?? "");
     // Keep failed feedback accessible even if another client resolved the request meanwhile.
-    if (!display.requests.some((entry) => entry.key === item.key))
+    if (display && !display.anchored && !display.requests.some((entry) => entry.key === item.key))
       display.requests.push({ ...item, online: false });
   } finally {
     busy = null;
@@ -341,7 +354,21 @@ function handleInput(event: Event) {
   }
   if (element.id === "answer") {
     value.texts[value.question] = element.value;
-    if (element.value) value.selections[value.question] = [];
+    if (element.value) {
+      value.selections[value.question] = [];
+      document
+        .querySelectorAll<HTMLInputElement>('input[name="option"]:checked')
+        .forEach((choice) => {
+          choice.checked = false;
+        });
+    }
+    const button = document.querySelector<HTMLButtonElement>("#answer-button");
+    const valid =
+      value.question === item.questions.length - 1
+        ? canSubmit(item)
+        : answered(item.questions[value.question], value, value.question);
+    if (button) button.disabled = !valid || !item.online || busy !== null;
+    return;
   } else if (element.name === "option") {
     value.selections[value.question] = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[name="option"]:checked'),
@@ -351,6 +378,51 @@ function handleInput(event: Event) {
   }
   render();
 }
+function renderDisplayUpdate(previous: WidgetDisplay | null, previousItem?: WidgetDisplayItem) {
+  if (
+    previous?.anchored &&
+    display?.anchored &&
+    previousItem &&
+    JSON.stringify(previousItem) === JSON.stringify(current()) &&
+    JSON.stringify(previous.labels) === JSON.stringify(display.labels)
+  ) {
+    const queue = document.querySelector(".queue");
+    const index = display.requests.findIndex(({ key }) => key === previousItem.key);
+    if (queue) queue.outerHTML = footer(index + 1, display.requests.length, display.labels);
+  } else {
+    render();
+  }
+}
+
+function pruneDrafts(keys: WidgetDisplay["retainedKeys"]) {
+  if (!keys) return;
+  const retained = new Set(keys);
+  for (const key of drafts.keys()) if (!retained.has(key) && busy?.key !== key) drafts.delete(key);
+  for (const [project, key] of selectedByProject)
+    if (!retained.has(key)) selectedByProject.delete(project);
+}
+
+function updateDisplay(value: WidgetDisplay | null) {
+  const previous = display;
+  const previousItem = current();
+  const next = value?.requests ?? [];
+  const disappeared = !!previousItem && !next.some(({ key }) => key === previousItem.key);
+  const project = next[0];
+  if (value?.anchored && project?.projectId && (!previousItem || disappeared)) {
+    selected = selectedByProject.get(JSON.stringify([project.serverId, project.projectId])) ?? "";
+  }
+  display = value;
+  pruneDrafts(value?.retainedKeys);
+  renderDisplayUpdate(previous, previousItem);
+  if (disappeared) reduceFallbackAfterResolution(previous, next);
+}
+
+function reduceFallbackAfterResolution(previous: WidgetDisplay | null, next: WidgetDisplayItem[]) {
+  if (display?.anchored || previous?.anchored || busy || reduced) return;
+  const keys = new Set(previous?.requests.map(({ key }) => key));
+  if (next.every(({ key }) => keys.has(key))) void resize(true);
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("widget")!.style.height = "100%";
   window.addEventListener("resize", () => {
@@ -368,12 +440,12 @@ window.addEventListener("DOMContentLoaded", () => {
       (event.target.id !== "answer" && event.target.id !== "comment")
     )
       return;
+    const button = document.querySelector<HTMLButtonElement>(
+      event.target.id === "comment" ? "#send-comment" : "#answer-button",
+    );
+    if (!button || button.disabled) return;
     event.preventDefault();
-    document
-      .querySelector<HTMLButtonElement>(
-        event.target.id === "comment" ? "#send-comment" : "#answer-button",
-      )
-      ?.click();
+    button.click();
   });
   document.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -382,15 +454,8 @@ window.addEventListener("DOMContentLoaded", () => {
     const message = draft(item.key).message.trim();
     if (message) void submit({ type: "comment", key: item.key, message });
   });
-  ipcRenderer.on("paseo:agent-widget:update", (_event, value: WidgetDisplay) => {
-    const previousKeys = new Set(display?.requests.map((item) => item.key));
-    const currentKey = current()?.key;
-    const arrived = value.requests.some((item) => !previousKeys.has(item.key));
-    const currentDisappeared =
-      currentKey && !value.requests.some((item) => item.key === currentKey);
-    display = value;
-    render();
-    if (currentDisappeared && !arrived && !busy && !reduced) void resize(true);
+  ipcRenderer.on("paseo:agent-widget:update", (_event, value: WidgetDisplay | null) => {
+    updateDisplay(value);
   });
   ipcRenderer.on("paseo:agent-widget:reduced", (_event, value: boolean) => {
     reduced = value;

@@ -1,4 +1,5 @@
 export const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
+export const COACH_AGENT_LABEL = "projets.coach";
 const OPEN_AGENT_TAB_LABEL_PREFIX = "paseo.open-agent-tab.";
 
 export function getOpenAgentTabLabel(clientId: string): string {
@@ -22,6 +23,10 @@ export function getParentAgentIdFromLabels(labels: Record<string, unknown> | nul
 
 export function isDelegatedAgent(agent: AgentLabelSource): boolean {
   return getParentAgentIdFromLabels(agent.labels) !== null;
+}
+
+export function isCoachAgent(agent: AgentLabelSource): boolean {
+  return typeof agent.labels?.[COACH_AGENT_LABEL] === "string";
 }
 
 export function hasOpenAgentTab(labels: Record<string, unknown> | null | undefined): boolean {

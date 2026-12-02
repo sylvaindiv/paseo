@@ -61,6 +61,16 @@ type FetchWorkspacesResponseEntry = FetchWorkspacesResponsePayload["entries"][nu
 type FetchWorkspacesResponsePageInfo = FetchWorkspacesResponsePayload["pageInfo"];
 type WorkspaceProjectDescriptor = FetchWorkspacesResponsePayload["emptyProjects"][number];
 
+function occupiedWorkspaceIds(
+  agents: AgentSnapshotPayload[],
+  terminals: ReadonlyArray<{ workspaceId?: string }>,
+): Set<string | undefined> {
+  return new Set([
+    ...agents.filter((agent) => !agent.archivedAt).map((agent) => agent.workspaceId ?? undefined),
+    ...terminals.map((terminal) => terminal.workspaceId),
+  ]);
+}
+
 export type WorkspaceUpdatesFilter = FetchWorkspacesRequestFilter;
 
 export type ProviderSubagentWorkspaceActivity = Pick<
@@ -70,6 +80,7 @@ export type ProviderSubagentWorkspaceActivity = Pick<
 
 export interface WorkspaceDirectoryDeps {
   logger: pino.Logger;
+  coachDirectory?: string;
   projectRegistry: {
     list(): Promise<PersistedProjectRecord[]>;
   };
@@ -201,6 +212,48 @@ export class WorkspaceDirectory {
 
   constructor(private readonly deps: WorkspaceDirectoryDeps) {}
 
+  private isCoachDirectory(directory: string): boolean {
+    return this.deps.coachDirectory === resolve(directory);
+  }
+
+  private isVisibleWorkspace(
+    workspace: PersistedWorkspaceRecord,
+    occupied: ReadonlySet<string | undefined>,
+  ): boolean {
+    return !this.isCoachDirectory(workspace.cwd) || occupied.has(workspace.workspaceId);
+  }
+
+  async listVisibleProjects(): Promise<PersistedProjectRecord[]> {
+    const projects = (await this.deps.projectRegistry.list()).filter(
+      (project) => !project.archivedAt,
+    );
+    if (!projects.some((project) => this.isCoachDirectory(project.rootPath))) return projects;
+    const [workspaces, agents, terminals] = await Promise.all([
+      this.deps.workspaceRegistry.list(),
+      this.deps.listAgentPayloads(),
+      this.deps.listTerminalActivityContributions(),
+    ]);
+    const occupied = occupiedWorkspaceIds(agents, terminals);
+    const visibleProjectIds = new Set(
+      workspaces
+        .filter(
+          (workspace) => !workspace.archivedAt && this.isVisibleWorkspace(workspace, occupied),
+        )
+        .map((workspace) => workspace.projectId),
+    );
+    return projects.filter(
+      (project) =>
+        !this.isCoachDirectory(project.rootPath) || visibleProjectIds.has(project.projectId),
+    );
+  }
+
+  async isProjectVisible(project: PersistedProjectRecord): Promise<boolean> {
+    if (!this.isCoachDirectory(project.rootPath)) return true;
+    return (await this.listVisibleProjects()).some(
+      ({ projectId }) => projectId === project.projectId,
+    );
+  }
+
   markArchiving(workspaceIds: Iterable<string>, archivingAt: string): void {
     for (const workspaceId of workspaceIds) {
       this.archivingByWorkspaceId.set(workspaceId, archivingAt);
@@ -236,7 +289,10 @@ export class WorkspaceDirectory {
         .filter((project) => !project.archivedAt)
         .map((project) => [project.projectId, project] as const),
     );
-    const activeRecords = activeWorkspaceRecords(persistedWorkspaces, persistedProjects);
+    const occupied = occupiedWorkspaceIds(agents, terminalContributions);
+    const activeRecords = activeWorkspaceRecords(persistedWorkspaces, persistedProjects).filter(
+      (workspace) => this.isVisibleWorkspace(workspace, occupied),
+    );
     const descriptorsByWorkspaceId = new Map<string, WorkspaceDescriptorPayload>();
     const workspaceIds = options.workspaceIds ? new Set(options.workspaceIds) : null;
     const activeWorkspaceIds = new Set(activeRecords.map((workspace) => workspace.workspaceId));
@@ -574,7 +630,10 @@ export class WorkspaceDirectory {
     );
     return persistedProjects
       .filter(
-        (project) => !project.archivedAt && !projectIdsWithActiveWorkspaces.has(project.projectId),
+        (project) =>
+          !project.archivedAt &&
+          !this.isCoachDirectory(project.rootPath) &&
+          !projectIdsWithActiveWorkspaces.has(project.projectId),
       )
       .map((project) => ({
         projectId: project.projectId,

@@ -132,6 +132,8 @@ and updating `next`, integrating it after a release, and releasing a hotfix from
 
 ## Critical rules
 
+- **Prefer plugins for new Paseo features.** When the [plugin APIs](docs/plugins.md) cover the feature, extend an existing plugin if it fits there or create one. Reload the plugin to test changes without rebuilding the app. If the feature requires a core change, identify the missing capability and limit the change to that capability.
+
 - **An explicitly requested local rebuild requires complete sources, publication, installation, and separate active UI and daemon verification.** Follow the [delivery scope and complete-source gate](docs/paseo-local-auto-build.md#complete-source-gate).
 
 - **NEVER restart the main Paseo daemon on port 6767 without permission** — it manages all running agents. An explicit Mac rebuild request authorizes the required daemon restart; warn Sylvain first because it can interrupt agents and this conversation.

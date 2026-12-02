@@ -16,6 +16,7 @@ export const WidgetRequestSchema = z.object({
   agentId: z.string().min(1),
   requestId: z.string().min(1),
   workspaceId: z.string().optional(),
+  projectId: z.string().optional(),
   workspaceTitle: z.string().optional(),
   planCallId: z.string().optional(),
   planText: z.string().optional(),
@@ -35,6 +36,7 @@ export const WidgetRequestSchema = z.object({
     })
     .optional(),
   agentTitle: z.string(),
+  modelLabel: z.string().optional(),
   workspace: z.string(),
   kind: z.enum(["plan", "question"]),
   title: z.string(),
@@ -108,6 +110,8 @@ export interface WidgetDisplayItem extends WidgetRequest {
   online: boolean;
 }
 export interface WidgetDisplay {
+  anchored?: boolean;
+  retainedKeys?: string[];
   requests: WidgetDisplayItem[];
   labels: WidgetLabels;
 }

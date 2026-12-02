@@ -20,6 +20,7 @@ import { InMemoryAgentTimelineStore } from "./agent-timeline-store.js";
 import { toAgentPayload } from "./agent-projections.js";
 import { projectTimelineRows } from "./timeline-projection.js";
 import { getOpenAgentTabLabel, PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
+import { planHandoffClosureMessage } from "@getpaseo/protocol/plan-handoff";
 import { formatSystemNotificationPrompt, startAgentRun } from "./agent-prompt.js";
 import { StaleProviderSessionError } from "./stale-provider-session-error.js";
 import { ensureAgentLoaded, ensureUnarchivedAgentLoaded } from "./agent-loading.js";
@@ -9564,6 +9565,68 @@ test("launch profile approval sets only its post-approval mode before resolving 
   expect(agent.session.id).toBe(sessionId);
   await manager.closeAgent(snapshot.id);
 });
+
+test.each(["before response returns", "after response returns"])(
+  "handoff skips the source finish %s and a later turn is unread",
+  async (timing) => {
+    const config: AgentSessionConfig = { provider: "codex", cwd: process.cwd() };
+    const notifications: string[] = [];
+    class PlanSession extends TestAgentSession {
+      override async respondToPermission() {
+        if (timing === "before response returns") finish();
+      }
+    }
+    const session = new PlanSession(config);
+    const client = new (class extends TestAgentClient {
+      override async createSession() {
+        return session;
+      }
+    })();
+    const manager = new AgentManager({
+      clients: { codex: client },
+      logger,
+      onAgentAttention: ({ reason }) => notifications.push(reason),
+    });
+    const agent = await manager.createAgent(config, undefined, {});
+    const turnId = "source-turn";
+    function finish() {
+      session.pushEvent({
+        type: "turn_canceled",
+        provider: "codex",
+        reason: "interrupted",
+        turnId,
+      });
+    }
+
+    await manager.runAgent(agent.id, "Produce a proposal");
+    const request = {
+      id: "request",
+      provider: "codex" as const,
+      name: "Plan",
+      kind: "plan" as const,
+      sourcePlanCallId: "plan",
+    };
+    session.pushEvent({ type: "turn_started", provider: "codex", turnId });
+    session.pushEvent({ type: "permission_requested", provider: "codex", request, turnId });
+    await expect
+      .poll(() => manager.getAgent(agent.id)?.pendingPermissions.has(request.id))
+      .toBe(true);
+    await manager.respondToPermission(agent.id, request.id, {
+      behavior: "deny",
+      interrupt: true,
+      message: planHandoffClosureMessage(agent.id, "plan"),
+    });
+    if (timing === "after response returns") finish();
+    await expect.poll(() => manager.getAgent(agent.id)?.lifecycle).toBe("idle");
+    expect(manager.getAgent(agent.id)?.attention).toEqual({ requiresAttention: false });
+    expect(notifications.filter((reason) => reason === "finished")).toHaveLength(1);
+
+    await manager.runAgent(agent.id, "A new question");
+    expect(manager.getAgent(agent.id)?.attention).toMatchObject({ attentionReason: "finished" });
+    expect(notifications.filter((reason) => reason === "finished")).toHaveLength(2);
+    await manager.closeAgent(agent.id);
+  },
+);
 
 test("launch profile approval preserves the explicit mode through native provider approval", async () => {
   let mode = "plan";

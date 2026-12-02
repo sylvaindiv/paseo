@@ -1,6 +1,7 @@
 import { registerDesktopTools } from "../../desktop-tools/tools.js";
 import type { DesktopToolsBroker } from "../../desktop-tools/broker.js";
 import { interactiveInstructions } from "@getpaseo/protocol/interactive-response";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import { interactiveResponsesForHome } from "../../interactive-responses.js";
 import { workspaceTodosForHome } from "../../workspace-todos.js";
 import { WorkspaceTodoMutationSchema } from "@getpaseo/protocol/workspace-todos";
@@ -2090,7 +2091,7 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
       const requestedCwd = cwd?.trim() ? expandUserPath(cwd) : callerCwd;
       const statusFilter = statuses && statuses.length > 0 ? new Set(statuses) : null;
       const sinceMs = Date.now() - sinceHours * 60 * 60 * 1000;
-      const liveSnapshots = agentManager.listAgents();
+      const liveSnapshots = agentManager.listAgents().filter((agent) => !isCoachAgent(agent));
       const liveAgents = await Promise.all(
         liveSnapshots.map((snapshot) =>
           serializeSnapshotWithMetadata(agentStorage, snapshot, childLogger),
@@ -2100,7 +2101,7 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
       const storedRecords = await agentStorage.list();
       const registeredProviderIds = new Set(providerSnapshotManager.listRegisteredProviderIds());
       const storedAgents = storedRecords
-        .filter((record) => !record.internal && !liveIds.has(record.id))
+        .filter((record) => !record.internal && !isCoachAgent(record) && !liveIds.has(record.id))
         .filter((record) => includeArchived || !record.archivedAt)
         .filter(
           (record) =>
@@ -3254,6 +3255,7 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
     },
     async () => {
       const permissions = agentManager.listAgents().flatMap((agent) => {
+        if (isCoachAgent(agent)) return [];
         const payload = toAgentPayload(agent);
         return payload.pendingPermissions.map((request) => ({
           agentId: agent.id,

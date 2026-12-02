@@ -19,10 +19,12 @@ import {
 import {
   getParentAgentIdFromLabels,
   hasOpenAgentTab,
+  isCoachAgent,
   isDelegatedAgent,
   isOpenAgentTabLabel,
   PARENT_AGENT_ID_LABEL,
 } from "@getpaseo/protocol/agent-labels";
+import { isPlanHandoffClosure } from "@getpaseo/protocol/plan-handoff";
 import type { Logger } from "pino";
 import {
   captureCompletedTurnEvidence,
@@ -483,6 +485,7 @@ interface ManagedAgentBase {
   >;
   inFlightPermissionResponses: Set<string>;
   pendingReplacement: boolean;
+  handoffClosingTurn?: { callId: string; turnId: string | null; promptAt: Date | null };
   persistence: AgentPersistenceHandle | null;
   historyPrimed: boolean;
   lastUserMessageAt: Date | null;
@@ -3194,6 +3197,7 @@ export class AgentManager {
   }
 
   private openActiveTurn(agent: ActiveManagedAgent, turnId: string, startedAt: Date): void {
+    if (agent.handoffClosingTurn?.turnId !== turnId) agent.handoffClosingTurn = undefined;
     agent.lastCompletedTurnId = undefined;
     agent.lastCompletedTurnEvidence = undefined;
     agent.activeTurnId = turnId;
@@ -3808,59 +3812,30 @@ export class AgentManager {
         if (synthetic) {
           await this.prepareSyntheticPlanResponse(agent, pending!, response);
         }
-        let planApprovalMode: string | undefined;
-        let previousApprovalMode: string | undefined;
-        if (pending?.kind === "plan" && response.behavior === "allow") {
-          const modeId = agent.launchPostApprovalModeId?.trim();
-          if (modeId) {
-            const assertPending = () => {
-              if (
-                this.agents.get(agentId) !== agent ||
-                agent.pendingPermissions.get(requestId) !== pending
-              )
-                throw new Error(
-                  "The plan changed while applying its approval mode. Open the current plan and retry.",
-                );
-              if (synthetic) findCapturedPlan(this.timelineStore.getRows(agentId), pending);
-            };
-            const previousMode = await agent.session.getCurrentMode();
-            assertPending();
-            if (!previousMode)
-              throw new Error(
-                "The current provider mode is unknown. Reload the agent before approving its plan.",
-              );
-            if (synthetic) {
-              const decision = agent.syntheticPlanDecisions![pending.sourcePlanCallId!]!;
-              decision.previousModeId ??= previousMode;
-              await this.persistSnapshot(agent);
-              assertPending();
-            }
-            try {
-              await this.setAgentModeNow(agentId, modeId, pending);
-              assertPending();
-              await this.persistSnapshot(agent);
-              assertPending();
-            } catch (error) {
-              await this.restoreApprovalMode(agent, modeId, previousMode);
-              throw error;
-            }
-            planApprovalMode = modeId;
-            previousApprovalMode = previousMode;
-          }
-        }
+        const approvalMode =
+          response.behavior === "allow" && pending?.kind === "plan"
+            ? await this.preparePlanApprovalMode(agent, pending, synthetic)
+            : undefined;
+        const handoff = this.beginPlanHandoff(agent, pending, response);
         let result: AgentPermissionResult | void;
         try {
           result = synthetic
             ? await this.respondToSyntheticPlan(agent, pending!, response, sendPlanFollowup)
-            : await agent.session.respondToPermission(requestId, response, { planApprovalMode });
+            : await agent.session.respondToPermission(requestId, response, {
+                planApprovalMode: approvalMode?.modeId,
+              });
         } catch (error) {
           await this.drainSessionEvents(agentId);
-          if (
-            planApprovalMode &&
-            previousApprovalMode &&
-            agent.pendingPermissions.get(requestId) === pending
-          )
-            await this.restoreApprovalMode(agent, planApprovalMode, previousApprovalMode);
+          if (handoff && agent.handoffClosingTurn === handoff) {
+            const resolved = agent.bufferedPermissionResolutions.get(requestId);
+            if (isPlanHandoffClosure(handoff.callId, resolved?.resolution)) {
+              this.clearFinishedHandoffAttention(agent);
+            } else {
+              agent.handoffClosingTurn = undefined;
+            }
+          }
+          if (approvalMode && agent.pendingPermissions.get(requestId) === pending)
+            await this.restoreApprovalMode(agent, approvalMode.modeId, approvalMode.previousMode);
           else if (
             agent.bufferedPermissionResolutions.has(requestId) &&
             !agent.pendingPermissions.has(requestId)
@@ -3869,12 +3844,86 @@ export class AgentManager {
           throw error;
         }
         agent.pendingPermissions.delete(requestId);
+        if (handoff && agent.handoffClosingTurn === handoff) {
+          this.clearFinishedHandoffAttention(agent);
+        }
         await this.flushPermissionResponse(agent, requestId);
         return result;
       });
     } finally {
       agent.inFlightPermissionResponses.delete(requestId);
       agent.bufferedPermissionResolutions.delete(requestId);
+    }
+  }
+
+  private beginPlanHandoff(
+    agent: ManagedAgent,
+    pending: AgentPermissionRequest | undefined,
+    response: AgentPermissionResponse,
+  ): ManagedAgent["handoffClosingTurn"] {
+    if (
+      pending?.kind !== "plan" ||
+      !pending.sourcePlanCallId ||
+      !isPlanHandoffClosure(pending.sourcePlanCallId, response)
+    )
+      return undefined;
+    const closing = {
+      callId: pending.sourcePlanCallId,
+      turnId: agent.activeTurnId,
+      promptAt: agent.lastUserMessageAt,
+    };
+    agent.handoffClosingTurn = closing;
+    return closing;
+  }
+
+  private async preparePlanApprovalMode(
+    agent: LiveManagedAgent,
+    pending: AgentPermissionRequest,
+    synthetic: boolean,
+  ): Promise<{ modeId: string; previousMode: string } | undefined> {
+    const modeId = agent.launchPostApprovalModeId?.trim();
+    if (!modeId) return undefined;
+    const assertPending = () => {
+      if (
+        this.agents.get(agent.id) !== agent ||
+        agent.pendingPermissions.get(pending.id) !== pending
+      )
+        throw new Error(
+          "The plan changed while applying its approval mode. Open the current plan and retry.",
+        );
+      if (synthetic) findCapturedPlan(this.timelineStore.getRows(agent.id), pending);
+    };
+    const previousMode = await agent.session.getCurrentMode();
+    assertPending();
+    if (!previousMode)
+      throw new Error(
+        "The current provider mode is unknown. Reload the agent before approving its plan.",
+      );
+    if (synthetic) {
+      const decision = agent.syntheticPlanDecisions![pending.sourcePlanCallId!]!;
+      decision.previousModeId ??= previousMode;
+      await this.persistSnapshot(agent);
+      assertPending();
+    }
+    try {
+      await this.setAgentModeNow(agent.id, modeId, pending);
+      assertPending();
+      await this.persistSnapshot(agent);
+      assertPending();
+    } catch (error) {
+      await this.restoreApprovalMode(agent, modeId, previousMode);
+      throw error;
+    }
+    return { modeId, previousMode };
+  }
+
+  private clearFinishedHandoffAttention(agent: ManagedAgent): void {
+    if (
+      agent.handoffClosingTurn?.promptAt === agent.lastUserMessageAt &&
+      agent.attention.requiresAttention &&
+      agent.attention.attentionReason === "finished"
+    ) {
+      agent.attention = { requiresAttention: false };
     }
   }
 
@@ -5597,7 +5646,7 @@ export class AgentManager {
     const hadPendingPermissions = agent.pendingPermissions.size > 0;
     agent.pendingPermissions.set(event.request.id, event.request);
     this.refreshSessionPersistence(agent);
-    if (!hadPendingPermissions && !agent.internal) {
+    if (!hadPendingPermissions && !agent.internal && !isCoachAgent(agent)) {
       this.broadcastAgentAttention(agent, "permission");
     }
     this.emitState(agent);
@@ -5902,8 +5951,7 @@ export class AgentManager {
     // Track the new status
     this.previousStatuses.set(agent.id, currentStatus);
 
-    // Skip attention tracking for internal agents
-    if (agent.internal) {
+    if (agent.internal || isCoachAgent(agent)) {
       return;
     }
 
@@ -5914,6 +5962,9 @@ export class AgentManager {
 
     // Check if agent transitioned from running to idle (finished)
     if (previousStatus === "running" && currentStatus === "idle") {
+      if (agent.handoffClosingTurn?.promptAt === agent.lastUserMessageAt) {
+        return;
+      }
       agent.attention = {
         requiresAttention: true,
         attentionReason: "finished",

@@ -88,7 +88,7 @@ import { loadPersistedConfig } from "./persisted-config.js";
 import { releaseWorkspaceServicePortPlan } from "./workspace-service-port-registry.js";
 import { getErrorMessage, getErrorMessageOr } from "@getpaseo/protocol/error-utils";
 import { getAgentStatusPriority } from "@getpaseo/protocol/agent-state-bucket";
-import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
+import { getParentAgentIdFromLabels, isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import type { WorkspaceGitRuntimeSnapshot, WorkspaceGitService } from "./workspace-git-service.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
 import {
@@ -1181,6 +1181,7 @@ export class Session {
     });
     this.workspaceDirectory = new WorkspaceDirectory({
       logger: this.sessionLogger,
+      coachDirectory: resolve(this.paseoHome, "Coach"),
       projectRegistry: this.projectRegistry,
       workspaceRegistry: this.workspaceRegistry,
       listAgentPayloads: () => this.listAgentPayloads(),
@@ -1394,6 +1395,11 @@ export class Session {
 
   private async publishProjectUpdate(update: ProjectUpdate): Promise<void> {
     if (!this.wantsEvent("project.update")) return;
+    if (
+      update.kind === "upsert" &&
+      !(await this.workspaceDirectory.isProjectVisible(update.project))
+    )
+      return;
     const projectedPayload =
       update.kind === "upsert"
         ? { kind: "upsert" as const, project: await this.buildProjectDescriptor(update.project) }
@@ -1960,10 +1966,17 @@ export class Session {
         }
 
         if (event.type === "provider_subagent") {
+          const parentId =
+            event.event.type === "upsert"
+              ? event.event.subagent.parentAgentId
+              : event.event.parentAgentId;
+          if (!this.isAgentVisible(this.agentManager.getAgent(parentId))) return;
           this.emitProviderSubagentWorkspaceUpdate(event.event);
           this.forwardProviderSubagentUpdate(event.event);
           return;
         }
+
+        if (!this.isAgentVisible(this.agentManager.getAgent(event.agentId))) return;
 
         if (
           this.voiceSessions.isActiveForAgent(event.agentId) &&
@@ -4915,6 +4928,7 @@ export class Session {
     this.sessionLogger.info({ agentId }, `Refreshing agent ${agentId} from persistence`);
 
     try {
+      await this.assertVisibleAgent(agentId);
       await this.restoreOwningWorkspaceForLegacyAgentRefresh(agentId);
       await unarchiveAgentState(this.agentStorage, this.agentManager, agentId);
       let snapshot: ManagedAgent;
@@ -5561,7 +5575,9 @@ export class Session {
     // Get live agents with session modes
     const agentSnapshots = this.agentManager.listAgents();
     const liveAgents = await Promise.all(
-      agentSnapshots.map((agent) => this.buildAgentPayload(agent)),
+      agentSnapshots
+        .filter((agent) => !isCoachAgent(agent))
+        .map((agent) => this.buildAgentPayload(agent)),
     );
 
     // Add persisted agents that have not been lazily initialized yet
@@ -5570,7 +5586,7 @@ export class Session {
     const liveIds = new Set(agentSnapshots.map((a) => a.id));
     const registeredProviderIds = new Set(this.providerSnapshotManager.listRegisteredProviderIds());
     const persistedAgents = registryRecords
-      .filter((record) => !liveIds.has(record.id) && !record.internal)
+      .filter((record) => !liveIds.has(record.id) && !record.internal && !isCoachAgent(record))
       // Keep raw-record filters ahead of projection; seeded homes can carry thousands of archived agents.
       .filter((record) => includeArchived || !record.archivedAt)
       .filter((record) => labelEntries.every(([key, value]) => record.labels?.[key] === value))
@@ -5607,13 +5623,15 @@ export class Session {
     }
 
     const stored = await this.agentStorage.list();
-    const storedRecords = stored.filter((record) => !record.internal);
+    const storedRecords = stored.filter(
+      (record) => !record.internal && this.isAgentVisible(record),
+    );
     const knownIds = new Set<string>();
     for (const record of storedRecords) {
       knownIds.add(record.id);
     }
     for (const agent of this.agentManager.listAgents()) {
-      knownIds.add(agent.id);
+      if (this.isAgentVisible(agent)) knownIds.add(agent.id);
     }
 
     if (knownIds.has(trimmed)) {
@@ -5656,16 +5674,26 @@ export class Session {
   private async getAgentPayloadById(agentId: string): Promise<AgentSnapshotPayload | null> {
     const live = this.agentManager.getAgent(agentId);
     if (live) {
+      if (!this.isAgentVisible(live)) return null;
       const payload = await this.buildAgentPayload(live);
       return this.isProviderVisibleToClient(payload.provider) ? payload : null;
     }
 
     const record = await this.agentStorage.get(agentId);
-    if (!record || record.internal) {
+    if (!record || record.internal || !this.isAgentVisible(record)) {
       return null;
     }
     const payload = this.buildStoredAgentPayload(record);
     return this.isProviderVisibleToClient(payload.provider) ? payload : null;
+  }
+
+  private isAgentVisible(agent: Parameters<typeof isCoachAgent>[0] | null | undefined): boolean {
+    return !agent || !isCoachAgent(agent) || parsePluginClientId(this.clientId) === "projets";
+  }
+
+  private async assertVisibleAgent(agentId: string): Promise<void> {
+    const agent = this.agentManager.getAgent(agentId) ?? (await this.agentStorage.get(agentId));
+    if (!this.isAgentVisible(agent)) throw new Error(`Agent not found: ${agentId}`);
   }
 
   private async resolveDelegationRootWorkspaceId(agentId: string): Promise<string | null> {
@@ -6741,9 +6769,9 @@ export class Session {
   ): Promise<void> {
     try {
       const projects = await Promise.all(
-        (await this.projectRegistry.list())
-          .filter((project) => !project.archivedAt)
-          .map((project) => this.buildProjectDescriptor(project)),
+        (await this.workspaceDirectory.listVisibleProjects()).map((project) =>
+          this.buildProjectDescriptor(project),
+        ),
       );
       const synchronized = request.sync
         ? this.directorySync.synchronizeProjects(projects, request.sync)
@@ -8196,6 +8224,7 @@ export class Session {
       : undefined;
 
     try {
+      await this.assertVisibleAgent(msg.agentId);
       const snapshot = await ensureAgentLoaded(msg.agentId, {
         agentManager: this.agentManager,
         agentStorage: this.agentStorage,

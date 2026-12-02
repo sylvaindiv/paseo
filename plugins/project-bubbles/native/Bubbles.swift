@@ -1,0 +1,486 @@
+import AppKit
+import SwiftUI
+
+struct SideCardLayout {
+    static let paletteColumns = 9
+    static let transitionInset: CGFloat = 4
+
+    static func width(in screen: CGSize) -> CGFloat {
+        min(max(270, screen.width - 44) - 82, 360)
+    }
+
+    static func rowsHeight(count: Int, screen: CGSize, showsTints: Bool) -> CGFloat {
+        max(0, min(max(100, screen.height - 44) - (showsTints ? 189 : 105), CGFloat(count) * 40))
+    }
+
+    static func size(count: Int, screen: CGSize, showsTints: Bool) -> CGSize {
+        let paletteRows = (BubbleTint.allCases.count + 1 + paletteColumns - 1) / paletteColumns
+        let paletteHeight = showsTints ? CGFloat(paletteRows * 28 + (paletteRows - 1) * 4 + 8) : 0
+        return CGSize(width: width(in: screen) + 2 * transitionInset,
+                      height: 58 + paletteHeight + rowsHeight(count: count, screen: screen, showsTints: showsTints))
+    }
+}
+
+private struct ActiveBubbleFrame: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
+struct BubbleView: View {
+    @ObservedObject var model: BubbleModel
+    let screenSize: CGSize
+    var isSidePopover = false
+    var sideProjectID: String?
+    var onActiveBubbleFrame: ((CGRect?) -> Void)?
+    var onRailDrag: ((RailDrag, CGPoint) -> Void)?
+
+    private let palette: [Color] = [
+        Color(red: 0.39, green: 0.36, blue: 0.81), Color(red: 0.11, green: 0.49, blue: 0.44),
+        Color(red: 0.61, green: 0.27, blue: 0.39), Color(red: 0.27, green: 0.42, blue: 0.70),
+        Color(red: 0.52, green: 0.35, blue: 0.17), Color(red: 0.33, green: 0.37, blue: 0.52),
+    ]
+    private let amber = Color(red: 1, green: 0.73, blue: 0.39)
+    private let ink = Color(red: 0.10, green: 0.12, blue: 0.16)
+
+    private var drawerRows: [ConversationRow] { model.hiddenRows }
+    private var maxHeight: CGFloat { max(100, screenSize.height - 44) }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 7) {
+            if isSidePopover {
+                sidePopover
+            } else {
+                side
+            }
+        }
+        .padding(isSidePopover ? 0 : 9)
+        .padding(.horizontal, isSidePopover ? SideCardLayout.transitionInset : 0)
+        .fixedSize()
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var side: some View {
+        let status = connectionStatus
+        let accessoryHeight: CGFloat = status != nil ? 36 : 0
+        let bubbleSize: CGFloat = 38 * 1.3
+        let rowSize = bubbleSize + 6
+        let gripHeight: CGFloat = onRailDrag != nil && !model.projects.isEmpty ? 21 : 0
+        let railHeight = min(maxHeight - accessoryHeight - gripHeight, CGFloat(model.projects.count) * (rowSize + 5) + 5)
+        return VStack(spacing: 4) {
+            if let onRailDrag, !model.projects.isEmpty {
+                RailGripLabel(height: gripHeight - 4, onDrag: onRailDrag)
+            }
+            if let status {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(amber)
+                    .help(status).accessibilityLabel(status)
+                    .frame(height: 32)
+            }
+            if !model.projects.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 5) {
+                            ForEach(model.projects) { project in
+                                GeometryReader { geometry in
+                                    let row = geometry.frame(in: .named("project-rail"))
+                                    let offset = model.railPosition?.docked == false
+                                        ? max(0, row.minY) + gripHeight + accessoryHeight
+                                        : max(0, railHeight - row.maxY)
+                                    Button {
+                                        if model.requestCount(for: project.id) > 0 {
+                                            model.showRequest(project.id)
+                                        } else if model.requestProject == nil {
+                                            model.showSideProject(project.id, offset: offset)
+                                            model.toggleSideColors()
+                                        }
+                                    } label: {
+                                        identity(project, size: bubbleSize, showBadge: true, tint: model.tints[project.id])
+                                            .padding(3)
+                                            .overlay {
+                                                if (model.requestProject ?? model.selectedProject) == project.id {
+                                                    RoundedRectangle(cornerRadius: 13)
+                                                        .strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
+                                                }
+                                            }
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(project.name), \(waiting(project)) en attente")
+                                    .accessibilityValue(project.isRunning ? "Agent en cours" : "")
+                                    .accessibilityHint(model.requestCount(for: project.id) > 0 ? "Ouvrir les demandes" : "Personnaliser la bulle")
+                                    .background {
+                                        HoverRegion { inside in
+                                            model.sideBubbleHover(project.id, inside: inside, offset: offset)
+                                        }
+                                    }
+                                    .preference(key: ActiveBubbleFrame.self, value: model.requestProject == project.id
+                                                ? geometry.frame(in: .global) : nil)
+                                }.frame(width: rowSize, height: rowSize).id(project.id)
+                            }
+                        }.padding(5)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(width: rowSize + 12, height: railHeight)
+                    .coordinateSpace(name: "project-rail")
+                    .onReceive(model.$requestProject.removeDuplicates()) { id in
+                        if let id { DispatchQueue.main.async { proxy.scrollTo(id) } }
+                    }
+                    .onPreferenceChange(ActiveBubbleFrame.self) { onActiveBubbleFrame?($0) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var sidePopover: some View {
+        let width = SideCardLayout.width(in: screenSize)
+        if model.drawer == .hidden {
+            drawer(width: width)
+        } else if let project = model.projects.first(where: { $0.id == sideProjectID }) ?? model.closingSideProject {
+            projectCard(project, width: width, allowsTint: true)
+                .background { HoverRegion(onChange: model.sideCardHover) }
+        }
+    }
+
+    private var connectionStatus: String? {
+        if !model.snapshot.online { return "Paseo indisponible" }
+        if model.snapshot.partial { return "Affichage de Paseo indisponible" }
+        return nil
+    }
+
+    private func waiting(_ project: Project) -> Int {
+        let count = model.requestCount(for: project.id)
+        return count > 0 ? count : project.waiting
+    }
+
+    private func projectCard(_ project: Project, width: CGFloat, allowsTint: Bool = false) -> some View {
+        let conversations = model.visible(project)
+        let showsTints = allowsTint && model.sideColorsOpen
+        let rowsHeight = SideCardLayout.rowsHeight(count: conversations.count, screen: screenSize, showsTints: showsTints)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if allowsTint {
+                    Button(action: model.toggleSideColors) {
+                        identity(project, size: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Personnaliser la bulle")
+                    .accessibilityLabel("Personnaliser la bulle")
+                } else {
+                    identity(project, size: 30)
+                }
+                Text(project.name).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Spacer(minLength: 4)
+                if waiting(project) > 0 { badge(waiting(project)) }
+            }
+            if showsTints { tintPicker(for: project) }
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(conversations) { item in conversationRow(item) }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: rowsHeight)
+        }
+        .padding(10)
+        .frame(width: width)
+        .background { surface(15) }
+    }
+
+    private func tintPicker(for project: Project) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(25), spacing: 4), count: SideCardLayout.paletteColumns),
+                  alignment: .leading, spacing: 4) {
+            iconButton("arrow.uturn.backward", label: "Couleur par défaut", selected: model.tints[project.id] == nil) {
+                model.setTint(nil, for: project)
+            }
+            ForEach(BubbleTint.allCases, id: \.self) { tint in
+                Button {
+                    model.setTint(tint, for: project)
+                } label: {
+                    Circle().fill(tintColor(tint))
+                        .frame(width: 19, height: 19)
+                        .padding(2)
+                        .frame(width: 25, height: 28)
+                        .overlay {
+                            if model.tints[project.id] == tint {
+                                Circle().strokeBorder(.white, lineWidth: 1.5).frame(width: 23, height: 23)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .help(tint.style.title).accessibilityLabel(tint.style.title)
+            }
+        }
+    }
+
+    private func tintColor(_ tint: BubbleTint) -> Color {
+        let (red, green, blue) = tint.rgb
+        return Color(red: red, green: green, blue: blue)
+    }
+
+    private func tintTextColor(_ tint: BubbleTint?) -> Color {
+        guard let tint else { return .white }
+        let (red, green, blue) = tint.rgb
+        return red * 0.21 + green * 0.72 + blue * 0.07 > 0.63 ? ink : .white
+    }
+
+    private func drawer(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Masquées")
+                    .font(.system(size: 13, weight: .bold)).padding(3)
+                Spacer()
+                iconButton("xmark", label: "Fermer") {
+                    if let drawer = model.drawer { model.toggleDrawer(drawer) }
+                }
+            }
+            if drawerRows.isEmpty {
+                empty("Aucune conversation masquée")
+                    .padding(4)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(drawerRows) { row in
+                            conversationRow(row.conversation, subtitle: row.project.name, restoring: true)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: min(maxHeight - 100, CGFloat(drawerRows.count) * 40))
+            }
+        }.padding(10).frame(width: width, alignment: .leading).background { surface(15) }
+    }
+
+    private func conversationRow(_ item: Conversation, subtitle: String? = nil, restoring: Bool = false) -> some View {
+        let stateLabel: String = switch item.state {
+        case .waiting: "En attente"
+        case .running: "En cours"
+        case .paused: "En pause"
+        }
+        let color: Color = switch item.state {
+        case .waiting: amber
+        case .running: .mint
+        case .paused: .white.opacity(0.42)
+        }
+
+        return HStack(spacing: 5) {
+            Button {
+                if restoring { model.restore(item) } else { model.open(item) }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.system(size: 11, weight: .semibold))
+                        Text(subtitle ?? stateLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.66))
+                    }.lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(item.title)
+            if restoring || item.state == .paused {
+                iconButton(restoring ? "eye" : "eye.slash", label: restoring ? "Réafficher" : "Masquer") {
+                    if restoring { model.restore(item) } else { model.hide(item) }
+                }
+            }
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 36)
+        .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func identity(_ project: Project, size: CGFloat, showBadge: Bool = false, tint: BubbleTint? = nil) -> some View {
+        Group {
+            if let emoji = project.asset?.emoji {
+                Text(emoji).font(.system(size: size * 0.78))
+            } else if let data = project.asset?.data, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().scaledToFit().padding(tint == nil ? 0 : 4)
+            } else {
+                Text(project.initials)
+                    .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
+                    .foregroundStyle(tintTextColor(tint))
+                    .frame(width: size, height: size)
+                    .background(tint == nil ? palette[project.colorIndex] : .clear,
+                                in: RoundedRectangle(cornerRadius: size * 0.28))
+            }
+        }
+        .frame(width: size, height: size)
+        .background {
+            if let tint {
+                RoundedRectangle(cornerRadius: size * 0.28).fill(tintColor(tint))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showBadge && waiting(project) > 0 { badge(waiting(project)).offset(x: 4, y: -3) }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if showBadge && project.isRunning {
+                ActivityBars()
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 3)
+                    .background(ink, in: RoundedRectangle(cornerRadius: 5))
+                    .offset(x: -2, y: 6)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func badge(_ count: Int) -> some View {
+        Text(String(count))
+            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
+            .foregroundStyle(ink)
+            .background(amber, in: Capsule())
+    }
+
+    private func iconButton(_ symbol: String, label: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .foregroundStyle(.white.opacity(selected ? 1 : 0.65))
+                .background(.white.opacity(selected ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain).accessibilityLabel(label).help(label)
+    }
+
+    private func empty(_ label: String) -> some View {
+        Text(label).font(.system(size: 11)).foregroundStyle(.white.opacity(0.67))
+    }
+
+    private func surface(_ corner: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: corner)
+            .fill(ink.opacity(0.98))
+            .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
+    }
+}
+
+struct HoverRegion: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView { TrackingView() }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class TrackingView: NSView {
+        var onChange: (Bool) -> Void = { _ in }
+        init() {
+            super.init(frame: .zero)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways],
+                                          owner: self, userInfo: nil))
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func mouseEntered(with event: NSEvent) { onChange(true) }
+        override func mouseExited(with event: NSEvent) { onChange(false) }
+    }
+}
+
+struct ActivityBars: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: 2.5) {
+                ForEach(0..<3) { index in
+                    Capsule()
+                        .fill(.yellow)
+                        .frame(width: 3, height: 11)
+                        .scaleEffect(x: 1, y: Self.scale(for: index, at: time, reduceMotion: reduceMotion),
+                                     anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    static func scale(for index: Int, at time: TimeInterval, reduceMotion: Bool) -> CGFloat {
+        if reduceMotion { return [0.55, 1, 0.75][index] }
+        let phase = time.truncatingRemainder(dividingBy: 2.3) / 2.3 - Double(index) * 0.21
+        return 0.72 + 0.27 * cos(phase * 2 * .pi)
+    }
+}
+
+private struct RailGripLabel: View {
+    let height: CGFloat
+    let onDrag: (RailDrag, CGPoint) -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.75))
+            .frame(width: 32, height: height)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(.black.opacity(0.8))
+                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
+            }
+            .opacity(hovered ? 1 : 0)
+            .background(.black.opacity(0.012))
+            .overlay { RailGrip(onDrag: onDrag, onHover: { hovered = $0 }) }
+            .accessibilityLabel("Déplacer les bulles")
+    }
+}
+
+struct RailGrip: NSViewRepresentable {
+    let onDrag: (RailDrag, CGPoint) -> Void
+    let onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> GripView { GripView() }
+    func updateNSView(_ view: GripView, context: Context) {
+        view.onDrag = onDrag
+        view.onHover = onHover
+    }
+
+    final class GripView: NSView {
+        var onDrag: (RailDrag, CGPoint) -> Void = { _, _ in }
+        var onHover: (Bool) -> Void = { _ in }
+        private var start: CGPoint?
+        private var dragging = false
+
+        init() {
+            super.init(frame: .zero)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways],
+                                          owner: self, userInfo: nil))
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func mouseEntered(with event: NSEvent) { onHover(true) }
+        override func mouseExited(with event: NSEvent) { onHover(false) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+        override func mouseDown(with event: NSEvent) {
+            start = window?.convertPoint(toScreen: event.locationInWindow)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start, let point = window?.convertPoint(toScreen: event.locationInWindow) else { return }
+            if !dragging {
+                guard hypot(point.x - start.x, point.y - start.y) >= 3 else { return }
+                dragging = true
+                onDrag(.start, start)
+            }
+            onDrag(.move, point)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            defer {
+                start = nil
+                dragging = false
+            }
+            if dragging, let point = window?.convertPoint(toScreen: event.locationInWindow) {
+                onDrag(.finish, point)
+            }
+        }
+    }
+}

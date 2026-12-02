@@ -1098,7 +1098,7 @@ async function bootstrap(): Promise<void> {
   registerDialogHandlers();
   registerNotificationHandlers();
   localUpdate = LOCAL_BUILD_ID ? registerLocalUpdate(LOCAL_BUILD_ID) : null;
-  agentWidget = registerAgentWidget(localUpdate);
+  agentWidget = registerAgentWidget(localUpdate, receiveAgentNavigation);
   const openExternalUrl = createExternalUrlOpener({ open: shell.openExternal });
   ipcMain.handle("paseo:opener:openUrl", (_event, value: unknown) => openExternalUrl(value));
   const openDirectory = createDirectoryOpener(shell);

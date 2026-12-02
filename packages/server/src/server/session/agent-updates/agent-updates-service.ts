@@ -1,4 +1,5 @@
 import type pino from "pino";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import type {
   AgentSnapshotPayload,
   ProjectPlacementPayload,
@@ -124,6 +125,8 @@ export function matchesAgentUpdatesFilter(input: {
   filter?: AgentUpdatesFilter;
 }): boolean {
   const { agent, project, filter } = input;
+
+  if (isCoachAgent(agent)) return false;
 
   if (filter?.labels) {
     const matchesLabels = Object.entries(filter.labels).every(

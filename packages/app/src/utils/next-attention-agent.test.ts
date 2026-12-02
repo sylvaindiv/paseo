@@ -101,4 +101,16 @@ describe("nextAttentionAgent", () => {
     expect(pick([error, permission], { serverId: "h1", agentId: "other" })?.id).toBe("permission");
     expect(pick([permission], { serverId: "h1", agentId: "permission" })).toBeNull();
   });
+
+  it("skips coach replies and permissions while preserving ordinary conversations named Coach", () => {
+    const agents = [
+      agent("coach", "finished", 0, {
+        labels: { "projets.coach": "coach" },
+        pendingPermissions: [{ id: "request" }],
+      }),
+      agent("ordinary", "finished", 1, { title: "Coach" }),
+    ];
+    expect(pick(agents, { serverId: "h1", agentId: "other" })?.id).toBe("ordinary");
+    expect(pick(agents, { serverId: "h1", agentId: "ordinary" })).toBeNull();
+  });
 });

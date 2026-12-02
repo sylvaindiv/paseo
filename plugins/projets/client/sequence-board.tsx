@@ -15,7 +15,6 @@ import type { SequenceRequest, SequenceRow } from "../shared/sequence.js";
 import { useSequence, useSequenceActivity } from "./use-sequence.js";
 import { SequenceDispatch } from "./sequence-dispatch.js";
 import { SequenceProjectAssociation } from "./sequence-association.js";
-import { CoachPanel } from "./coach-panel.js";
 import { SequenceImage } from "./sequence-image.js";
 import Markdown from "react-markdown";
 
@@ -56,7 +55,6 @@ export function SequenceBoard({ host, layout, theme, navigation }: PluginScreenP
   const agents = useSequenceActivity(host.id);
   const [selection, choose] = useState<{ project: string; task?: string }>();
   const [error, setError] = useState("");
-  const [coach, showCoach] = useState(false);
   const colors = { ...theme.colors, accent: sequenceBlue };
   const web = layout.platform === "web";
   const [reduceMotion, setReduceMotion] = useState(true);
@@ -146,15 +144,6 @@ export function SequenceBoard({ host, layout, theme, navigation }: PluginScreenP
       color={colors.foreground}
     />
   );
-  const coachPanel = coach && (
-    <CoachPanel
-      key={host.id}
-      hostId={host.id}
-      web={web}
-      colors={colors}
-      close={() => showCoach(false)}
-    />
-  );
   const details = (
     <Modal
       open={Boolean(selection)}
@@ -186,14 +175,6 @@ export function SequenceBoard({ host, layout, theme, navigation }: PluginScreenP
   if (!web)
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => showCoach(true)}
-          style={{ padding: 16 }}
-        >
-          <Text style={{ color: colors.accent }}>Coach</Text>
-        </Pressable>
-        {coachPanel}
         {message && (
           <Text accessibilityRole="alert" style={{ color: colors.foreground, padding: 12 }}>
             {message}
@@ -242,12 +223,6 @@ export function SequenceBoard({ host, layout, theme, navigation }: PluginScreenP
       }
     >
       <style>{style}</style>
-      <div className="sequenceCoachToolbar">
-        <button type="button" onClick={() => showCoach(true)}>
-          Coach
-        </button>
-      </div>
-      {coachPanel}
       {message && (
         <p className="sequenceMessage" role="alert">
           {message}
@@ -694,7 +669,5 @@ const style = `
 .sequenceNote p{margin:0;white-space:pre-wrap}.sequenceNote p+p{margin-top:.45em}.sequenceNote a{color:var(--sequence-accent)}.sequenceNote ul,.sequenceNote ol{margin:0;padding-left:1.2em}.sequenceNote blockquote{margin:0;padding-left:.5em;border-inline-start:2px solid #8885}
 .sequencePicker{position:absolute;z-index:2;top:30px;right:7px;width:min(310px,calc(100% - 14px));padding:9px;box-sizing:border-box;border:1px solid #8886;border-radius:8px;background:var(--sequence-surface);box-shadow:0 7px 22px #0003}
 .sequencePicker>div{display:flex;flex-direction:column;max-height:220px;overflow:auto;gap:7px;padding-bottom:6px}.sequencePicker label{display:flex;align-items:flex-start;gap:4px}
-.sequenceCoachToolbar{display:flex;justify-content:flex-end;padding:10px 24px 0}
-.sequenceCoachToolbar button{font:inherit;color:var(--sequence-accent);border:1px solid currentColor;border-radius:7px;padding:5px 12px;background:transparent;cursor:pointer}
 .sequenceMessage{margin:12px 32px;color:inherit;opacity:.72}
 `;

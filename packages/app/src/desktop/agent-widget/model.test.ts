@@ -18,6 +18,43 @@ const plan: AgentPermissionRequest = {
   actions: [{ id: "implement", label: "Implement", behavior: "allow", variant: "primary" }],
 };
 describe("desktop agent widget", () => {
+  it("uses the conversation model and thinking level in the widget request", () => {
+    const item = projectWidgetRequest({
+      serverId: "host",
+      agentId: "agent",
+      request: plan,
+      agentTitle: "Planner",
+      workspace: "Paseo",
+      agent: {
+        provider: "codex",
+        model: "configured",
+        thinkingOptionId: "medium",
+        runtimeInfo: {
+          provider: "codex",
+          sessionId: null,
+          model: "gpt-6.2-sol",
+          thinkingOptionId: "high",
+        },
+      },
+      providers: [
+        {
+          provider: "codex",
+          status: "ready",
+          enabled: true,
+          models: [
+            {
+              provider: "codex",
+              id: "gpt-6.2-sol",
+              label: "GPT-6.2-Sol",
+              thinkingOptions: [{ id: "high", label: "High" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(WidgetRequestSchema.parse(item).modelLabel).toBe("6.2 Sol - High");
+  });
+
   it("uses the workspace title, including renames, and falls back to its name", () => {
     expect(projectWidgetWorkspaceTitle({ title: "Renamed", name: "generated-name" })).toBe(
       "Renamed",

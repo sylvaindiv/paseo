@@ -1,12 +1,14 @@
 import type {
   AgentPermissionRequest,
   AgentPermissionResponse,
+  ProviderSnapshotEntry,
 } from "@getpaseo/protocol/agent-types";
 import type { AgentProfile } from "@getpaseo/protocol/agent-profile";
 import type { WidgetAction, WidgetRequest } from "@getpaseo/protocol/desktop-agent-widget";
 import type { HostProjectListItem } from "@/projects/host-projects";
 import type { ProjectIconRenderData } from "@/projects/icons";
-import type { WorkspaceDescriptor } from "@/stores/session-store";
+import { resolveAgentModelSelection } from "@/composer/agent-controls/utils";
+import type { Agent, WorkspaceDescriptor } from "@/stores/session-store";
 import { deriveIdentityColorName, identityColor } from "@/styles/identity-colors";
 import { createMarkdownParser } from "@/utils/markdown-parser";
 import {
@@ -14,6 +16,26 @@ import {
   buildQuestionFormAnswers,
   parseQuestionFormQuestions,
 } from "@/components/question-form-card-core";
+
+type WidgetModelAgent = Pick<Agent, "provider" | "model" | "thinkingOptionId" | "runtimeInfo">;
+
+function projectWidgetModelLabel({ agent, providers, request }: RequestInput): string | undefined {
+  if (request.kind !== "plan" || !agent) return undefined;
+  const selection = resolveAgentModelSelection({
+    models: providers?.find((entry) => entry.provider === agent.provider)?.models ?? null,
+    runtimeModelId: agent.runtimeInfo?.model,
+    configuredModelId: agent.model,
+    runtimeThinkingOptionId: agent.runtimeInfo?.thinkingOptionId,
+    explicitThinkingOptionId: agent.thinkingOptionId ?? agent.runtimeInfo?.thinkingOptionId,
+  });
+  if (!selection.activeModelId) return undefined;
+  const modelLabel = selection.displayModel.replace(
+    /^GPT-(\d+(?:\.\d+)?)-(Astra|Luna|Sol)$/i,
+    (_, version: string, family: string) =>
+      `${version} ${family[0].toUpperCase()}${family.slice(1).toLowerCase()}`,
+  );
+  return selection.selectedThinkingId ? `${modelLabel} - ${selection.displayThinking}` : modelLabel;
+}
 
 export function projectWidgetWorkspaceTitle(
   workspace: Pick<WorkspaceDescriptor, "title" | "name"> | undefined,
@@ -44,8 +66,11 @@ interface RequestInput {
   serverId: string;
   agentId: string;
   request: AgentPermissionRequest;
+  projectId?: string;
   project?: WidgetRequest["project"];
   agentTitle: string;
+  agent?: WidgetModelAgent;
+  providers?: ProviderSnapshotEntry[];
   workspace: string;
   workspaceId?: string;
   workspaceTitle?: string;
@@ -84,7 +109,9 @@ export function projectWidgetRequest(input: RequestInput): WidgetRequest | null 
       ?.filter((profile) => profile.showInHandoff !== false)
       .map(({ id, name }) => ({ id, name })),
     project: input.project,
+    projectId: input.projectId,
     agentTitle,
+    modelLabel: projectWidgetModelLabel(input),
     workspace,
     kind: request.kind,
     title: request.title ?? "",

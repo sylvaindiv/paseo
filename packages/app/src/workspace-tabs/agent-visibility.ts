@@ -1,4 +1,5 @@
 import type { Agent } from "@/stores/session-store";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import type { WorkspaceTabSnapshot } from "@/stores/workspace-layout-actions";
 import { isWorkspaceRootAgent } from "@/subagents/policies";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
@@ -33,7 +34,7 @@ export function deriveWorkspaceAgentVisibility(input: {
     ...(sessionAgents?.entries() ?? []),
   ]);
   for (const agent of sessionAgents?.values() ?? []) {
-    if (!agentBelongsToWorkspace(agent, workspaceId)) {
+    if (isCoachAgent(agent) || !agentBelongsToWorkspace(agent, workspaceId)) {
       continue;
     }
     if (!agent.archivedAt) {

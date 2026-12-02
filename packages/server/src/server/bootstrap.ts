@@ -138,6 +138,7 @@ import type { RequestedSpeechProviders } from "./speech/speech-types.js";
 import { createSpeechService } from "./speech/speech-runtime.js";
 import { AgentManager } from "./agent/agent-manager.js";
 import { AgentStorage } from "./agent/agent-storage.js";
+import { hasStoredHandoffAttention } from "./agent/handoff-attention.js";
 import { attachAgentStoragePersistence } from "./persistence-hooks.js";
 import { createAgentMcpServer } from "./agent/mcp-server.js";
 import {
@@ -1024,6 +1025,20 @@ export async function createPaseoDaemon(
     agentStorage,
   );
   await agentStorage.initialize();
+  await Promise.all(
+    (await agentStorage.list()).filter(hasStoredHandoffAttention).map((record) =>
+      agentStorage
+        .upsert({
+          ...record,
+          requiresAttention: false,
+          attentionReason: null,
+          attentionTimestamp: null,
+        })
+        .catch((err) =>
+          logger.warn({ err, agentId: record.id }, "Handoff attention recovery failed"),
+        ),
+    ),
+  );
   logger.info({ elapsed: elapsed() }, "Agent storage initialized");
   await bootstrapWorkspaceRegistries({
     serverId,

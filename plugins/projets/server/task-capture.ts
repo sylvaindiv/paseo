@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
 import type { PluginServerContext, PluginHandlerContext } from "@getpaseo/plugin/server";
+import { COACH_AGENT_LABEL } from "@getpaseo/protocol/agent-labels";
 import {
   captureInstructions,
   captureProfile,
@@ -48,7 +49,7 @@ export function registerTaskCapture(server: PluginServerContext) {
       idempotencyKey: id,
       title,
       launchProfileId: profile.id,
-      labels: { [title === "Coach" ? "projets.coach" : "projets.capture"]: id },
+      labels: { [title === "Coach" ? COACH_AGENT_LABEL : "projets.capture"]: id },
       config: {
         provider: profile.provider + "/" + model,
         modeId: "modeId" in profile ? profile.modeId : undefined,

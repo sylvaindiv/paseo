@@ -3,7 +3,7 @@ import type { AgentAttachment, FirstAgentContext } from "@getpaseo/protocol/mess
 
 import { toStoredAgentRecord } from "./agent/agent-projections.js";
 import { isSystemInjectedEnvelope } from "./agent/agent-prompt.js";
-import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
+import { isCoachAgent, isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import { buildAgentBranchNameSeed } from "./agent/prompt-attachments.js";
 import { readPaseoWorktreeMetadata } from "../utils/worktree-metadata.js";
 import type { StoredAgentRecord } from "./agent/agent-storage.js";
@@ -65,6 +65,7 @@ export class WorkspaceAutoName {
     if (
       !agent?.workspaceId ||
       agent.internal ||
+      isCoachAgent(agent) ||
       isDelegatedAgent(agent) ||
       this.firstPrompts.has(agentId)
     )
@@ -100,7 +101,8 @@ export class WorkspaceAutoName {
         )
           return;
         const agent = this.agentManager.getAgent(event.agentId);
-        if (!agent?.workspaceId || agent.internal || isDelegatedAgent(agent)) return;
+        if (!agent?.workspaceId || agent.internal || isCoachAgent(agent) || isDelegatedAgent(agent))
+          return;
         void this.scheduleFromFirstAgent(agent.workspaceId).catch((err) => {
           this.logger.warn(
             { err, workspaceId: agent.workspaceId },
@@ -176,7 +178,11 @@ export class WorkspaceAutoName {
     for (const agent of this.agentManager.listAgents())
       records.set(agent.id, toStoredAgentRecord(agent));
     const agents = [...records.values()].filter(
-      (agent) => agent.workspaceId === workspaceId && !agent.internal && !isDelegatedAgent(agent),
+      (agent) =>
+        agent.workspaceId === workspaceId &&
+        !agent.internal &&
+        !isCoachAgent(agent) &&
+        !isDelegatedAgent(agent),
     );
     agents.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     return agents[0];
