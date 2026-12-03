@@ -58,7 +58,10 @@ export function connectProjectBubbles(
       sent = "";
       if (!stopped) callbacks.placement(null);
     });
-    createInterface({ input: connection }).on("line", (line) => {
+    const reader = createInterface({ input: connection });
+    // Readline re-emits socket errors. The socket's close handler resets the placement.
+    reader.on("error", () => {});
+    reader.on("line", (line) => {
       try {
         const result = inbound.safeParse(JSON.parse(line));
         if (!result.success) return;
