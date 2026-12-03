@@ -3,7 +3,6 @@ import {
   collectAllTabs,
   createWorkspaceLayoutWithExplorerSidebar,
   DEFAULT_PANE_ID,
-  findPaneContainingTab,
   resolveExplorerSidebarPaneId,
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
@@ -65,7 +64,7 @@ export function openComposerChanges(input: OpenWorkspaceChangesInput): string | 
 
 /** Opens the workspace pull request at its semantic destination. */
 export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): string | null {
-  if (usesCompactExplorerSidebar(input) || input.destination === "explorer") {
+  if (usesCompactExplorerSidebar(input)) {
     openExplorerView(input, "pr");
     return null;
   }
@@ -73,7 +72,7 @@ export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): 
     isCompact: input.isCompact,
     workspaceKey: input.workspaceKey,
     target: { kind: "pull_request" },
-    location: input.destination,
+    location: input.destination === "side" ? "side" : "main",
   });
 }
 
@@ -96,27 +95,14 @@ export function autoOpenWorkspacePullRequest(input: {
       layout,
       store.explorerSidebarPaneIdByWorkspace[workspaceKey],
     );
-    let paneId = explorerPaneId;
-    if (input.destination === "side") {
-      paneId = store.ensureSidePane(workspaceKey, { focus: false });
-    } else if (input.destination === "main") {
-      const panes = collectAllPanes(layout.root);
-      const mainPane =
-        panes.find((pane) => pane.id === DEFAULT_PANE_ID) ??
-        panes.find((pane) => pane.id !== explorerPaneId && !pane.hidden);
-      paneId = mainPane?.id ?? null;
-    }
-    const changes =
-      input.destination === "explorer"
-        ? collectAllTabs(layout.root).find(
-            (tab) =>
-              tab.target.kind === "changes_tree" &&
-              findPaneContainingTab(layout.root, tab.tabId)?.id === paneId,
-          )
-        : undefined;
-    return {
-      placement: paneId ? { mode: "prefer", paneId } : undefined,
-      insertionPosition: changes ? { afterTabId: changes.tabId } : undefined,
-    };
+    const panes = collectAllPanes(layout.root);
+    const paneId =
+      input.destination === "side"
+        ? store.ensureSidePane(workspaceKey, { focus: false })
+        : (
+            panes.find((pane) => pane.id === DEFAULT_PANE_ID) ??
+            panes.find((pane) => pane.id !== explorerPaneId && !pane.hidden)
+          )?.id;
+    return { placement: paneId ? { mode: "prefer", paneId } : undefined };
   });
 }

@@ -7,7 +7,14 @@ import { createValidatedPersistStorage } from "@/storage/validated-persist-stora
 interface ExplorerTerminalState {
   byWorkspace: Record<
     string,
-    { shellId?: string; scriptId?: string; selected: "shell" | "script"; height: number }
+    {
+      shellId?: string;
+      extraShellIds?: string[];
+      selectedShellId?: string;
+      scriptId?: string;
+      selected: "shell" | "script";
+      height: number;
+    }
   >;
   pendingByWorkspace: Record<string, number>;
   setPending: (workspaceKey: string, pending: boolean) => void;
@@ -22,6 +29,8 @@ const schema = z.strictObject({
     z.string(),
     z.strictObject({
       shellId: z.string().optional(),
+      extraShellIds: z.array(z.string()).optional(),
+      selectedShellId: z.string().optional(),
       scriptId: z.string().optional(),
       selected: z.enum(["shell", "script"]),
       height: z.number().min(0.15).max(0.85),
@@ -33,7 +42,9 @@ export function excludeExplorerTerminals(
   ids: string[],
   saved?: ExplorerTerminalState["byWorkspace"][string],
 ): string[] {
-  return ids.filter((id) => id !== saved?.shellId && id !== saved?.scriptId);
+  return ids.filter(
+    (id) => id !== saved?.shellId && id !== saved?.scriptId && !saved?.extraShellIds?.includes(id),
+  );
 }
 
 export function createExplorerTerminalStore(storage: StateStorage) {

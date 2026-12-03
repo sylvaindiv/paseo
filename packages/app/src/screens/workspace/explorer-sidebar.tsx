@@ -1,17 +1,14 @@
 import { useCallback, useMemo, type ReactNode } from "react";
-import { View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
+import { FileDiff, Files } from "lucide-react-native";
+import { useTranslation } from "react-i18next";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { RetainedPanel } from "@/components/retained-panel";
 import { ExplorerTerminalDock } from "@/screens/workspace/explorer-terminal-dock";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
-import type { TabDropPreview } from "@/components/split-container-tab-drop-preview";
 import { WorkspacePanelHost } from "@/screens/workspace/workspace-panel-host";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
-import {
-  WorkspaceDesktopTabsRow,
-  type WorkspaceDesktopTabRowItem,
-  type WorkspaceDesktopTabsRowProps,
-} from "@/screens/workspace/workspace-desktop-tabs-row";
+import type { Theme } from "@/styles/theme";
 import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pane-content";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { SplitPane } from "@/stores/workspace-layout-store";
@@ -19,34 +16,17 @@ import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 
-interface ExplorerSidebarDockProps extends Pick<
-  WorkspaceDesktopTabsRowProps,
-  | "setHoveredCloseTabKey"
-  | "onCopyResumeCommand"
-  | "onCopyAgentId"
-  | "onCopyTerminalId"
-  | "onCopyFilePath"
-  | "onReloadAgent"
-  | "onRenameTab"
-  | "onCreateNewTab"
-  | "onExitFocusMode"
-> {
-  hoveredCloseTabKey: string | null;
-  onCloseTabsToLeft: (tabId: string, tabs: WorkspaceTabDescriptor[]) => Promise<void> | void;
-  onCloseTabsToRight: (tabId: string, tabs: WorkspaceTabDescriptor[]) => Promise<void> | void;
-  onCloseOtherTabs: (tabId: string, tabs: WorkspaceTabDescriptor[]) => Promise<void> | void;
+const FilesIcon = withUnistyles(Files);
+const ChangesIcon = withUnistyles(FileDiff);
+
+interface ExplorerSidebarDockProps {
   workspaceKey: string;
   pane: SplitPane;
   uiTabs: WorkspaceTab[];
   normalizedServerId: string;
   normalizedWorkspaceId: string;
   isWorkspaceFocused: boolean;
-  closingTabIds: Set<string>;
-  activeDragTabId: string | null;
-  tabDropPreview: TabDropPreview | null;
   onSelectTab: (paneId: string, tabId: string) => void;
-  onCloseTab: (tabId: string) => Promise<void> | void;
-  onReorderTabsInPane: (paneId: string, tabIds: string[]) => void;
   buildPaneContentModel: (input: {
     paneId: string;
     tab: WorkspaceTabDescriptor;
@@ -63,25 +43,7 @@ export function ExplorerSidebarDock({
   normalizedServerId,
   normalizedWorkspaceId,
   isWorkspaceFocused,
-  closingTabIds,
-  activeDragTabId,
-  tabDropPreview,
   onSelectTab,
-  onCloseTab,
-  onCreateNewTab,
-  hoveredCloseTabKey,
-  setHoveredCloseTabKey,
-  onCopyResumeCommand,
-  onCopyAgentId,
-  onCopyTerminalId,
-  onCopyFilePath,
-  onReloadAgent,
-  onRenameTab,
-  onCloseTabsToLeft,
-  onCloseTabsToRight,
-  onCloseOtherTabs,
-  onExitFocusMode,
-  onReorderTabsInPane,
   buildPaneContentModel,
   headerAction,
   onOpenWorkspaceFile,
@@ -89,81 +51,25 @@ export function ExplorerSidebarDock({
   const paneState = useMemo(() => deriveWorkspacePaneState({ pane, tabs: uiTabs }), [pane, uiTabs]);
   const tabs = useMemo(() => paneState.tabs.map((tab) => tab.descriptor), [paneState.tabs]);
   const activeTabId = paneState.activeTabId;
-  const tabItems = useMemo<WorkspaceDesktopTabRowItem[]>(
-    () =>
-      tabs.map((tab) => ({
-        tab,
-        isActive: tab.tabId === activeTabId,
-        isCloseHovered: hoveredCloseTabKey === tab.key,
-        isClosingTab: closingTabIds.has(tab.tabId),
-      })),
-    [activeTabId, closingTabIds, hoveredCloseTabKey, tabs],
-  );
   const handleSelectTab = useCallback(
     (tabId: string) => onSelectTab(pane.id, tabId),
     [onSelectTab, pane.id],
   );
-  const handleReorderTabs = useCallback(
-    (nextTabs: WorkspaceTabDescriptor[]) => {
-      onReorderTabsInPane(
-        pane.id,
-        nextTabs.map((tab) => tab.tabId),
-      );
-    },
-    [onReorderTabsInPane, pane.id],
-  );
-
-  const handleCloseTabsToLeft = useCallback(
-    (tabId: string) => onCloseTabsToLeft(tabId, tabs),
-    [onCloseTabsToLeft, tabs],
-  );
-  const handleCloseTabsToRight = useCallback(
-    (tabId: string) => onCloseTabsToRight(tabId, tabs),
-    [onCloseTabsToRight, tabs],
-  );
-  const handleCloseOtherTabs = useCallback(
-    (tabId: string) => onCloseOtherTabs(tabId, tabs),
-    [onCloseOtherTabs, tabs],
-  );
-
   return (
     <RetainedPanel active>
       <WindowChromeRegion corners="top-right">
         <View style={styles.dock} testID="workspace-explorer-sidebar">
           <WindowChromeSafeArea placement="inline" style={styles.tabRail}>
             <TitlebarDragRegion />
-            <View style={styles.tabRow}>
-              <WorkspaceDesktopTabsRow
-                host="explorer"
-                launchPurpose="supporting"
-                isFocused={isWorkspaceFocused}
-                ownsKeyboardShortcuts={false}
-                setHoveredCloseTabKey={setHoveredCloseTabKey}
-                onCopyResumeCommand={onCopyResumeCommand}
-                onCopyAgentId={onCopyAgentId}
-                onCopyTerminalId={onCopyTerminalId}
-                onCopyFilePath={onCopyFilePath}
-                onReloadAgent={onReloadAgent}
-                onRenameTab={onRenameTab}
-                onCloseTabsToLeft={handleCloseTabsToLeft}
-                onCloseTabsToRight={handleCloseTabsToRight}
-                onCloseOtherTabs={handleCloseOtherTabs}
-                focusModeEnabled={false}
-                onExitFocusMode={onExitFocusMode}
-                externalDndContext
-                paneId={pane.id}
-                tabs={tabItems}
-                normalizedServerId={normalizedServerId}
-                normalizedWorkspaceId={normalizedWorkspaceId}
-                activeDragTabId={activeDragTabId}
-                tabDropPreviewIndex={
-                  tabDropPreview?.paneId === pane.id ? tabDropPreview.indicatorIndex : null
-                }
-                onNavigateTab={handleSelectTab}
-                onCloseTab={onCloseTab}
-                onCreateNewTab={onCreateNewTab}
-                onReorderTabs={handleReorderTabs}
-              />
+            <View testID="workspace-tabs-row" style={styles.tabRow}>
+              {tabs.map((tab) => (
+                <ExplorerNavigationTab
+                  key={tab.tabId}
+                  tab={tab}
+                  selected={tab.tabId === activeTabId}
+                  onSelect={handleSelectTab}
+                />
+              ))}
             </View>
             {headerAction ? <View style={styles.headerAction}>{headerAction}</View> : null}
             <View pointerEvents="none" style={styles.tabRailDivider} />
@@ -195,6 +101,48 @@ export function ExplorerSidebarDock({
   );
 }
 
+const foreground = (theme: Theme) => ({ color: theme.colors.foreground });
+const muted = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+
+function ExplorerNavigationTab({
+  tab,
+  selected,
+  onSelect,
+}: {
+  tab: WorkspaceTabDescriptor;
+  selected: boolean;
+  onSelect: (tabId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const isFiles = tab.kind === "files";
+  const Icon = isFiles ? FilesIcon : ChangesIcon;
+  const accessibilityState = useMemo(() => ({ selected }), [selected]);
+  const onPress = useCallback(() => onSelect(tab.tabId), [onSelect, tab.tabId]);
+  const style = useCallback(
+    ({ hovered }: PressableStateCallbackType) => [
+      styles.tab,
+      (hovered || selected) && styles.selectedTab,
+    ],
+    [selected],
+  );
+  const labelStyle = useMemo(() => [styles.tabLabel, selected && styles.selectedLabel], [selected]);
+  return (
+    <Pressable
+      testID={`workspace-tab-${tab.kind}`}
+      accessibilityRole="tab"
+      aria-selected={selected}
+      accessibilityState={accessibilityState}
+      onPress={onPress}
+      style={style}
+    >
+      <Icon size={14} uniProps={selected ? foreground : muted} />
+      <Text numberOfLines={1} style={labelStyle}>
+        {isFiles ? t("panels.files.label") : t("panels.diff.changesLabel")}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
   dock: {
     flex: 1,
@@ -212,7 +160,31 @@ const styles = StyleSheet.create((theme) => ({
   tabRow: {
     flex: 1,
     minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingHorizontal: theme.spacing[1],
+    height: theme.workspaceTabs.dockRailHeight,
   },
+  tab: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    height: theme.workspaceTabs.dockTabHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.spacing[1],
+    paddingHorizontal: theme.spacing[1],
+    borderRadius: theme.workspaceTabs.radius,
+  },
+  selectedTab: { backgroundColor: theme.workspaceTabs.dockSelected },
+  tabLabel: {
+    flexShrink: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  selectedLabel: { color: theme.colors.foreground },
   headerAction: {
     marginRight: theme.spacing[1],
   },

@@ -133,23 +133,14 @@ describe("openWorkspacePullRequest", () => {
     },
   );
 
-  it("opens PRs in Explorer by default", () => {
+  it("opens PRs in the main panel for the legacy Explorer preference", () => {
     openWorkspacePullRequest({
       ...input,
       destination: DEFAULT_APP_SETTINGS.pullRequestOpenLocation,
     });
-
-    const state = useWorkspaceLayoutStore.getState();
-    const layout = state.layoutByWorkspace[WORKSPACE_KEY];
-    const explorerPaneId = state.explorerSidebarPaneIdByWorkspace[WORKSPACE_KEY];
-    const explorerPane =
-      layout && explorerPaneId ? findPaneById(layout.root, explorerPaneId) : null;
-    const pullRequestTab = layout
-      ? collectAllTabs(layout.root).find((tab) => tab.target.kind === "pull_request")
-      : null;
-
-    expect(explorerPane?.tabIds).toContain(pullRequestTab?.tabId);
-    expect(explorerPane?.hidden).not.toBe(true);
+    const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY];
+    expect(findPaneById(layout.root, layout.focusedPaneId)?.tabIds).toContain("pull_request");
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual(["files", "changes_tree"]);
   });
 
   it("opens PRs in the main panel when configured", () => {
@@ -182,7 +173,7 @@ describe("openWorkspacePullRequest", () => {
 });
 
 describe("autoOpenWorkspacePullRequest", () => {
-  it("silently adds the PR after Changes once, and never restores it after closing", () => {
+  it("silently adds the PR in the main panel once, and never restores it after closing", () => {
     const store = useWorkspaceLayoutStore.getState();
     store.openTab({
       workspaceKey: WORKSPACE_KEY,
@@ -200,12 +191,8 @@ describe("autoOpenWorkspacePullRequest", () => {
     autoOpenWorkspacePullRequest(input);
     const after = useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY];
     const explorer = findPaneById(after.root, "explorer")!;
-    expect(explorer.tabIds).toEqual([
-      "files",
-      "changes_tree",
-      "pull_request",
-      "terminal_terminal-1",
-    ]);
+    expect(explorer.tabIds).toEqual(["files", "changes_tree"]);
+    expect(findPaneById(after.root, before.focusedPaneId)?.tabIds).toContain("pull_request");
     expect(explorer.hidden).toBe(true);
     expect(explorer.focusedTabId).toBe(findPaneById(before.root, "explorer")!.focusedTabId);
     expect(after.focusedPaneId).toBe(before.focusedPaneId);
@@ -312,7 +299,7 @@ describe("automatic PR placement", () => {
     expect(useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY]).toEqual(before);
   });
 
-  it("appends in Explorer when Changes was closed", () => {
+  it("keeps Changes available after detecting a PR", () => {
     const store = useWorkspaceLayoutStore.getState();
     store.openTab({
       workspaceKey: WORKSPACE_KEY,
@@ -326,6 +313,6 @@ describe("automatic PR placement", () => {
         useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY].root,
         "explorer",
       )!.tabIds,
-    ).toEqual(["files", "pull_request"]);
+    ).toEqual(["files", "changes_tree"]);
   });
 });

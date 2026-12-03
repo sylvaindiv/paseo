@@ -31,10 +31,22 @@ describe("Explorer terminal preferences", () => {
       "host:two": { shellId: "shell-2", selected: "shell", height: 0.35 },
     });
     expect(restored.getState().pendingByWorkspace).toEqual({});
+    restored.getState().update("host:one", {
+      extraShellIds: ["shell-extra"],
+      selectedShellId: "shell-extra",
+      selected: "shell",
+    });
+    const reopened = createExplorerTerminalStore(storage);
+    await reopened.persist.rehydrate();
+    expect(reopened.getState().byWorkspace["host:one"]).toMatchObject({
+      shellId: "shell-1",
+      extraShellIds: ["shell-extra"],
+      selectedShellId: "shell-extra",
+    });
     expect(
       excludeExplorerTerminals(
-        ["shell-1", "script-1", "ordinary"],
-        restored.getState().byWorkspace["host:one"],
+        ["shell-1", "shell-extra", "script-1", "ordinary"],
+        reopened.getState().byWorkspace["host:one"],
       ),
     ).toEqual(["ordinary"]);
   });

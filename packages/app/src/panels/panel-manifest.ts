@@ -17,35 +17,35 @@ type PanelManifestByKind = {
 const manifests = {
   new_tab: {
     kind: "new_tab",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: () => "new_tab",
   },
   draft: {
     kind: "draft",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => target.draftId,
   },
   agent: {
     kind: "agent",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => target.agentId,
   },
   provider_subagent: {
     kind: "provider_subagent",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => `${target.parentAgentId}:${target.subagentId}`,
   },
   terminal: {
     kind: "terminal",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => target.terminalId,
@@ -73,21 +73,21 @@ const manifests = {
   },
   pull_request: {
     kind: "pull_request",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: () => "pull_request",
   },
   file: {
     kind: "file",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => target.path,
   },
   working_diff: {
     kind: "working_diff",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: () => "working_diff",
@@ -95,7 +95,7 @@ const manifests = {
   plugin: {
     kind: "plugin",
     // Plugin targets are narrowed by the target-aware plugin panel capability resolver.
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) =>
@@ -112,7 +112,7 @@ const manifests = {
   },
   commit_diff: {
     kind: "commit_diff",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     resourceKey: (target) => target.sha,

@@ -15,10 +15,9 @@ fixed-target labels and icons from that registration, filter by host, and never 
 panel type for another. Tab moves reject unsupported destinations, and placement resolves only to
 a compatible pane.
 
-Files and Changes are the Explorer defaults. Their panel manifests mark them as singletons,
-so a pane’s + menu omits each while that pane already contains it. Closing one makes its menu
-item available again. Other compatible tabs, including agents, terminals, files, and diffs,
-can move between Explorer and main panes.
+Files and Changes are the fixed Explorer views. Each takes half of the navigation rail.
+Workspace content opens in the main panel or a side pane. Saved Explorer tabs other than
+Files and Changes move to the workspace canvas during layout restoration.
 Keep panel implementations independent of either shell. `WorkspacePanelHost` owns mounting and
 retention, while each shell owns its tabs, focus, dragging, resizing, and shortcuts.
 
@@ -31,8 +30,7 @@ never read or modify that width.
 
 `packages/app/src/workspace-tabs/open-supporting-view.ts` owns semantic Changes and pull-request
 opens. Compact and wide native layouts select the matching Explorer tab. Desktop Changes opens
-follow the shared diff preference. Desktop pull requests use their Main panel, On the side, or
-Explorer sidebar setting. Automatic PR discovery follows that preference once per workspace without
+follow the shared diff preference. Desktop pull requests use their Main panel or On the side setting. Automatic PR discovery follows that preference once per workspace without
 interrupting the user's work. Closing the tab opts that workspace out of future automatic opens,
 even for a different PR; moving or reordering it remains the user's choice.
 Callers request the content and never choose the shell.
@@ -43,21 +41,13 @@ The persisted layout still contains the Explorer pane so tabs survive reloads. T
 that pane from the workspace split tree and docks it separately. Persisted identifiers retain the
 literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for compatibility.
 
-Explorer uses the shared workspace tab row and ordinary tab context menus. Files and Changes
-hide their close buttons through the panel manifest; close them from the tab context menu.
-Other tabs reveal the close control on hover. The + menu opens compatible panels in the dock and
-omits Agent and terminal profiles. Agents and terminals can still be dragged into Explorer.
-Bulk-close actions apply only to the dock's tabs. Explorer tabs can be reordered and dragged
-between compatible panes, but the dock cannot be split or maximized. Selecting an Explorer tab
-does not change workspace focus.
-
-On desktop, the lower 35% of Explorer holds one workspace shell and the latest service script
-terminal. A vertical resize handle stores the height per workspace. The shell is created only after
-the workspace directory and terminal list are available; its terminal id is reused when Explorer
-reopens. A closed shell stays closed until the user relaunches it. The Script tab appears after Play
-starts a service and selects that terminal. Hiding Explorer and switching workspaces never kills
-either process. The shell id, selected terminal tab, and height belong to the workspace, outside
-the ordinary pane layout.
+On desktop, the lower 35% of Explorer holds the workspace shell, any extra shells opened
+with +, and the latest service script terminal. A vertical resize handle stores the height
+per workspace. The first shell is created after the workspace directory and terminal list
+are available. A closed first shell stays closed until relaunched. The Script tab appears
+after Play starts a service and selects that terminal. Shell IDs, terminal selection, and
+height belong to the workspace independently of its pane layout. Hiding Explorer and
+switching workspaces leave the processes running.
 
 Cmd+E shows or hides Explorer without changing its selected view. Compact layouts use the combined
 full-screen Explorer overlay for Changes, Files, and pull requests, and close it after a file opens. Compact Changes has no tree rail; its overview is the Jump to file action (`packages/app/src/git/jump-to-file/`), a sheet over the same changed-files tree the desktop rail renders.
@@ -141,9 +131,7 @@ Desktop **Settings → Layout → Open location** has independent Main panel or 
 Explorer Files, diffs, chat files, files opened from diffs, and subagents. They default to Main
 panel. Mobile ignores them.
 
-Pull requests have a three-way open location: Main panel, On the side, or Explorer sidebar. Explorer
-sidebar is the default. Compact layouts always open pull requests in Explorer regardless of this
-desktop preference.
+Desktop pull requests open in Main panel by default. Compact layouts open pull requests in Explorer.
 
 Panels request an implicit open through the narrow `openPreferredTarget(target, source)` pane
 contract. Entry points outside panels use `openPreferredWorkspaceTarget`. Do not branch on a

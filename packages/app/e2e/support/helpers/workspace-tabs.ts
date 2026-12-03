@@ -129,8 +129,7 @@ export async function openPullRequestPanel(page: Page): Promise<void> {
     await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
     return;
   }
-  const explorer = await ensureExplorerSidebar(page);
-  await explorer.getByTestId("workspace-new-tab-button").click();
+  await visibleTestId(page, "workspace-new-tab-button").first().click();
   await visibleTestId(page, "workspace-new-tab-menu-pull-request").first().click();
   await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
 }

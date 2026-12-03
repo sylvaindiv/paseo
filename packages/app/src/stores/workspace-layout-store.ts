@@ -852,9 +852,9 @@ export function createWorkspaceLayoutStore(
               state.layoutByWorkspace,
               normalizedWorkspaceKey,
             );
+            const restored = restoreWorkspaceLayout(currentLayout, paneId);
             const revealedLayout =
-              setPaneHiddenInLayout({ layout: currentLayout, paneId, hidden: false }) ??
-              currentLayout;
+              setPaneHiddenInLayout({ layout: restored, paneId, hidden: false }) ?? restored;
             return {
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
@@ -1053,6 +1053,7 @@ export function createWorkspaceLayoutStore(
               state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
             );
             const closingPane = findPaneContainingTab(layout.root, normalizedTabId);
+            if (closingPane && closingPane.id === explorerSidebarPaneId) return state;
             const closingTab = collectAllTabs(layout.root).find(
               (tab) => tab.tabId === normalizedTabId,
             );

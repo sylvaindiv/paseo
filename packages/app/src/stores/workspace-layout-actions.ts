@@ -1192,7 +1192,7 @@ function findOrdinaryPane(
   return null;
 }
 
-/** Restores the workspace canvas and empty tabs without changing Explorer or saved content. */
+/** Restores the workspace canvas and fixed Explorer navigation from saved layouts. */
 export function restoreWorkspaceLayout(
   layout: WorkspaceLayout,
   explorerSidebarPaneId: string | null,
@@ -1222,6 +1222,29 @@ export function restoreWorkspaceLayout(
         children: [createPaneNode({ id: focusedPaneId, tabs: [] }), root],
         sizes: [0.78, 0.22],
       });
+    }
+  }
+  if (explorerSidebarPaneId) {
+    const explorer = findPaneById(root, explorerSidebarPaneId);
+    if (explorer) {
+      const tabs = collectAllTabs(root).filter((tab) => explorer.tabIds.includes(tab.tabId));
+      const navigation = createDefaultExplorerSidebarTabs().map(
+        (fallback) => tabs.find((tab) => tab.target.kind === fallback.target.kind) ?? fallback,
+      );
+      const moved = tabs.filter((tab) => !navigation.includes(tab));
+      root = updatePaneInTree(root, {
+        paneId: explorerSidebarPaneId,
+        updater: (pane) => ({ ...pane, tabs: navigation }),
+      });
+      const destination =
+        (focusedPaneId !== explorerSidebarPaneId && findPaneById(root, focusedPaneId)) ||
+        findOrdinaryPane(root, explorerSidebarPaneId);
+      if (destination && moved.length) {
+        root = updatePaneInTree(root, {
+          paneId: destination.id,
+          updater: (pane) => ({ ...pane, tabs: [...pane.tabs, ...moved] }),
+        });
+      }
     }
   }
   const focusedTabId = findPaneById(root, focusedPaneId)?.focusedTabId;
