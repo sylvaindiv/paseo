@@ -1,5 +1,6 @@
 import type { PaseoAgent, PaseoAgentListResult, PaseoProject } from "@getpaseo/client";
 import type { PluginLifecycleEvents } from "@getpaseo/plugin/server";
+import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 
 export function completedReplyPreview(
   timeline: PluginLifecycleEvents["agent.turn_ended"]["timeline"],
@@ -92,13 +93,17 @@ export function isVisibleAgent(
   agent: PaseoAgent,
   visibleWorkspaces: ReadonlySet<string>,
 ): agent is PaseoAgent & { workspaceId: string } {
-  return !agent.archivedAt && !!agent.workspaceId && visibleWorkspaces.has(agent.workspaceId);
+  return isBubbleConversation(agent) && visibleWorkspaces.has(agent.workspaceId);
+}
+
+function isBubbleConversation(agent: PaseoAgent): agent is PaseoAgent & { workspaceId: string } {
+  return !agent.archivedAt && !!agent.workspaceId && !isDelegatedAgent(agent);
 }
 
 export function projectConversationIndex(entries: PaseoAgentListResult["entries"]) {
   return new Map(
     entries
-      .filter(({ agent }) => agent.workspaceId && !agent.archivedAt)
+      .filter(({ agent }) => isBubbleConversation(agent))
       .map(({ agent, project }) => [
         agent.id,
         { projectId: project.projectKey, updatedAt: agent.updatedAt },

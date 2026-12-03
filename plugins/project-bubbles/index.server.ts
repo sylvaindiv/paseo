@@ -65,9 +65,14 @@ export default function contribute(server: PluginServerContext) {
   let widgetRequests: NonNullable<PlacementInput["requests"]> = [];
   let lastRequests = "";
 
+  function bubbleRequests() {
+    return widgetRequests.filter(
+      ({ agentId, projectId }) => projectAgents.has(agentId) && catalog.has(projectId),
+    );
+  }
+
   function publishRequests() {
-    const requests =
-      online && helper ? widgetRequests.filter(({ projectId }) => catalog.has(projectId)) : [];
+    const requests = online && helper ? bubbleRequests() : [];
     const visible = new Set(projects.map(({ id }) => id));
     const extra = [...new Set(requests.map(({ projectId }) => projectId))].flatMap((id) => {
       const project = catalog.get(id);
@@ -329,6 +334,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(command, ({ showHidden, enableEscape }) => {
     if (online && helper && showHidden) send({ showHidden });
     if (helper) send(enableEscape ? { enableEscape } : { checkEscape: true });
+    const requests = bubbleRequests();
     return {
       serverId,
       online: online && helper !== null,
@@ -338,7 +344,7 @@ export default function contribute(server: PluginServerContext) {
         id: project.id,
         name: project.name,
         waiting:
-          widgetRequests.filter(({ projectId }) => projectId === project.id).length ||
+          requests.filter(({ projectId }) => projectId === project.id).length ||
           project.conversations.filter(({ state }) => state === "waiting").length,
       })),
     };

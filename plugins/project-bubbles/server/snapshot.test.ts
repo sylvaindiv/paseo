@@ -1,4 +1,5 @@
 import type { PaseoAgentListResult } from "@getpaseo/client";
+import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { expect, it } from "vitest";
 import {
   activityProject,
@@ -115,6 +116,25 @@ it("limits running, waiting and paused conversations to shown workspaces, even u
     "visible-waiting",
   ]);
   expect(projectSnapshot([], entries, openTabs, new Set())).toEqual([]);
+});
+
+it("keeps subagents out of project bubbles, activity and project shortcuts", () => {
+  const parent = entry("parent", "visible");
+  const child = entry("subagent", "other-visible");
+  child.agent.labels = { [PARENT_AGENT_ID_LABEL]: parent.agent.id };
+  const entries = [parent, child];
+  const visible = new Set(["visible", "other-visible"]);
+  const tabs = new Set([child.agent.id]);
+
+  expect(projectSnapshot([], entries, tabs, visible)[0]?.conversations.map(({ id }) => id)).toEqual(
+    [parent.agent.id],
+  );
+  expect(
+    activityProject([], entries, visible, new Map([[child.agent.id, { state: "finished" }]])),
+  ).toBeUndefined();
+  expect(latestProjectConversation("project", projectConversationIndex(entries), tabs, tabs)).toBe(
+    parent.agent.id,
+  );
 });
 
 it("keeps workspace ids and names on conversations, including when a closed tab triggers an alert", () => {
