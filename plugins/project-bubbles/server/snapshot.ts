@@ -1,4 +1,31 @@
 import type { PaseoAgent, PaseoAgentListResult, PaseoProject } from "@getpaseo/client";
+import type { PluginLifecycleEvents } from "@getpaseo/plugin/server";
+
+export function completedReplyPreview(
+  timeline: PluginLifecycleEvents["agent.turn_ended"]["timeline"],
+) {
+  const last = timeline.findLast(
+    (item) =>
+      item.type === "user_message" || (item.type === "assistant_message" && item.text.trim()),
+  );
+  if (last?.type !== "assistant_message") return;
+  const preview = last.text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join("\n");
+  return preview.length > 360 ? `${preview.slice(0, 359).trimEnd()}…` : preview;
+}
+
+export function addFinishedReplyPreviews(
+  projects: BubbleProject[],
+  previews: ReadonlyMap<string, string>,
+) {
+  for (const project of projects)
+    for (const item of project.conversations)
+      if (item.state === "finished") item.replyPreview = previews.get(item.id);
+}
 
 export interface SidebarIds {
   ids: ReadonlySet<string>;
@@ -31,6 +58,7 @@ interface BubbleConversation {
   state: "waiting" | "running" | "paused" | "finished" | "error";
   workspaceId: string;
   workspaceName: string | null;
+  replyPreview?: string;
 }
 export interface BubbleActivity {
   state: Extract<BubbleConversation["state"], "waiting" | "finished" | "error">;

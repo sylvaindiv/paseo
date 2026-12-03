@@ -2,6 +2,8 @@ import type { PaseoAgentListResult } from "@getpaseo/client";
 import { expect, it } from "vitest";
 import {
   activityProject,
+  addFinishedReplyPreviews,
+  completedReplyPreview,
   freshSidebarIds,
   latestProjectConversation,
   projectConversationIndex,
@@ -15,6 +17,22 @@ function entry(id: string, workspaceId: string, status = "running", attentionRea
     project: { projectKey: "project", projectName: "Project" },
   } as PaseoAgentListResult["entries"][number];
 }
+
+it("keeps the first three lines of the final reply and stops at the current prompt", () => {
+  const prompt = { type: "user_message", text: "Verify the export" } as const;
+  const previous = { type: "assistant_message", text: "Earlier answer" } as const;
+  const reply = {
+    type: "assistant_message",
+    text: "\nExport ready.\r\n\r\n  Totals checked.\nDuplicates removed.\nExtra details.",
+  } as const;
+  expect(completedReplyPreview([previous, prompt])).toBeUndefined();
+  expect(
+    completedReplyPreview([prompt, previous, reply, { type: "reasoning", text: "private" }]),
+  ).toBe("Export ready.\nTotals checked.\nDuplicates removed.");
+  expect(completedReplyPreview([prompt, { ...reply, text: "a".repeat(900) }])).toBe(
+    `${"a".repeat(359)}…`,
+  );
+});
 
 it("reopens the last selected conversation across project workspaces, including a closed tab", () => {
   const selected = entry("a-selected", "old-workspace", "idle");
@@ -64,6 +82,18 @@ it("keeps new activity from closed tabs and shows the latest eligible project fi
     ["waiting", "waiting"],
     ["failed", "error"],
     ["finished", "finished"],
+  ]);
+  addFinishedReplyPreviews(
+    [project!],
+    new Map([
+      ["finished", "Export ready."],
+      ["waiting", "Earlier answer."],
+    ]),
+  );
+  expect(project?.conversations.map(({ replyPreview }) => replyPreview)).toEqual([
+    undefined,
+    undefined,
+    "Export ready.",
   ]);
   expect(activityProject([], entries, new Set(["visible"]), new Map())).toBeUndefined();
 });

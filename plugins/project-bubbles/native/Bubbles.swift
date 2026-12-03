@@ -7,13 +7,19 @@ struct SideCardLayout {
     static let transitionInset: CGFloat = 4
     static let workspaceHeadingHeight: CGFloat = 18
 
-    static func width(in screen: CGSize) -> CGFloat {
-        min(max(270, screen.width - 44) - 82, 360)
+    static func width(in screen: CGSize, groups: [WorkspaceConversations] = []) -> CGFloat {
+        let showsReply = groups.contains { $0.visibleConversations.contains { $0.replyPreview != nil } }
+        return min(max(270, screen.width - 44) - 82, showsReply ? 520 : 360)
+    }
+
+    static func rowHeight(for item: Conversation) -> CGFloat {
+        item.replyPreview == nil ? 36 : 76
     }
 
     static func rowsHeight(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGFloat {
         let contentHeight = groups.reduce(CGFloat.zero) { height, group in
-            height + CGFloat(group.visibleConversations.count) * 40 + (group.name == nil ? 0 : workspaceHeadingHeight + 4)
+            let rows = group.visibleConversations.reduce(CGFloat.zero) { $0 + rowHeight(for: $1) + 4 }
+            return height + rows + (group.name == nil ? 0 : workspaceHeadingHeight + 4)
         }
         return max(0, min(max(100, screen.height - 44) - (showsTints ? 189 : 105), contentHeight))
     }
@@ -21,7 +27,7 @@ struct SideCardLayout {
     static func size(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGSize {
         let paletteRows = (BubbleTint.allCases.count + 2 + paletteColumns - 1) / paletteColumns
         let paletteHeight = showsTints ? CGFloat(paletteRows * 28 + (paletteRows - 1) * 4 + 8) : 0
-        return CGSize(width: width(in: screen) + 2 * transitionInset,
+        return CGSize(width: width(in: screen, groups: groups) + 2 * transitionInset,
                       height: 58 + paletteHeight + rowsHeight(groups: groups, screen: screen, showsTints: showsTints))
     }
 }
@@ -146,11 +152,10 @@ struct BubbleView: View {
     }
 
     @ViewBuilder private var sidePopover: some View {
-        let width = SideCardLayout.width(in: screenSize)
         if model.drawer == .hidden {
-            drawer(width: width)
+            drawer(width: SideCardLayout.width(in: screenSize))
         } else if let project = model.projects.first(where: { $0.id == sideProjectID }) ?? model.closingSideProject {
-            projectCard(project, width: width, allowsTint: true)
+            projectCard(project, groups: model.visibleWorkspaces(project), allowsTint: true)
                 .background { HoverRegion(onChange: model.sideCardHover) }
         }
     }
@@ -166,8 +171,8 @@ struct BubbleView: View {
         return count > 0 ? count : project.waiting
     }
 
-    private func projectCard(_ project: Project, width: CGFloat, allowsTint: Bool = false) -> some View {
-        let groups = model.visibleWorkspaces(project)
+    private func projectCard(_ project: Project, groups: [WorkspaceConversations], allowsTint: Bool) -> some View {
+        let width = SideCardLayout.width(in: screenSize, groups: groups)
         let showsTints = allowsTint && model.sideColorsOpen
         let rowsHeight = SideCardLayout.rowsHeight(groups: groups, screen: screenSize, showsTints: showsTints)
         return VStack(alignment: .leading, spacing: 8) {
@@ -330,9 +335,16 @@ struct BubbleView: View {
                     .frame(width: 14, height: 14)
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.system(size: 11, weight: .semibold))
-                        Text(subtitle ?? stateLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.66))
-                    }.lineLimit(1)
+                        Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        if let preview = item.replyPreview {
+                            Text(preview).font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(subtitle ?? stateLabel).font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.66)).lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -349,7 +361,7 @@ struct BubbleView: View {
             }
         }
         .padding(.horizontal, 7)
-        .frame(height: 36)
+        .frame(height: SideCardLayout.rowHeight(for: item))
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)

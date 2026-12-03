@@ -13,7 +13,9 @@ func verifyBubbles(in directory: URL) throws {
     var openedProjects: [String] = []
     let model = BubbleModel(preferences: preferences, openProject: { openedProjects.append($0) }) { opened.append($0) }
     var reduceMotion = false
-    let display = FloatingWindow(model: model, monitorsInput: false, reduceMotion: { reduceMotion })
+    var placement: [String: Any] = [:]
+    let display = FloatingWindow(model: model, report: { placement = $0 },
+                                 monitorsInput: false, reduceMotion: { reduceMotion })
     display.panel.ignoresMouseEvents = true
     display.popover.ignoresMouseEvents = true
     defer { display.orderOut() }
@@ -322,8 +324,18 @@ func verifyBubbles(in directory: URL) throws {
         model.collapseRequest()
         model.applyRequests([plan, question, other], extra: [extra])
         precondition(model.requestProject == nil)
-        model.showRequest("extra")
+        settle()
+        precondition(placement["frame"] is NSNull)
+        hover(hoverViews(in: display.content)[0], entered: true)
+        settle()
+        precondition(model.requestProject == "studio" && !display.popover.isVisible)
+        precondition(placement["projectId"] as? String == "studio" && placement["frame"] is [String: Any])
+        model.collapseRequest()
+        settle()
+        hover(hoverViews(in: display.content)[3], entered: true)
+        settle()
         precondition(model.requestProject == "extra")
+        precondition(placement["projectId"] as? String == "extra" && placement["frame"] is [String: Any])
         model.applyRequests([plan, question], extra: [])
         precondition(model.requestProject == nil && !model.projects.contains { $0.id == "extra" })
         model.applyRequests([], extra: [])
@@ -332,7 +344,8 @@ func verifyBubbles(in directory: URL) throws {
     settle()
     do {
         let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let closedTab = Conversation(id: "closed", title: "Export terminé", state: .finished)
+        let closedTab = Conversation(id: "closed", title: "Exporter les réservations", state: .finished,
+                                     replyPreview: "Le fichier des réservations est prêt.\nLes doublons ont été retirés.\nLes totaux correspondent au tableau de bord.")
         let completed = Project(id: "studio", name: "Studio Éclipse", conversations: [closedTab])
         let failed = Conversation(id: "retry", title: "Échec de la vérification", state: .error)
         let failedProject = Project(id: "club", name: "Padel Club", conversations: [failed])
@@ -341,6 +354,10 @@ func verifyBubbles(in directory: URL) throws {
         settle()
         precondition(display.popover.isVisible && model.sideProject?.id == "studio")
         precondition(model.visible(model.sideProject!).first?.id == closedTab.id)
+        let screen = NSScreen.screens.first!.visibleFrame.size
+        let expandedWidth = min(screen.width - 126, 520) + 2 * SideCardLayout.transitionInset
+        precondition(display.popover.frame.width == expandedWidth, "Completing a conversation must widen the card for its reply")
+        precondition(SideCardLayout.rowHeight(for: closedTab) > SideCardLayout.rowHeight(for: paused))
         model.sideCardHover(false)
         settle(0.35)
         precondition(display.popover.isVisible && !display.popover.canBecomeKey)
@@ -348,6 +365,7 @@ func verifyBubbles(in directory: URL) throws {
         click(display.panel, x: 1, fromTop: 1)
         precondition(display.popover.isVisible, "A click outside the card must keep it open")
         try capture("activity-open", includesPopover: true)
+        try capture("completed-reply", window: display.popover)
         display.handleCloseShortcut(keyCode: 0, modifiers: 0)
         precondition(model.sideProject?.id == "studio")
         display.closeShortcut = nil
@@ -437,12 +455,32 @@ func verifyBubbles(in directory: URL) throws {
         click(display.popover, x: actionPoint.x, fromTop: actionTop)
         precondition(model.hidden.contains(page.id), "The hovered conversation can be hidden")
         model.restore(page)
+        model.toggleWorkspace("forms")
         let finished = Conversation(id: "finished-form", title: "Formulaire livré", state: .finished,
-                                    workspaceId: "forms", workspaceName: "Formulaires")
+                                    workspaceId: "forms", workspaceName: "Formulaires",
+                                    replyPreview: "Le formulaire est prêt.\nLe parcours de réservation a été vérifié.")
         model.showActivity(Project(id: studio.id, name: studio.name, conversations: [finished]))
         let alertedGroups = model.visibleWorkspaces(studio)
         precondition(alertedGroups.first?.id == "forms" && alertedGroups.first?.conversations.first?.id == finished.id)
+        precondition(alertedGroups.map(\.isCollapsed) == [false, true],
+                     "A completion must open its workspace and fold the others")
+        settle()
+        try capture("completion-workspace", window: display.popover)
+        model.toggleWorkspace("payments")
+        precondition(model.visibleWorkspaces(studio).map(\.isCollapsed) == [false, false])
+        display.handleCloseShortcut(keyCode: 53, modifiers: 0)
+        model.sideBubbleHover(studio.id, inside: true, offset: 0)
+        settle()
+        precondition(display.popover.isVisible && model.visibleWorkspaces(studio).map(\.isCollapsed) == [false, true],
+                     "Reopening must restore the saved workspace layout")
+        try capture("restored-workspaces", window: display.popover)
+        let failed = Conversation(id: "failed-form", title: "Vérification en échec", state: .error,
+                                  workspaceId: "forms", workspaceName: "Formulaires")
+        model.showActivity(Project(id: studio.id, name: studio.name, conversations: [failed]))
+        precondition(model.visibleWorkspaces(studio).map(\.isCollapsed) == [true, false],
+                     "An error must use the saved workspace layout")
         model.dismissProjectPanel()
+        model.toggleWorkspace("forms")
         let statuses = Project(id: studio.id, name: studio.name, conversations: [
             payments, finished, waiting, question, page,
         ], asset: studio.asset)

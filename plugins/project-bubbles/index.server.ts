@@ -11,6 +11,8 @@ import { servePlacement, type PlacementInput } from "./server/placement.js";
 import { command, reportTabs, setCloseShortcut } from "./shared/contracts.js";
 import {
   activityProject,
+  addFinishedReplyPreviews,
+  completedReplyPreview,
   freshSidebarIds,
   isVisibleAgent,
   latestProjectConversation,
@@ -55,6 +57,7 @@ export default function contribute(server: PluginServerContext) {
   let projectAgents = projectConversationIndex([]);
   let recentAgentIds: string[] = [];
   const pendingActivity = new Map<string, BubbleActivity>();
+  const finishedPreviews = new Map<string, string>();
   let escapeAvailable: boolean | undefined;
   let closeShortcut: { keyCode: number; modifiers: number } | null = { keyCode: 53, modifiers: 0 };
   let catalog = new Map<string, BubbleProject>();
@@ -214,6 +217,7 @@ export default function contribute(server: PluginServerContext) {
         connected = true;
       }
       const observed = new Map(pendingActivity);
+      const observedPreviews = new Map(finishedPreviews);
       const registeredProjects = client.projects.list().then((result) => result.projects);
       const conversations = (async () => {
         const entries = [];
@@ -243,6 +247,7 @@ export default function contribute(server: PluginServerContext) {
       partial = !visibleWorkspaces || !openTabs;
       if (visibleWorkspaces)
         activity = activityProject(registered, entries, visibleWorkspaces, observed, requestAgents);
+      addFinishedReplyPreviews(activity ? [...groups, activity] : groups, observedPreviews);
       await attachProjectIcons(registered, groups, activity);
       projectAgents = projectConversationIndex(entries);
       openableAgentIds = new Set(
@@ -294,8 +299,18 @@ export default function contribute(server: PluginServerContext) {
     pendingActivity.set(id, { state, requestId });
   }
 
-  server.on("agent.turn_ended", ({ agent, outcome }) => {
-    if (outcome.kind === "completed") queueActivity(agent.id, "finished");
+  server.on("agent.turn_started", ({ agent }) => {
+    finishedPreviews.delete(agent.id);
+  });
+  server.on("agent.turn_ended", ({ agent, outcome, timeline }) => {
+    if (outcome.kind === "completed") {
+      const preview = completedReplyPreview(timeline);
+      finishedPreviews.delete(agent.id);
+      if (preview) finishedPreviews.set(agent.id, preview);
+      const oldest = finishedPreviews.keys().next().value;
+      if (finishedPreviews.size > 100 && oldest !== undefined) finishedPreviews.delete(oldest);
+      queueActivity(agent.id, "finished");
+    }
     if (outcome.kind === "failed") queueActivity(agent.id, "error");
   });
   server.on("agent.permission_requested", ({ agent, request }) => {
