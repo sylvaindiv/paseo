@@ -202,6 +202,7 @@ export const coachState = z.object({
   threadId: z.uuid(),
   revision: z.number(),
   skill,
+  reflectionDate: z.iso.date().optional(),
   lines: z.array(
     z.object({
       id,
@@ -253,6 +254,7 @@ export const coachAction = defineRpc({
       text: userMessage,
       timeZone,
       projectId: id.optional(),
+      messageId: id.optional(),
     }),
     z.object({ action: z.literal("retry"), threadId: z.uuid(), revision }),
     z.object({
@@ -274,4 +276,10 @@ export const coachAction = defineRpc({
       threads: threadSummaries,
     }),
 });
+export const dailyReflection = defineRpc({
+  name: "coach.dailyReflection",
+  input: z.object({ date: z.iso.date(), timeZone, start: z.boolean() }),
+  output: z.object({ conversation: coachAction.output.nullable() }),
+});
+
 export type CoachView = z.infer<typeof coachAction.output>;

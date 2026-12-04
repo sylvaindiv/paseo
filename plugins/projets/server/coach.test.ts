@@ -707,3 +707,96 @@ test("a message arriving during hibernation stays in the same conversation", asy
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("the scheduled reflection shares one dated thread and accepts each Telegram answer once", async () => {
+  const home = await mkdtemp(join(tmpdir(), "projets-coach-reflection-"));
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2030-01-07T16:30:00Z"));
+  const handlers = new Map<string, (input: unknown, context: PluginHandlerContext) => unknown>();
+  const server = {
+    handle(
+      rpc: { name: string; input: { parse(input: unknown): unknown } },
+      handler: NonNullable<ReturnType<typeof handlers.get>>,
+    ) {
+      handlers.set(rpc.name, (input, context) => handler(rpc.input.parse(input), context));
+    },
+  } as PluginServerContext;
+  const call = async (method: string, input: unknown) =>
+    await handlers.get(method)?.(input, {} as PluginHandlerContext);
+  const run = vi.fn<Parameters<typeof coachHandler>[2]>(async () =>
+    JSON.stringify({
+      message:
+        run.mock.calls.length === 1 ? "Comment s’est passée ta journée ?" : "Voici ton bilan.",
+      ...(run.mock.calls.length > 1
+        ? {
+            reflection: {
+              done: "Brief terminé",
+              obstacles: "Aucun",
+              energy: "Bonne",
+              taskIds: [],
+              projectIds: [],
+            },
+          }
+        : {}),
+    }),
+  );
+  const attach = () =>
+    coachHandler(
+      server,
+      async () => ({ sequence: { day: 20300107, projects: [], rows: [] } }),
+      run,
+      {
+        read: async () => ({ access: "ready", blocks: [], events: [] }),
+        apply: async () => ({ status: "applied" }),
+      },
+      home,
+    );
+  let stop = attach();
+  const date = "2030-01-07";
+  const timeZone = "Europe/Paris";
+  const daily = async (start = false) =>
+    (
+      (await call("coach.dailyReflection", { date, timeZone, start })) as {
+        conversation: ReturnType<typeof coachAction.output.parse> | null;
+      }
+    ).conversation;
+  const action = async (input: unknown) =>
+    coachAction.output.parse(await call(coachAction.name, input));
+  try {
+    expect(await daily()).toBeNull();
+    const [first, second] = await Promise.all([daily(true), daily(true)]);
+    expect(first?.threadId).toBe(second?.threadId);
+    await vi.waitFor(async () => expect((await daily())?.busy).toBe(false));
+    expect(run).toHaveBeenCalledTimes(1);
+    await stop();
+    stop = attach();
+    const thread = (await daily())!;
+    expect(thread.threadId).toBe(first?.threadId);
+    now.mockReturnValue(Date.parse("2030-01-08T00:15:00Z"));
+    const send = {
+      action: "send",
+      text: "Brief terminé",
+      threadId: thread.threadId,
+      timeZone,
+      messageId: "telegram:17",
+    };
+    const answered = await action({ ...send, revision: thread.revision });
+    expect(answered.draft).toMatchObject({ date });
+    expect(answered.lines.filter(({ kind }) => kind === "you")).toHaveLength(1);
+    const replay = await action({ ...send, revision: answered.revision });
+    expect(replay.revision).toBe(answered.revision);
+    const confirmation = {
+      action: "confirm",
+      threadId: thread.threadId,
+      id: answered.draft?.id,
+      revision: answered.revision,
+    };
+    await action(confirmation);
+    const confirmed = await action(confirmation);
+    expect(confirmed.lines.filter(({ text }) => text === "Bilan enregistré.")).toHaveLength(1);
+    expect(confirmed.draft).toBeUndefined();
+  } finally {
+    await stop();
+    now.mockRestore();
+    await rm(home, { recursive: true, force: true });
+  }
+});

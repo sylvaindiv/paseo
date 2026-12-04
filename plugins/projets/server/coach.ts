@@ -7,6 +7,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   coachAction,
+  dailyReflection,
   coachList,
   coachProject,
   coachMemory,
@@ -297,8 +298,13 @@ export function coachHandler(
       throw error;
     }
   }
-  function message(state: CoachState, text: string, kind: "you" | "answer" = "answer") {
-    state.lines.push({ id: randomUUID(), kind, text, date: new Date(Date.now()).toISOString() });
+  function message(
+    state: CoachState,
+    text: string,
+    kind: "you" | "answer" = "answer",
+    id: string = randomUUID(),
+  ) {
+    state.lines.push({ id, kind, text, date: new Date(Date.now()).toISOString() });
   }
 
   // oxlint-disable-next-line complexity -- Each skill can produce only its own draft.
@@ -307,7 +313,7 @@ export function coachHandler(
     const now = Date.now();
     const { timeZone } = pending;
     const opening = state.lines.length === 0;
-    const today = dateIn(now, timeZone);
+    const today = state.reflectionDate ?? dateIn(now, timeZone);
     const week = monday(today);
     const range = {
       from: state.skill === "week" ? offsetDay(today, -6) : today,
@@ -689,11 +695,13 @@ export function coachHandler(
   function startConversation(
     input: Extract<ReturnType<typeof coachAction.input.parse>, { action: "start" }>,
     context: PluginHandlerContext,
+    reflectionDate?: string,
   ) {
     const existing = read(input.threadId);
     if (existing) return view(existing);
     const state: CoachState = {
       ...blank(input.threadId, input.skill),
+      reflectionDate,
       ...sharedMemory(),
       pending: { id: randomUUID(), text: coachSkills[input.skill], timeZone: input.timeZone },
     };
@@ -701,6 +709,21 @@ export function coachHandler(
     void work(state, context).catch(() => {});
     return view(state);
   }
+
+  server.handle(dailyReflection, ({ date, start, timeZone }, context) => {
+    const threadId = `daf11e5c-7100-4ec7-9000-0000${date.replaceAll("-", "")}`;
+    if (start) {
+      return {
+        conversation: startConversation(
+          { action: "start", threadId, skill: "reflection", timeZone },
+          context,
+          date,
+        ),
+      };
+    }
+    const existing = database || existsSync(databasePath) ? read(threadId) : undefined;
+    return { conversation: existing ? view(existing) : null };
+  });
 
   server.handle(coachList, () =>
     database || existsSync(databasePath) ? coachList.output.parse(listThreads()) : [],
@@ -748,6 +771,7 @@ export function coachHandler(
       return false;
     }
     if (input.action === "send") {
+      if (input.messageId && state.lines.some(({ id }) => id === input.messageId)) return false;
       state.draft = undefined;
       state.taskQueue = undefined;
       state.pending = {
@@ -756,7 +780,7 @@ export function coachHandler(
         timeZone: input.timeZone,
         projectId: input.projectId,
       };
-      message(state, input.text, "you");
+      message(state, input.text, "you", input.messageId);
       save(state);
     }
     if (input.action === "retry" && !state.pending && !applying) return false;

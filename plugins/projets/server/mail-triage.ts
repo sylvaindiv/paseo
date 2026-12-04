@@ -69,19 +69,35 @@ export function registerMailTriage(
       throw new Error("Cette conversation ne correspond pas au tri.");
     if (!existing) await open(threadId, paseo, "Coach", rules);
     try {
-      let result = await agent.run(rules + "\n" + JSON.stringify(input), {
-        messageId: randomUUID(),
-        timeoutMs: 90000,
-      });
-      if (result.status === "timeout") result = await agent.waitForFinish(90000);
-      if (result.status !== "idle" || !result.lastMessage)
-        throw new Error("Le coach n’a pas terminé. Réessaie.");
-      const parsed = reply.parse(
-        JSON.parse(result.lastMessage.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "")),
-      );
-      if (parsed.task && !input.projects.some((project) => project.id === parsed.task?.projectId))
-        parsed.task.projectId = null;
-      return parsed;
+      const prompt = rules + "\n" + JSON.stringify(input);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const message =
+          attempt === 0
+            ? prompt
+            : "Reformule ta dernière réponse à la demande précédente. Renvoie uniquement le JSON demandé, avec tous les champs et en respectant les limites (textes 1 000, client 200, titre 300, notes 4 000, 20 sous-tâches au maximum).";
+        let result = await agent.run(message, { messageId: randomUUID(), timeoutMs: 90000 });
+        if (result.status === "timeout") {
+          result = await agent.waitForFinish(attempt === 0 ? 90000 : 20000);
+        }
+        if (result.status !== "idle") throw new Error("Le coach n’a pas terminé. Réessaie.");
+        let payload: unknown;
+        try {
+          payload = JSON.parse(
+            (result.lastMessage ?? "").trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""),
+          );
+        } catch {
+          continue;
+        }
+        const parsed = reply.safeParse(payload);
+        if (!parsed.success) continue;
+        if (
+          parsed.data.task &&
+          !input.projects.some((project) => project.id === parsed.data.task?.projectId)
+        )
+          parsed.data.task.projectId = null;
+        return parsed.data;
+      }
+      throw new Error("La réponse du coach est illisible.");
     } finally {
       await agent.hibernate().catch(() => {});
     }

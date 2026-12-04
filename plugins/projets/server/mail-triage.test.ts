@@ -48,4 +48,50 @@ describe("analyse du mail", () => {
     );
     expect(agent.hibernate).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { second: '{"summary":"Résumé","answer":"Action","task":null}', succeeds: true },
+    { second: '{"summary":"Résumé","task":null}', succeeds: false },
+  ])(
+    "demande une seule reformulation dans le même fil ($succeeds)",
+    async ({ second, succeeds }) => {
+      const threadId = "12b1d518-f336-4634-9a4e-2e44f7539f9e";
+      const run = vi
+        .fn<(prompt: string, options: { messageId: string }) => Promise<unknown>>()
+        .mockResolvedValueOnce({ status: "idle", lastMessage: "Réponse en prose." })
+        .mockResolvedValueOnce({ status: "idle", lastMessage: second });
+      const hibernate = vi.fn(async () => {});
+      const agent = {
+        refresh: async () => ({ agent: { labels: { "projets.coach": threadId } } }),
+        run,
+        hibernate,
+      };
+      const open = vi.fn();
+      const handle = vi.fn();
+      const ref = vi.fn(() => agent);
+      registerMailTriage({ handle } as never, open as never);
+      const [, handler] = handle.mock.calls[0];
+      const request = handler(
+        {
+          threadId,
+          sender: "Camille",
+          subject: "Maquette",
+          body: "Contenu témoin.",
+          today: "2026-12-03",
+          guidance: "Correction témoin",
+          projects: [],
+        },
+        { paseo: { agents: { ref } } },
+      );
+
+      if (succeeds) await expect(request).resolves.toMatchObject({ answer: "Action" });
+      else await expect(request).rejects.toThrow("La réponse du coach est illisible.");
+      expect(ref).toHaveBeenCalledExactlyOnceWith(threadId);
+      expect(open).not.toHaveBeenCalled();
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run.mock.calls[1][0]).toContain("Reformule ta dernière réponse");
+      expect(run.mock.calls[1][1].messageId).not.toBe(run.mock.calls[0][1].messageId);
+      expect(hibernate).toHaveBeenCalledOnce();
+    },
+  );
 });
