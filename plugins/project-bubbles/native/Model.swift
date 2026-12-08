@@ -195,7 +195,6 @@ final class BubbleModel: ObservableObject {
     @Published private(set) var railPosition: RailPosition?
     @Published private(set) var tints: [String: ProjectTint] = [:]
     @Published private var collapsedWorkspaces: Set<String> = []
-    @Published private var completionWorkspaceOverrides: [String: Bool] = [:]
     @Published private(set) var requestProject: String?
     @Published private(set) var requests: [BubbleRequest] = []
     private var extra: [Project] = []
@@ -246,6 +245,17 @@ final class BubbleModel: ObservableObject {
     }
     var anchoredProject: String? { requestProject ?? activityProject?.id }
 
+    var railProjects: [Project] {
+        let focusedId = requestProject ?? (isActivityAlert(for: selectedProject) ? selectedProject : nil)
+        return projects.filter { focusedId == nil || $0.id == focusedId }
+    }
+
+    func isActivityAlert(for projectId: String?) -> Bool {
+        guard let activityProject, activityProject.id == projectId,
+              let state = activityProject.conversations.first?.state else { return false }
+        return state == .finished || state == .waiting
+    }
+
     var waiting: [ConversationRow] { rows.filter { $0.conversation.state == .waiting } }
     var hiddenRows: [ConversationRow] { rows.filter { hidden.contains($0.id) } }
 
@@ -256,7 +266,10 @@ final class BubbleModel: ObservableObject {
     }
 
     func visibleWorkspaces(_ project: Project) -> [WorkspaceConversations] {
-        let completion = activityProject?.id == project.id ? completedActivity : nil
+        if isActivityAlert(for: project.id), let activityProject {
+            return [WorkspaceConversations(id: nil, name: nil, isCollapsed: false,
+                                           conversations: activityProject.conversations)]
+        }
         var groups: [WorkspaceConversations] = []
         var indexById: [String?: Int] = [:]
         for item in visible(project) {
@@ -267,7 +280,7 @@ final class BubbleModel: ObservableObject {
                 groups.append(WorkspaceConversations(id: item.workspaceId,
                                                      name: item.workspaceId == nil ? nil : (item.workspaceName ?? "Workspace"),
                                                      isCollapsed: item.workspaceId.map {
-                                                         isWorkspaceCollapsed($0, completion: completion)
+                                                         collapsedWorkspaces.contains($0)
                                                      } ?? false,
                                                      conversations: [item]))
             }
@@ -275,21 +288,7 @@ final class BubbleModel: ObservableObject {
         return groups
     }
 
-    private var completedActivity: Conversation? {
-        guard let item = activityProject?.conversations.first, item.state == .finished else { return nil }
-        return item
-    }
-
-    private func isWorkspaceCollapsed(_ id: String, completion: Conversation?) -> Bool {
-        guard let completion else { return collapsedWorkspaces.contains(id) }
-        return completionWorkspaceOverrides[id] ?? (id != completion.workspaceId)
-    }
-
     func toggleWorkspace(_ id: String) {
-        if let completion = completedActivity {
-            completionWorkspaceOverrides[id] = !isWorkspaceCollapsed(id, completion: completion)
-            return
-        }
         if collapsedWorkspaces.contains(id) { collapsedWorkspaces.remove(id) }
         else { collapsedWorkspaces.insert(id) }
         save()
@@ -308,7 +307,6 @@ final class BubbleModel: ObservableObject {
     }
 
     func showActivity(_ project: Project) {
-        completionWorkspaceOverrides = [:]
         let newIds = Set(project.conversations.map(\.id))
         let previous = activityProject?.id == project.id ? activityProject?.conversations ?? [] : []
         activityProject = Project(id: project.id, name: project.name,

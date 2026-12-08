@@ -235,7 +235,7 @@ final class FloatingWindow: NSObject {
         let projectId = model.requestProject
         var rect: Any = NSNull()
         if let projectId, let primary = NSScreen.screens.first,
-           let index = model.projects.firstIndex(where: { $0.id == projectId }) {
+           let index = model.railProjects.firstIndex(where: { $0.id == projectId }) {
             let bubbleY = activeBubble.flatMap { $0.projectId == projectId ? $0.frame.minY : nil }
             let fromTop = min(frame.height - 42, bubbleY ?? (35 + CGFloat(index) * 60))
             rect = ["x": frame.minX, "y": primary.frame.maxY - frame.maxY + max(0, fromTop),
@@ -366,7 +366,8 @@ final class FloatingWindow: NSObject {
             updatePopoverContent(projectID: model.sideProject?.id)
         }
         let size = model.sideProject.map {
-            SideCardLayout.size(groups: model.visibleWorkspaces($0), screen: area.size, showsTints: model.sideColorsOpen)
+            SideCardLayout.size(groups: model.visibleWorkspaces($0), screen: area.size,
+                                showsTints: model.sideColorsOpen, isAlert: model.isActivityAlert(for: $0.id))
         } ?? popoverContent.fittingSize
         guard size.width > 0, size.height > 0 else {
             queuePlacement(after: 0.008)

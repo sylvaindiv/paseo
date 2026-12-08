@@ -5,30 +5,31 @@ import SwiftUI
 struct SideCardLayout {
     static let paletteColumns = 9
     static let transitionInset: CGFloat = 4
-    static let workspaceHeadingHeight: CGFloat = 18
+    static let workspaceHeadingHeight: CGFloat = 24
 
     static func width(in screen: CGSize, groups: [WorkspaceConversations] = []) -> CGFloat {
         let showsReply = groups.contains { $0.visibleConversations.contains { $0.replyPreview != nil } }
         return min(max(270, screen.width - 44) - 82, showsReply ? 520 : 360)
     }
 
-    static func rowHeight(for item: Conversation) -> CGFloat {
-        item.replyPreview == nil ? 36 : 76
+    static func rowHeight(for item: Conversation, isAlert: Bool = false) -> CGFloat {
+        if isAlert { return item.replyPreview == nil ? 46 : 108 }
+        return item.replyPreview == nil ? 36 : 76
     }
 
-    static func rowsHeight(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGFloat {
+    static func rowsHeight(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool, isAlert: Bool) -> CGFloat {
         let contentHeight = groups.reduce(CGFloat.zero) { height, group in
-            let rows = group.visibleConversations.reduce(CGFloat.zero) { $0 + rowHeight(for: $1) + 4 }
+            let rows = group.visibleConversations.reduce(CGFloat.zero) { $0 + rowHeight(for: $1, isAlert: isAlert) + 4 }
             return height + rows + (group.name == nil ? 0 : workspaceHeadingHeight + 4)
         }
         return max(0, min(max(100, screen.height - 44) - (showsTints ? 189 : 105), contentHeight))
     }
 
-    static func size(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool) -> CGSize {
+    static func size(groups: [WorkspaceConversations], screen: CGSize, showsTints: Bool, isAlert: Bool) -> CGSize {
         let paletteRows = (BubbleTint.allCases.count + 2 + paletteColumns - 1) / paletteColumns
         let paletteHeight = showsTints ? CGFloat(paletteRows * 28 + (paletteRows - 1) * 4 + 8) : 0
         return CGSize(width: width(in: screen, groups: groups) + 2 * transitionInset,
-                      height: 58 + paletteHeight + rowsHeight(groups: groups, screen: screen, showsTints: showsTints))
+                      height: 58 + paletteHeight + rowsHeight(groups: groups, screen: screen, showsTints: showsTints, isAlert: isAlert))
     }
 }
 
@@ -83,14 +84,15 @@ struct BubbleView: View {
     }
 
     private var side: some View {
+        let projects = model.railProjects
         let status = connectionStatus
         let accessoryHeight: CGFloat = status != nil ? 36 : 0
         let bubbleSize: CGFloat = 38 * 1.3
         let rowSize = bubbleSize + 6
-        let gripHeight: CGFloat = onRailDrag != nil && !model.projects.isEmpty ? 21 : 0
-        let railHeight = min(maxHeight - accessoryHeight - gripHeight, CGFloat(model.projects.count) * (rowSize + 5) + 5)
+        let gripHeight: CGFloat = onRailDrag != nil && !projects.isEmpty ? 21 : 0
+        let railHeight = min(maxHeight - accessoryHeight - gripHeight, CGFloat(projects.count) * (rowSize + 5) + 5)
         return VStack(spacing: 4) {
-            if let onRailDrag, !model.projects.isEmpty {
+            if let onRailDrag, !projects.isEmpty {
                 RailGripLabel(height: gripHeight - 4, onDrag: onRailDrag)
             }
             if let status {
@@ -99,11 +101,11 @@ struct BubbleView: View {
                     .help(status).accessibilityLabel(status)
                     .frame(height: 32)
             }
-            if !model.projects.isEmpty {
+            if !projects.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 5) {
-                            ForEach(model.projects) { project in
+                            ForEach(projects) { project in
                                 GeometryReader { geometry in
                                     let row = geometry.frame(in: .named("project-rail"))
                                     let offset = model.railPosition?.docked == false
@@ -172,9 +174,10 @@ struct BubbleView: View {
     }
 
     private func projectCard(_ project: Project, groups: [WorkspaceConversations], allowsTint: Bool) -> some View {
+        let isAlert = model.isActivityAlert(for: project.id)
         let width = SideCardLayout.width(in: screenSize, groups: groups)
         let showsTints = allowsTint && model.sideColorsOpen
-        let rowsHeight = SideCardLayout.rowsHeight(groups: groups, screen: screenSize, showsTints: showsTints)
+        let rowsHeight = SideCardLayout.rowsHeight(groups: groups, screen: screenSize, showsTints: showsTints, isAlert: isAlert)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if allowsTint {
@@ -188,7 +191,7 @@ struct BubbleView: View {
                 } else {
                     identity(project, size: 30)
                 }
-                Text(project.name).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Text(project.name).font(.system(size: isAlert ? 24 : 20, weight: .bold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if waiting(project) > 0 { badge(waiting(project)) }
             }
@@ -203,10 +206,10 @@ struct BubbleView: View {
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: group.isCollapsed ? "chevron.right" : "chevron.down")
-                                            .font(.system(size: 8, weight: .semibold))
+                                            .font(.system(size: 10, weight: .semibold))
                                             .frame(width: 10)
                                             .accessibilityHidden(true)
-                                        Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                                        Text(name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                                     }
                                     .foregroundStyle(.white.opacity(0.72))
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -218,7 +221,7 @@ struct BubbleView: View {
                                 .accessibilityValue(group.isCollapsed ? "Replié" : "Déplié")
                                 .accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(group.visibleConversations) { item in conversationRow(item) }
+                            ForEach(group.visibleConversations) { item in conversationRow(item, isAlert: isAlert) }
                         }
                     }
                 }
@@ -298,7 +301,7 @@ struct BubbleView: View {
         }.padding(10).frame(width: width, alignment: .leading).background { surface(15) }
     }
 
-    private func conversationRow(_ item: Conversation, subtitle: String? = nil, restoring: Bool = false) -> some View {
+    private func conversationRow(_ item: Conversation, subtitle: String? = nil, restoring: Bool = false, isAlert: Bool = false) -> some View {
         let stateLabel: String = switch item.state {
         case .waiting: "En attente"
         case .running: "En cours"
@@ -335,14 +338,14 @@ struct BubbleView: View {
                     .frame(width: 14, height: 14)
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        Text(item.title).font(.system(size: isAlert ? 20 : 15, weight: .semibold)).lineLimit(1)
                         if let preview = item.replyPreview {
-                            Text(preview).font(.system(size: 11))
+                            Text(preview).font(.system(size: isAlert ? 15 : 11))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .lineLimit(3)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(subtitle ?? stateLabel).font(.system(size: 10))
+                        Text(subtitle ?? stateLabel).font(.system(size: isAlert ? 13 : 10))
                             .foregroundStyle(.white.opacity(0.66)).lineLimit(1)
                     }
                 }
@@ -361,7 +364,7 @@ struct BubbleView: View {
             }
         }
         .padding(.horizontal, 7)
-        .frame(height: SideCardLayout.rowHeight(for: item))
+        .frame(height: SideCardLayout.rowHeight(for: item, isAlert: isAlert))
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
