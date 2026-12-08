@@ -44,7 +44,6 @@ import { CompactExplorerSidebarHost } from "@/components/compact-explorer-sideba
 import { ProviderSettingsHost } from "@/components/provider-settings-host";
 import { WorkspaceSetupDialog } from "@/components/workspace-setup-dialog";
 import { WorkspaceShortcutTargetsSubscriber } from "@/components/workspace-shortcut-targets-subscriber";
-import { WorkspaceMobileBarFooter } from "@/screens/workspace/workspace-mobile-bar";
 import { FloatingPanelPortalHost } from "@/components/ui/floating-panel-portal";
 import { HostChooserModal, useHostChooser } from "@/hosts/host-chooser";
 import { HostConfirmationSheet } from "@/hosts/host-confirmation-sheet";
@@ -635,18 +634,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     surface
   );
 
-  return (
-    <CommandCenterProvider>
-      {isCompactLayout ? (
-        <View style={layoutStyles.surfaceFill}>
-          {content}
-          <WorkspaceMobileBarFooter />
-        </View>
-      ) : (
-        content
-      )}
-    </CommandCenterProvider>
-  );
+  return <CommandCenterProvider>{content}</CommandCenterProvider>;
 }
 
 function SidebarChrome({

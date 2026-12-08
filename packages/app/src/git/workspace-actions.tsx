@@ -276,7 +276,7 @@ export function WorkspaceActions({
   );
 }
 
-function WorkspaceActionMenu({
+export function WorkspaceActionMenu({
   reviewDisabled,
   commitDisabled,
   commitPending,

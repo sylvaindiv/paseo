@@ -50,6 +50,19 @@ describe("resolveFilePreviewReadTarget", () => {
     });
   });
 
+  it.each(["/tmp/paseo-preview.txt", "~/audit.md"])(
+    "keeps the workspace cwd for %s when local external reads are available",
+    (path) => {
+      expect(
+        resolveFilePreviewReadTarget({
+          path,
+          workspaceRoot: "/Users/test/project",
+          allowExternalRead: true,
+        }),
+      ).toEqual({ cwd: "/Users/test/project", path });
+    },
+  );
+
   it("uses the drive root for Windows absolute paths outside the workspace", () => {
     expect(
       resolveFilePreviewReadTarget({

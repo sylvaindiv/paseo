@@ -232,6 +232,10 @@ export interface DesktopHostBridge {
   invoke?: DesktopInvokeBridge["invoke"];
   getPendingOpenProject?: () => Promise<string | null>;
   agentNavigation?: DesktopAgentNavigationBridge;
+  openMotion?: {
+    open(): Promise<{ url: string; restarted: boolean }>;
+    takeRequest(): Promise<boolean>;
+  };
   events?: DesktopEventsBridge;
   window?: DesktopWindowModuleBridge;
   dialog?: DesktopDialogBridge;

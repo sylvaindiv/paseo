@@ -7,6 +7,7 @@ export interface DownloadTokenEntry {
   fileName: string;
   mimeType: string;
   size: number;
+  localOnly?: boolean;
   expiresAt: number;
 }
 
@@ -38,9 +39,9 @@ export class DownloadTokenStore {
     return entry;
   }
 
-  consumeToken(token: string): DownloadTokenEntry | null {
+  consumeToken(token: string, localRequest = false): DownloadTokenEntry | null {
     const entry = this.tokens.get(token);
-    if (!entry) {
+    if (!entry || (entry.localOnly && !localRequest)) {
       return null;
     }
 

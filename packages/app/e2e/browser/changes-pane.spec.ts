@@ -830,17 +830,7 @@ test("Changes keeps review navigation and controls inside its workspace tab", as
 test("compact Changes keeps its actions compact and menu-only", async ({ page }) => {
   const workspace = await createWorkspaceWithMountedTabDiff();
   await useUnwrappedDiffLines(page);
-  await openWorkspaceChanges(page, workspace);
-  await page.setViewportSize({ width: 480, height: 900 });
-
-  const compactChangesTab = page.getByTestId("explorer-tab-changes").filter({ visible: true });
-  if (!(await compactChangesTab.isVisible())) {
-    await page.getByTestId("workspace-explorer-toggle").first().click();
-  }
-  await expect(compactChangesTab).toBeVisible();
-  await compactChangesTab.click();
-  const compactExplorer = page.getByTestId("explorer-content-area").filter({ visible: true });
-  await expect(compactExplorer.getByTestId("changes-header")).toBeVisible();
+  const compactExplorer = await openCompactChanges(page, workspace, { width: 480, height: 900 });
 
   const actions = compactExplorer.getByTestId("changes-actions-menu-trigger");
   const options = compactExplorer.getByRole("button", { name: "Diff options" });
@@ -1667,13 +1657,18 @@ async function navigateToWorkspaceChanges(page: Page, workspace: DirtyWorkspace)
 }
 
 /** The Explorer overlay a phone-sized viewport shows, with its Changes tab selected. */
-async function openCompactChanges(page: Page, workspace: DirtyWorkspace): Promise<Locator> {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function openCompactChanges(
+  page: Page,
+  workspace: DirtyWorkspace,
+  viewport = { width: 390, height: 844 },
+): Promise<Locator> {
+  await page.setViewportSize(viewport);
   // Reload at the compact size: panel selection starts at the center on a cold
   // mount, independently of any desktop sidebar used earlier in the test.
   await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.id));
   await page.reload();
-  await page.getByTestId("workspace-explorer-toggle").first().click();
+  await page.getByTestId("workspace-header-menu-trigger").click();
+  await page.getByTestId("workspace-header-explorer").click();
   const changesTab = page.getByTestId("explorer-tab-changes").filter({ visible: true });
   await expect(changesTab).toBeVisible({ timeout: 30_000 });
   await changesTab.click();

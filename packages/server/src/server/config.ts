@@ -612,6 +612,7 @@ export function resolveConfigFromPersisted(
     listen,
     paseoHome,
     desktopManaged: env.PASEO_DESKTOP_MANAGED === "1",
+    allowExternalFileReads: persisted.daemon?.allowExternalFileReads ?? false,
     worktreesRoot: resolveWorktreesRoot(paseoHome, persisted),
     corsAllowedOrigins: resolveCorsAllowedOrigins(env, persisted),
     hostnames,

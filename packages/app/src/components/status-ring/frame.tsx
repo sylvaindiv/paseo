@@ -56,6 +56,8 @@ function getBackdropStyle(backdrop: SurfaceBackdrop | null | undefined) {
       return styles.backdropSurfaceSidebar;
     case "surfaceSidebarHover":
       return styles.backdropSurfaceSidebarHover;
+    case "surfaceSidebarProject":
+      return styles.backdropSurfaceSidebarProject;
     case "surfaceSidebarSelected":
       return styles.backdropSurfaceSidebarSelected;
     case "surface2":
@@ -102,6 +104,7 @@ export const styles = StyleSheet.create((theme) => {
     backdropSurfaceWorkspace: { backgroundColor: theme.colors.surfaceWorkspace },
     backdropSurfaceSidebar: { backgroundColor: theme.colors.surfaceSidebar },
     backdropSurfaceSidebarHover: { backgroundColor: theme.colors.surfaceSidebarHover },
+    backdropSurfaceSidebarProject: { backgroundColor: theme.colors.surfaceSidebarProject },
     backdropSurfaceSidebarSelected: { backgroundColor: theme.colors.surfaceSidebarSelected },
     backdropSurface2: { backgroundColor: theme.colors.surface2 },
 

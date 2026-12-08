@@ -1,7 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -133,7 +133,9 @@ export function ProjectRowView({
   icon,
   onPress,
   accessibilityLabel,
+  leadingAccessory,
   trailing,
+  expanded,
 }: {
   viewKey: string;
   projectName: string;
@@ -141,9 +143,12 @@ export function ProjectRowView({
   icon?: ProjectIconRenderData;
   onPress: () => void;
   accessibilityLabel: string;
+  leadingAccessory?: ReactNode;
   trailing?: ReactNode;
+  expanded?: boolean;
 }) {
   const { theme } = useUnistyles();
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   const rowStyle = useCallback(
     ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
       settingsStyles.row,
@@ -161,18 +166,21 @@ export function ProjectRowView({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      aria-expanded={expanded}
       testID={`project-row-${viewKey}`}
     >
       <View style={styles.rowMain}>
         <View style={styles.leading}>
-          <ProjectRowIcon icon={icon} projectName={projectName} projectViewKey={viewKey} />
+          {leadingAccessory ?? (
+            <ProjectRowIcon icon={icon} projectName={projectName} projectViewKey={viewKey} />
+          )}
         </View>
         <Text style={settingsStyles.rowTitle} numberOfLines={1}>
           {projectName}
         </Text>
       </View>
       {trailing}
-      <ChevronRight size={theme.iconSize.sm} color={theme.colors.foregroundMuted} />
+      <Chevron size={theme.iconSize.sm} color={theme.colors.foregroundMuted} />
     </Pressable>
   );
 }

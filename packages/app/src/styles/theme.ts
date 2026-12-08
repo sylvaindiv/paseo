@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { darkHighlightColors, lightHighlightColors } from "@getpaseo/highlight";
+import { parseHexColor } from "../utils/color";
 
 export const baseColors = {
   // Base colors
@@ -259,6 +260,18 @@ const lightTerminalAnsi = {
   brightWhite: "#fafafa",
 } as const;
 
+function sidebarProjectBackground(surface: string, sidebar: string): string {
+  const fill = parseHexColor(surface);
+  const background = parseHexColor(sidebar);
+  if (!fill || !background) return surface;
+
+  // Resolve the translucent fill once so status indicators can match it with an opaque backdrop.
+  const channels = fill.map((channel, index) =>
+    Math.round((channel * 0.75 + background[index] * 0.25) * 255),
+  );
+  return `rgb(${channels.join(", ")})`;
+}
+
 export function buildLightSemanticColors(tint: LightThemeConfig) {
   return {
     workspace: {
@@ -284,6 +297,7 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
     surfaceSidebarHover: tint.surface1,
+    surfaceSidebarProject: sidebarProjectBackground(tint.surface1, tint.surfaceSidebar),
     surfaceSidebarSelected: tint.surface3,
     surfaceWorkspace: tint.surface0,
     surfaceWorkspaceChrome: tint.surfaceSidebar,
@@ -460,6 +474,7 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
     surfaceSidebarHover: tint.surface1,
+    surfaceSidebarProject: sidebarProjectBackground(tint.surface1, tint.surfaceSidebar),
     surfaceSidebarSelected: tint.surface2,
     surfaceWorkspace: tint.surface1,
     surfaceWorkspaceChrome: tint.surface0,

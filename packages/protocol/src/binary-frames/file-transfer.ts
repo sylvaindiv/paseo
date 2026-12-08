@@ -15,6 +15,7 @@ export const FileBeginMetadataSchema = z.object({
   encoding: z.enum(["utf-8", "binary"]),
   modifiedAt: z.string(),
   revision: z.string().optional(),
+  readOnly: z.literal(true).optional(),
   fileName: z.string().optional(),
 });
 

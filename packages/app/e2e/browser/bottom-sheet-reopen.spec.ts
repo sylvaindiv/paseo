@@ -14,7 +14,7 @@ async function openMockAgentAtMobileBreakpoint(page: Page) {
     model: "ten-second-stream",
   });
   await openAgentRoute(page, session);
-  await expect(page.getByTestId("workspace-tab-switcher-trigger")).toBeVisible({
+  await expect(page.getByTestId("workspace-header-menu-trigger")).toBeVisible({
     timeout: 30_000,
   });
   await expectComposerVisible(page);
@@ -92,12 +92,13 @@ async function dismissStackedModelPickerWithBackdrop(page: Page) {
 }
 
 async function openAndCloseTabSwitcherTwice(page: Page) {
-  const trigger = page.getByTestId("workspace-tab-switcher-trigger");
-  const menu = page.getByTestId("mobile-bar-tabs-menu");
+  const trigger = page.getByTestId("workspace-header-menu-trigger");
+  const menu = page.getByTestId("workspace-header-tabs-page");
   for (let index = 0; index < 2; index += 1) {
     await trigger.click();
+    await page.getByTestId("workspace-header-tabs").click();
     await expect(menu).toBeVisible();
-    await page.keyboard.press("Escape");
+    await closeBottomSheetWithBackdrop(page);
     await expect(menu).toHaveCount(0);
   }
 }

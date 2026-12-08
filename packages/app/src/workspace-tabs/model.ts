@@ -57,6 +57,12 @@ export interface WorkspaceTab {
   state?: JsonValue;
 }
 
+export function isCompactWorkspaceTabVisible(kind: WorkspaceTabTarget["kind"]): boolean {
+  return (
+    kind !== "new_tab" && kind !== "files" && kind !== "changes_tree" && kind !== "working_diff"
+  );
+}
+
 export function buildWorkspaceTabPersistenceKey(input: {
   serverId: string;
   workspaceId: string;

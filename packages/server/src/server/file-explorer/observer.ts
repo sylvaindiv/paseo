@@ -25,6 +25,7 @@ export interface FileObserverDependencies {
 interface ObservedFile {
   cwd: string;
   path: string;
+  allowExternalRead?: boolean;
   basename: string;
   listeners: Map<(version: FileVersion) => void, { cwd: string; path: string }>;
   fingerprint: string;
@@ -56,18 +57,26 @@ export class FileObserver {
   }
 
   async subscribe(
-    input: { cwd: string; path: string },
+    input: { cwd: string; path: string; allowExternalRead?: boolean },
     listener: (version: FileVersion) => void,
   ): Promise<{ initial: FileVersion; unsubscribe: () => void }> {
-    const target = await resolveExplorerFilePath({ root: input.cwd, relativePath: input.path });
-    let observed = this.observed.get(target);
+    const read = {
+      root: input.cwd,
+      relativePath: input.path,
+      allowExternalRead: input.allowExternalRead,
+    };
+    const target = await resolveExplorerFilePath(read);
+    // Keep widened observations separate even if an internal alias currently resolves to the same file.
+    const key = input.allowExternalRead ? JSON.stringify([target, input.cwd, input.path]) : target;
+    let observed = this.observed.get(key);
     if (!observed) {
-      const initial = await getExplorerFileVersion({ root: input.cwd, relativePath: input.path });
-      observed = this.observed.get(target);
+      const initial = await getExplorerFileVersion(read);
+      observed = this.observed.get(key);
       if (!observed) {
         observed = {
           cwd: input.cwd,
           path: input.path,
+          allowExternalRead: input.allowExternalRead,
           basename: path.basename(target),
           listeners: new Map(),
           fingerprint: fingerprint(initial),
@@ -75,14 +84,11 @@ export class FileObserver {
           debounce: null,
           fallback: null,
         };
-        this.observed.set(target, observed);
-        this.startWatching(target, path.dirname(target), observed);
+        this.observed.set(key, observed);
+        this.startWatching(key, path.dirname(target), observed);
       }
     }
-    const initial = await getExplorerFileVersion({
-      root: input.cwd,
-      relativePath: input.path,
-    });
+    const initial = await getExplorerFileVersion(read);
     observed.listeners.set(listener, { cwd: initial.cwd, path: initial.path });
     observed.fingerprint = fingerprint(initial);
 
@@ -95,7 +101,7 @@ export class FileObserver {
         observed?.listeners.delete(listener);
         if (observed && observed.listeners.size === 0) {
           this.stopWatching(observed);
-          this.observed.delete(target);
+          this.observed.delete(key);
         }
       },
     };
@@ -146,6 +152,7 @@ export class FileObserver {
     const version = await getExplorerFileVersion({
       root: observed.cwd,
       relativePath: observed.path,
+      allowExternalRead: observed.allowExternalRead,
     });
     const nextFingerprint = fingerprint(version);
     if (nextFingerprint === observed.fingerprint) return;

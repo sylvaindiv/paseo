@@ -1818,6 +1818,7 @@ export const ar: TranslationResources = {
     errors: {
       failedCreateWorktree: "فشل في إنشاء شجرة العمل",
       failedOpenProject: "فشل في فتح المشروع",
+      failedOpenMotion: "تعذر فتح OpenMotion.",
       selectModel: "اختر نموذجا",
       hostDisconnected: "Host غير متصل",
       pendingRequired: "لا يوجد إعداد معلق لمساحة العمل",
@@ -2126,6 +2127,7 @@ export const ar: TranslationResources = {
         fileSize: "حجم الملف {{size}}",
         lines: "{{count}} سطر",
         editorStatus: "حالة المحرر {{status}}",
+        readOnly: "للقراءة فقط",
         unsavedChanges: "تغييرات غير محفوظة",
         saving: "جارٍ الحفظ...",
         saveFailed: "فشل الحفظ",

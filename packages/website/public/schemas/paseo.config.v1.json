@@ -95,6 +95,9 @@
             "appendSystemPrompt": {
               "type": "string"
             },
+            "allowExternalFileReads": {
+              "type": "boolean"
+            },
             "cors": {
               "type": "object",
               "properties": {

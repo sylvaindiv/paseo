@@ -78,6 +78,10 @@ Listen addresses, authentication, relay endpoints and TLS, worktree allocation, 
 
 Deployment environment variables and legacy supervisor flags remain authoritative. Reload reports a changed file setting under `overrideControlledPaths` when a launch override prevents it from taking effect. This includes startup settings such as listen addresses, passwords, relay endpoints and TLS, service-proxy and web UI settings, logging, speech, and voice configuration. List settings such as hostnames and CORS origins still append across sources, so values from `config.json` continue to apply. Stop and relaunch the deployment without the override to make the file value authoritative.
 
+## Files outside the workspace
+
+Set `daemon.allowExternalFileReads` to `true` and restart the Desktop-managed daemon to browse, preview, and download files outside a workspace from the desktop app on that computer. External files open in read-only mode. The setting is off by default and applies to desktop connections authenticated with the local credential.
+
 ## Agent providers
 
 Agent providers, both the first-class ones Paseo ships with and custom entries you add under `agents.providers`, are documented on their own page.

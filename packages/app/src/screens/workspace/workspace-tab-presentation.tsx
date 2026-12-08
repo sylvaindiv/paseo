@@ -19,6 +19,9 @@ import {
 } from "@/utils/status-indicator-geometry";
 import type { Theme } from "@/styles/theme";
 import { usePanelInstanceAttributes } from "@/panels/panel-instance-attributes";
+import { getStatusBucketLabel } from "@/hooks/sidebar-status-view-model";
+import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { WorkspaceStatusIndicator } from "@/components/sidebar/sidebar-workspace-row-content";
 
 export interface WorkspaceTabPresentation {
   key: string;
@@ -196,6 +199,8 @@ interface WorkspaceTabOptionRowProps {
   selected: boolean;
   onPress: () => void;
   testID: string;
+  showSelectedCheck?: boolean;
+  statusIndicatorWorkspaceKind?: SidebarWorkspaceEntry["workspaceKind"];
   trailingAccessory?: ReactNode;
 }
 
@@ -204,13 +209,22 @@ export function WorkspaceTabOptionRow({
   selected,
   onPress,
   testID,
+  showSelectedCheck = true,
+  statusIndicatorWorkspaceKind,
   trailingAccessory,
 }: WorkspaceTabOptionRowProps): ReactElement {
   const { t } = useTranslation();
-  const leading = useMemo(
-    () => <WorkspaceTabIcon presentation={presentation} active={selected} backdrop="surface0" />,
-    [presentation, selected],
-  );
+  const leading = useMemo(() => {
+    if (statusIndicatorWorkspaceKind) {
+      const bucket = presentation.statusBucket ?? "done";
+      return (
+        <View accessibilityRole="image" accessibilityLabel={getStatusBucketLabel(bucket, t)}>
+          <WorkspaceStatusIndicator bucket={bucket} workspaceKind={statusIndicatorWorkspaceKind} />
+        </View>
+      );
+    }
+    return <WorkspaceTabIcon presentation={presentation} active={selected} backdrop="surface0" />;
+  }, [presentation, selected, statusIndicatorWorkspaceKind, t]);
   const trailing = useMemo(
     () =>
       presentation.modified ? (
@@ -224,7 +238,7 @@ export function WorkspaceTabOptionRow({
         <DropdownMenuItem
           testID={testID}
           selected={selected}
-          showSelectedCheck
+          showSelectedCheck={showSelectedCheck}
           onSelect={onPress}
           leading={leading}
           trailing={trailing}

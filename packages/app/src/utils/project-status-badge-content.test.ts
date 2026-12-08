@@ -28,6 +28,10 @@ describe("getProjectStatusBadgeContent", () => {
     expect(getProjectStatusBadgeContent("done")).toBeNull();
   });
 
+  it("can show an inactive dot when the project is done", () => {
+    expect(getProjectStatusBadgeContent("done", true)).toEqual({ kind: "dot", bucket: "done" });
+  });
+
   it("shows nothing when there is no aggregate bucket to surface", () => {
     expect(getProjectStatusBadgeContent(null)).toBeNull();
   });

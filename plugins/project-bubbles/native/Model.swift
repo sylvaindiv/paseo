@@ -332,11 +332,11 @@ final class BubbleModel: ObservableObject {
 
     func applyRequests(_ value: [BubbleRequest], extra: [Project]) {
         let previous = Set(requests.map(\.key))
-        let arrived = value.first { !previous.contains($0.key) }
+        let next = requestProject == nil ? value.first { !previous.contains($0.key) } : value.first
         self.extra = extra
         requests = value
         if let requestProject, requestCount(for: requestProject) == 0 { self.requestProject = nil }
-        if requestProject == nil, let arrived { showRequest(arrived.projectId) }
+        if requestProject == nil, let next { showRequest(next.projectId) }
         else if selectedProject == nil { openActivityIfPossible() }
     }
 

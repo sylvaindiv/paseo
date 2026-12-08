@@ -9,7 +9,7 @@ import { expectWorkspaceTabVisible, openSessions } from "../support/helpers/arch
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import { getServerId } from "../support/helpers/server-id";
 import { switchWorkspaceViaSidebar } from "../support/helpers/workspace-ui";
-import { expectMobileAgentSidebarVisible } from "../support/helpers/sidebar";
+import { openMobileAgentSidebar } from "../support/helpers/sidebar";
 import { expectNewWorkspaceProjectSelected } from "../support/helpers/new-workspace";
 
 const TEST_COMMANDS = [
@@ -701,8 +701,7 @@ test.describe("Composer autocomplete", () => {
           timeout: 30_000,
         });
 
-        await page.getByTestId("mobile-bar-projects").click();
-        await expectMobileAgentSidebarVisible(page);
+        await openMobileAgentSidebar(page);
 
         const popoverBox = await popover.boundingBox();
         expect(popoverBox).not.toBeNull();

@@ -37,8 +37,6 @@ import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { resolveBrowserPaneId } from "@/stores/workspace-layout-actions";
 import { ScreenHeader } from "@/components/headers/screen-header";
 import { ScreenTitle } from "@/components/headers/screen-title";
-import { HostBadge } from "@/hosts/host-badge";
-import { useHostBadges } from "@/hosts/use-host-badges";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import {
   FloatingPanelPortalHost,
@@ -47,7 +45,7 @@ import {
 import { SplitContainer } from "@/components/split-container";
 import { RetainedPanel } from "@/components/retained-panel";
 import { WorkspaceActions } from "@/git/workspace-actions";
-import { WorkspaceMobileBar, WorkspaceMobileBarUnavailable } from "./workspace-mobile-bar";
+import { useWorkspaceMobileMenu } from "./workspace-mobile-bar";
 import { WorkspaceOpenInEditorButton } from "@/workspace/open-in-editor/button";
 import { WorkspaceScriptsButton } from "@/screens/workspace/workspace-scripts-button";
 import {
@@ -90,6 +88,7 @@ import {
 } from "@/stores/workspace-layout-store";
 import {
   buildWorkspaceTabPersistenceKey,
+  isCompactWorkspaceTabVisible,
   type WorkspaceTab,
   type WorkspaceTabTarget,
 } from "@/workspace-tabs/model";
@@ -142,7 +141,6 @@ import {
   MobileTabTrailingAccessory,
   type MobileTabActionMenu,
 } from "@/screens/workspace/workspace-tab-trailing-accessory";
-import { WorkspaceHistoryMenu } from "@/screens/workspace/workspace-history-menu";
 import {
   WorkspaceDesktopTabsRow,
   type WorkspaceDesktopTabRowItem,
@@ -167,7 +165,6 @@ import {
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import {
   resolveWorkspaceExplorerToggleOwner,
-  WorkspaceExplorerToggle,
   WorkspaceExplorerSidebarToggle,
   WorkspaceHeaderExplorerToggle,
 } from "@/screens/workspace/workspace-explorer-toggle";
@@ -687,38 +684,6 @@ function useCloseTabs(): UseCloseTabsResult {
  * quiet. A project name that only repeats the workspace name is dropped on wide, where the two sit
  * side by side, and kept on compact, where the line exists for the host anyway.
  */
-function WorkspaceHeaderProjectRow({
-  subtitle,
-  isSubtitleDistinct,
-  serverId,
-}: {
-  subtitle: string;
-  isSubtitleDistinct: boolean;
-  serverId: string;
-}) {
-  const isCompact = useIsCompactFormFactor();
-  const hostBadge = useHostBadges({ enabled: isCompact }).get(serverId) ?? null;
-  const showProject = isSubtitleDistinct || isCompact;
-  if (!showProject && !hostBadge) {
-    return null;
-  }
-  return (
-    <View style={styles.headerProjectRow}>
-      {showProject ? (
-        <Text
-          testID="workspace-header-subtitle"
-          style={styles.headerProjectTitle}
-          numberOfLines={1}
-        >
-          {subtitle}
-        </Text>
-      ) : null}
-      {showProject && hostBadge ? <Text style={styles.headerProjectSeparator}>·</Text> : null}
-      {hostBadge ? <HostBadge badge={hostBadge} /> : null}
-    </View>
-  );
-}
-
 const ThemedChevronRight = withUnistyles(ChevronRight);
 
 /**
@@ -773,13 +738,13 @@ interface WorkspaceHeaderTitleBarProps {
   isLoading: boolean;
   title: string;
   subtitle: string;
-  isSubtitleDistinct: boolean;
   currentBranchName: string | null;
   normalizedServerId: string;
   normalizedWorkspaceId: string;
   showWorkspaceSetup: boolean;
   showCreateBrowserTab: boolean;
   isMobile: boolean;
+  mobileMenu: ReturnType<typeof useWorkspaceMobileMenu>;
   createTerminalDisabled: boolean;
   importAgentDisabled: boolean;
   copyPathDisabled: boolean;
@@ -797,13 +762,13 @@ function WorkspaceHeaderTitleBar({
   isLoading,
   title,
   subtitle,
-  isSubtitleDistinct,
   currentBranchName,
   normalizedServerId,
   normalizedWorkspaceId,
   showWorkspaceSetup,
   showCreateBrowserTab,
   isMobile,
+  mobileMenu,
   createTerminalDisabled,
   importAgentDisabled,
   copyPathDisabled,
@@ -831,11 +796,13 @@ function WorkspaceHeaderTitleBar({
     headerTitleContent = (
       <View style={styles.headerTitleTextGroup}>
         <ScreenTitle testID="workspace-header-title">{title}</ScreenTitle>
-        <WorkspaceHeaderProjectRow
-          subtitle={subtitle}
-          isSubtitleDistinct={isSubtitleDistinct}
-          serverId={normalizedServerId}
-        />
+        <Text
+          testID="workspace-header-subtitle"
+          style={styles.headerProjectTitle}
+          numberOfLines={1}
+        >
+          {subtitle}
+        </Text>
       </View>
     );
   } else {
@@ -861,12 +828,11 @@ function WorkspaceHeaderTitleBar({
       {headerTitleContent}
       <View style={styles.compactHeaderMenuCluster}>
         {isMobile ? (
-          <WorkspaceHistoryMenu serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-        ) : null}
-        {isMobile ? (
           <WorkspaceHeaderMenuMobile
             onEditIntention={supportsWorkspaceIntent ? editIntention : undefined}
             normalizedServerId={normalizedServerId}
+            workspaceTools={mobileMenu.items}
+            workspaceToolPages={mobileMenu.pages}
             currentBranchName={currentBranchName}
             showWorkspaceSetup={showWorkspaceSetup}
             showCreateBrowserTab={showCreateBrowserTab}
@@ -895,7 +861,6 @@ function WorkspaceHeaderTitleBar({
             onOpenSetupTab={onOpenSetupTab}
           />
         )}
-        {isMobile ? <WorkspaceTodosButton hideLabels /> : null}
       </View>
     </View>
   );
@@ -1616,7 +1581,6 @@ function WorkspaceScreenContent({
     isWorkspaceHeaderLoading,
     workspaceHeaderTitle,
     workspaceHeaderSubtitle,
-    isWorkspaceHeaderSubtitleDistinct,
     isGitCheckout,
     currentBranchName,
   } = deriveWorkspaceHeaderFields({
@@ -3874,16 +3838,6 @@ function WorkspaceScreenContent({
             />
           </>
         ) : null}
-        {isMobile ? (
-          <WorkspaceExplorerToggle
-            onPress={handleToggleExplorerSidebar}
-            label={explorerSidebarToggleLabel}
-            tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
-            tooltipKeys={EXPLORER_TOGGLE_KEYS}
-            accessibilityState={explorerSidebarToggleAccessibilityState}
-            mobile
-          />
-        ) : null}
       </View>
     ),
     [
@@ -3970,6 +3924,82 @@ function WorkspaceScreenContent({
       `${WORKSPACE_FLOATING_PANEL_PORTAL_HOST_PREFIX}:${normalizedServerId}:${normalizedWorkspaceId}`,
     [normalizedServerId, normalizedWorkspaceId],
   );
+  const mobileMenuTabs = useMemo(
+    () => tabs.filter((tab) => isCompactWorkspaceTabVisible(tab.kind)),
+    [tabs],
+  );
+  const renderMobileTab = useCallback(
+    (
+      tab: WorkspaceTabDescriptor,
+      index: number,
+      selected: boolean,
+      onSelect: () => void,
+      onOpenMenu: (menu: MobileTabActionMenu) => void,
+    ) => (
+      <MobileWorkspaceTabOption
+        key={tab.key}
+        tab={tab}
+        tabIndex={index}
+        tabCount={mobileMenuTabs.length}
+        normalizedServerId={normalizedServerId}
+        normalizedWorkspaceId={normalizedWorkspaceId}
+        selected={selected}
+        onPress={onSelect}
+        onOpenMenu={onOpenMenu}
+        onCopyResumeCommand={handleCopyResumeCommand}
+        onCopyAgentId={handleCopyAgentId}
+        onCopyTerminalId={handleCopyTerminalId}
+        onCopyFilePath={handleCopyFilePath}
+        onReloadAgent={handleReloadAgent}
+        onRenameTab={handleRenameTab}
+        onCloseTab={handleCloseTabById}
+        onCloseTabsAbove={handleCloseTabsToLeft}
+        onCloseTabsBelow={handleCloseTabsToRight}
+        onCloseOtherTabs={handleCloseOtherTabs}
+      />
+    ),
+    [
+      handleCloseOtherTabs,
+      handleCloseTabById,
+      handleCloseTabsToLeft,
+      handleCloseTabsToRight,
+      handleCopyAgentId,
+      handleCopyFilePath,
+      handleCopyResumeCommand,
+      handleCopyTerminalId,
+      handleReloadAgent,
+      handleRenameTab,
+      normalizedServerId,
+      normalizedWorkspaceId,
+      mobileMenuTabs.length,
+    ],
+  );
+
+  const mobileExplorerView = isGitCheckout ? "changes" : "files";
+  const handleOpenMobileExplorer = useCallback(() => {
+    openExplorerSidebarView({
+      isCompact: true,
+      workspaceKey: persistenceKey,
+      checkout: activeExplorerCheckout,
+      view: mobileExplorerView,
+    });
+  }, [activeExplorerCheckout, mobileExplorerView, persistenceKey]);
+  const mobileMenu = useWorkspaceMobileMenu({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    cwd: workspaceDirectory,
+    launcher: newTabLauncher,
+    tabs: mobileMenuTabs,
+    activeTabKey,
+    scripts: workspaceScripts,
+    liveTerminalIds,
+    onSelectTab: handleSelectSwitcherTab,
+    renderTab: renderMobileTab,
+    onStartScript: handleScriptTerminalStarted,
+    onViewTerminal: handleViewScriptTerminal,
+    explorerView: mobileExplorerView,
+    onOpenExplorer: activeExplorerCheckout ? handleOpenMobileExplorer : undefined,
+  });
   const renderWorkspaceScreenHeader = useCallback(
     () =>
       showScreenHeader ? (
@@ -3984,13 +4014,13 @@ function WorkspaceScreenContent({
                 isLoading={isWorkspaceHeaderLoading}
                 title={workspaceHeaderTitle}
                 subtitle={workspaceHeaderSubtitle}
-                isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
                 currentBranchName={currentBranchName}
                 normalizedServerId={normalizedServerId}
                 normalizedWorkspaceId={normalizedWorkspaceId}
                 showWorkspaceSetup={showWorkspaceSetup}
                 showCreateBrowserTab={showCreateBrowserTab}
                 isMobile={isMobile}
+                mobileMenu={mobileMenu}
                 createTerminalDisabled={createTerminalDisabled}
                 importAgentDisabled={!canOpenImportSheet}
                 copyPathDisabled={!workspaceDirectory}
@@ -4032,7 +4062,7 @@ function WorkspaceScreenContent({
       workspaceDirectory,
       workspaceHeaderSubtitle,
       workspaceHeaderTitle,
-      isWorkspaceHeaderSubtitleDistinct,
+      mobileMenu,
     ],
   );
   const desktopSplitContent = useMemo(() => {
@@ -4123,53 +4153,6 @@ function WorkspaceScreenContent({
     />
   );
 
-  const renderMobileTab = useCallback(
-    (
-      tab: WorkspaceTabDescriptor,
-      index: number,
-      selected: boolean,
-      onSelect: () => void,
-      onOpenMenu: (menu: MobileTabActionMenu) => void,
-    ) => (
-      <MobileWorkspaceTabOption
-        key={tab.key}
-        tab={tab}
-        tabIndex={index}
-        tabCount={tabs.length}
-        normalizedServerId={normalizedServerId}
-        normalizedWorkspaceId={normalizedWorkspaceId}
-        selected={selected}
-        onPress={onSelect}
-        onOpenMenu={onOpenMenu}
-        onCopyResumeCommand={handleCopyResumeCommand}
-        onCopyAgentId={handleCopyAgentId}
-        onCopyTerminalId={handleCopyTerminalId}
-        onCopyFilePath={handleCopyFilePath}
-        onReloadAgent={handleReloadAgent}
-        onRenameTab={handleRenameTab}
-        onCloseTab={handleCloseTabById}
-        onCloseTabsAbove={handleCloseTabsToLeft}
-        onCloseTabsBelow={handleCloseTabsToRight}
-        onCloseOtherTabs={handleCloseOtherTabs}
-      />
-    ),
-    [
-      handleCloseOtherTabs,
-      handleCloseTabById,
-      handleCloseTabsToLeft,
-      handleCloseTabsToRight,
-      handleCopyAgentId,
-      handleCopyFilePath,
-      handleCopyResumeCommand,
-      handleCopyTerminalId,
-      handleReloadAgent,
-      handleRenameTab,
-      normalizedServerId,
-      normalizedWorkspaceId,
-      tabs.length,
-    ],
-  );
-
   const workspaceCenterColumn = (
     <View style={styles.centerColumn}>
       {rendersDesktopSplitContent ? null : renderWorkspaceScreenHeader()}
@@ -4231,22 +4214,6 @@ function WorkspaceScreenContent({
       ) : null}
 
       <View style={styles.centerContent}>{workspacePanelContent}</View>
-      {isMobile && isRouteFocused ? (
-        <WorkspaceMobileBar
-          serverId={normalizedServerId}
-          workspaceId={normalizedWorkspaceId}
-          cwd={workspaceDirectory}
-          launcher={newTabLauncher}
-          tabs={tabs}
-          activeTabKey={activeTabKey}
-          scripts={workspaceScripts}
-          liveTerminalIds={liveTerminalIds}
-          onSelectTab={handleSelectSwitcherTab}
-          renderTab={renderMobileTab}
-          onStartScript={handleScriptTerminalStarted}
-          onViewTerminal={handleViewScriptTerminal}
-        />
-      ) : null}
     </View>
   );
 
@@ -4286,12 +4253,7 @@ function WorkspaceScreenContent({
   );
 
   if (gatedWorkspaceScreen) {
-    return (
-      <>
-        {gatedWorkspaceScreen}
-        {isMobile && isRouteFocused && <WorkspaceMobileBarUnavailable />}
-      </>
-    );
+    return gatedWorkspaceScreen;
   }
   return renderWorkspaceWithTodos({
     serverId: normalizedServerId,

@@ -60,10 +60,16 @@ function isHomeRelativePath(value: string): boolean {
 export function resolveFilePreviewReadTarget(input: {
   path: string;
   workspaceRoot?: string;
+  allowExternalRead?: boolean;
 }): FilePreviewReadTarget | null {
   const previewPath = input.path.trim();
   if (!previewPath) {
     return null;
+  }
+
+  const workspaceRoot = input.workspaceRoot?.trim();
+  if (input.allowExternalRead && workspaceRoot && isAbsolutePath(workspaceRoot)) {
+    return { cwd: workspaceRoot, path: previewPath };
   }
 
   if (isHomeRelativePath(previewPath)) {
@@ -73,7 +79,6 @@ export function resolveFilePreviewReadTarget(input: {
     };
   }
 
-  const workspaceRoot = input.workspaceRoot?.trim();
   if (!isAbsolutePath(previewPath)) {
     if (!workspaceRoot || !isAbsolutePath(workspaceRoot)) {
       return null;

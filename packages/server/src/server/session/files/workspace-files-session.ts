@@ -55,6 +55,7 @@ export interface WorkspaceFilesSessionOptions {
   paseoHome: string;
   logger: pino.Logger;
   fileObserver?: FileObserver;
+  allowExternalRead?: (source: object | undefined) => boolean;
 }
 
 /**
@@ -70,6 +71,7 @@ export class WorkspaceFilesSession {
   private readonly logger: pino.Logger;
   private readonly fileUploads: FileUploadStore;
   private readonly fileObserver: FileObserver;
+  private readonly allowExternalRead: (source: object | undefined) => boolean;
 
   constructor(options: WorkspaceFilesSessionOptions) {
     this.host = options.host;
@@ -77,6 +79,7 @@ export class WorkspaceFilesSession {
     this.logger = options.logger;
     this.fileUploads = new FileUploadStore({ paseoHome: options.paseoHome });
     this.fileObserver = options.fileObserver ?? workspaceFileObserver;
+    this.allowExternalRead = options.allowExternalRead ?? (() => false);
   }
 
   async handleFileSubscribeRequest(
@@ -104,7 +107,11 @@ export class WorkspaceFilesSession {
       });
     try {
       bootstrap = this.fileObserver.subscribe(
-        { cwd: request.cwd, path: request.path },
+        {
+          cwd: request.cwd,
+          path: request.path,
+          allowExternalRead: this.allowExternalRead(ownership.currentSource),
+        },
         (version) => {
           if (owner.signal.aborted) return;
           if (ready) emitVersion(version);
@@ -265,12 +272,14 @@ export class WorkspaceFilesSession {
       return;
     }
 
+    const read = {
+      root: cwd,
+      relativePath: requestedPath,
+      allowExternalRead: this.allowExternalRead(source),
+    };
     try {
       if (mode === "list") {
-        const directory = await listDirectoryEntries({
-          root: cwd,
-          relativePath: requestedPath,
-        });
+        const directory = await listDirectoryEntries(read);
 
         this.host.emit(
           {
@@ -289,13 +298,13 @@ export class WorkspaceFilesSession {
         );
       } else {
         if (request.maxBytes) {
-          const file = await getDownloadableFileInfo({ root: cwd, relativePath: requestedPath });
+          const file = await getDownloadableFileInfo(read);
           if (file.size > request.maxBytes) {
             throw new Error("File is too large to display");
           }
         }
         if (request.acceptBinary && this.host.hasBinaryChannel()) {
-          await streamExplorerFile({ root: cwd, relativePath: requestedPath }, async (file) => {
+          await streamExplorerFile(read, async (file) => {
             await this.host.emitBinary(
               encodeFileTransferFrame({
                 opcode: FileTransferOpcode.FileBegin,
@@ -306,6 +315,7 @@ export class WorkspaceFilesSession {
                   encoding: file.encoding,
                   modifiedAt: file.modifiedAt,
                   revision: file.revision,
+                  ...(file.readOnly && { readOnly: file.readOnly }),
                 },
               }),
               source,
@@ -329,10 +339,7 @@ export class WorkspaceFilesSession {
             );
           });
         } else {
-          const file = await readExplorerFile({
-            root: cwd,
-            relativePath: requestedPath,
-          });
+          const file = await readExplorerFile(read);
 
           this.host.emit(
             {
@@ -422,23 +429,29 @@ export class WorkspaceFilesSession {
     }
   }
 
-  async handleFileDownloadTokenRequest(request: FileDownloadTokenRequest): Promise<void> {
+  async handleFileDownloadTokenRequest(
+    request: FileDownloadTokenRequest,
+    source?: object,
+  ): Promise<void> {
     const { cwd: workspaceCwd, path: requestedPath, requestId } = request;
     const cwd = workspaceCwd.trim();
     if (!cwd) {
-      this.host.emit({
-        type: "file_download_token_response",
-        payload: {
-          cwd: workspaceCwd,
-          path: requestedPath,
-          token: null,
-          fileName: null,
-          mimeType: null,
-          size: null,
-          error: "cwd is required",
-          requestId,
+      this.host.emit(
+        {
+          type: "file_download_token_response",
+          payload: {
+            cwd: workspaceCwd,
+            path: requestedPath,
+            token: null,
+            fileName: null,
+            mimeType: null,
+            size: null,
+            error: "cwd is required",
+            requestId,
+          },
         },
-      });
+        source,
+      );
       return;
     }
 
@@ -451,6 +464,7 @@ export class WorkspaceFilesSession {
       const info = await getDownloadableFileInfo({
         root: cwd,
         relativePath: requestedPath,
+        allowExternalRead: this.allowExternalRead(source),
       });
 
       const entry = this.downloadTokenStore.issueToken({
@@ -459,39 +473,46 @@ export class WorkspaceFilesSession {
         fileName: info.fileName,
         mimeType: info.mimeType,
         size: info.size,
+        ...(info.readOnly && { localOnly: true }),
       });
 
-      this.host.emit({
-        type: "file_download_token_response",
-        payload: {
-          cwd,
-          path: info.path,
-          token: entry.token,
-          fileName: entry.fileName,
-          mimeType: entry.mimeType,
-          size: entry.size,
-          error: null,
-          requestId,
+      this.host.emit(
+        {
+          type: "file_download_token_response",
+          payload: {
+            cwd,
+            path: info.path,
+            token: entry.token,
+            fileName: entry.fileName,
+            mimeType: entry.mimeType,
+            size: entry.size,
+            error: null,
+            requestId,
+          },
         },
-      });
+        source,
+      );
     } catch (error) {
       this.logger.error(
         { err: error, cwd, path: requestedPath },
         `Failed to issue download token for workspace ${cwd}`,
       );
-      this.host.emit({
-        type: "file_download_token_response",
-        payload: {
-          cwd,
-          path: requestedPath,
-          token: null,
-          fileName: null,
-          mimeType: null,
-          size: null,
-          error: getErrorMessage(error),
-          requestId,
+      this.host.emit(
+        {
+          type: "file_download_token_response",
+          payload: {
+            cwd,
+            path: requestedPath,
+            token: null,
+            fileName: null,
+            mimeType: null,
+            size: null,
+            error: getErrorMessage(error),
+            requestId,
+          },
         },
-      });
+        source,
+      );
     }
   }
 }

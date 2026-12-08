@@ -2,15 +2,23 @@ import type { PrHint } from "@/git/pr-hint";
 import { selectPrHintFromStatus } from "@/git/pr-hint";
 import { type HostProjectListItem } from "@/projects/host-project-model";
 import type { PendingCreateAttempt } from "@/stores/create-flow-store";
-import type { WorkspaceDescriptor } from "@/stores/session-store";
+import type { Agent, WorkspaceDescriptor } from "@/stores/session-store";
 import type {
   WorkspaceStructureHostPlacement,
   WorkspaceStructureProject,
 } from "@/projects/workspace-structure";
 import { projectDisplayNameFromProjectId } from "@/utils/project-display-name";
-import { aggregateSidebarStateBuckets } from "@/utils/sidebar-agent-state";
+import {
+  aggregateCompactProjectStatusBuckets,
+  aggregateSidebarStateBuckets,
+} from "@/utils/sidebar-agent-state";
 import { shortenPath } from "@/utils/shorten-path";
-import type { WorkspaceAgentActivity } from "@/utils/workspace-agent-activity";
+import {
+  getWorkspaceAgentStatusBucket,
+  type WorkspaceAgentActivity,
+} from "@/utils/workspace-agent-activity";
+import { isWorkspaceRootAgent } from "@/subagents/policies";
+import { isCoachAgent } from "@getpaseo/protocol/agent-labels";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 
 const EMPTY_PROJECTS: SidebarProjectEntry[] = [];
@@ -232,6 +240,7 @@ function getPendingInitialAgentCreateStartedAt(input: {
 }
 
 export interface ProjectStatusSession {
+  agents?: Map<string, Agent>;
   workspaces: Map<string, WorkspaceDescriptor>;
   workspaceAgentActivity: Map<string, WorkspaceAgentActivity>;
 }
@@ -245,11 +254,26 @@ export interface ProjectStatusSession {
  * activity-index + effective-status pipeline as per-workspace rows (one pass over the
  * session's agents per server, not per workspace) rather than re-deriving it.
  */
-export function deriveProjectStatusBucket(input: {
+interface ProjectStatusInput {
   workspaces: readonly SidebarWorkspacePlacement[];
   sessions: Record<string, ProjectStatusSession | undefined>;
   pendingCreateAttempts?: Record<string, PendingCreateAttempt>;
-}): SidebarStateBucket {
+}
+
+export function deriveProjectStatusBucket(input: ProjectStatusInput): SidebarStateBucket {
+  return aggregateSidebarStateBuckets(collectProjectStatusBuckets(input, false));
+}
+
+export function deriveCompactProjectStatusBucket(
+  input: ProjectStatusInput,
+): SidebarStateBucket | null {
+  return aggregateCompactProjectStatusBuckets(collectProjectStatusBuckets(input, true));
+}
+
+function collectProjectStatusBuckets(
+  input: ProjectStatusInput,
+  includeAgents: boolean,
+): SidebarStateBucket[] {
   const workspaceIdsByServer = new Map<string, string[]>();
   for (const placement of input.workspaces) {
     const existing = workspaceIdsByServer.get(placement.serverId);
@@ -271,18 +295,40 @@ export function deriveProjectStatusBucket(input: {
       });
       const workspace = workspaceKey ? session.workspaces.get(workspaceKey) : undefined;
       if (!workspace) continue;
-      buckets.push(
-        deriveEffectiveWorkspaceStatus({
-          serverId,
-          workspace,
-          pendingCreateAttempts: input.pendingCreateAttempts,
-          workspaceAgentActivity: session.workspaceAgentActivity,
-        }).status,
-      );
+      const { status } = deriveEffectiveWorkspaceStatus({
+        serverId,
+        workspace,
+        pendingCreateAttempts: input.pendingCreateAttempts,
+        workspaceAgentActivity: session.workspaceAgentActivity,
+      });
+      if (!includeAgents || status !== "done") buckets.push(status);
+    }
+    if (includeAgents && session.agents) {
+      buckets.push(...collectProjectAgentBuckets(session.agents, new Set(workspaceIds)));
     }
   }
+  return buckets;
+}
 
-  return aggregateSidebarStateBuckets(buckets);
+function collectProjectAgentBuckets(
+  agents: ReadonlyMap<string, Agent>,
+  workspaceIds: ReadonlySet<string>,
+) {
+  const buckets: SidebarStateBucket[] = [];
+  for (const agent of agents.values()) {
+    if (
+      !agent.workspaceId ||
+      !workspaceIds.has(agent.workspaceId) ||
+      agent.archivedAt ||
+      isCoachAgent(agent)
+    )
+      continue;
+    const parent = agent.parentAgentId ? agents.get(agent.parentAgentId) : undefined;
+    if (!isWorkspaceRootAgent(agent, parent)) continue;
+    const status = getWorkspaceAgentStatusBucket(agent);
+    if (status !== "done" || agent.lastUserMessageAt) buckets.push(status);
+  }
+  return buckets;
 }
 
 export function buildSidebarWorkspacePlacementModel(input: {

@@ -12,14 +12,16 @@ export type ExplorerEncoding = "utf-8" | "base64" | "none";
 export interface ListDirectoryParams {
   root: string;
   relativePath?: string;
+  allowExternalRead?: boolean;
 }
 
 export interface ReadFileParams {
   root: string;
   relativePath: string;
+  allowExternalRead?: boolean;
 }
 
-export interface WriteFileParams extends ReadFileParams {
+export interface WriteFileParams extends Omit<ReadFileParams, "allowExternalRead"> {
   content: string;
   expectedModifiedAt: string;
   expectedRevision?: string;
@@ -64,6 +66,7 @@ export interface FileExplorerFile {
   size: number;
   modifiedAt: string;
   revision: string;
+  readOnly?: true;
 }
 
 export interface FileExplorerFileBytes {
@@ -75,6 +78,7 @@ export interface FileExplorerFileBytes {
   size: number;
   modifiedAt: string;
   revision: string;
+  readOnly?: true;
 }
 
 export interface FileExplorerFileStream {
@@ -85,6 +89,7 @@ export interface FileExplorerFileStream {
   size: number;
   modifiedAt: string;
   revision: string;
+  readOnly?: true;
   chunks: AsyncIterable<Uint8Array>;
 }
 
@@ -97,7 +102,9 @@ const FILE_TYPE_SAMPLE_BYTES = 8192;
 export const FILE_EXPLORER_STREAM_CHUNK_BYTES = 256 * 1024;
 export const MAX_EDITABLE_FILE_BYTES = 1024 * 1024;
 const READ_FILE_OPEN_FLAGS =
-  process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW;
+  process.platform === "win32"
+    ? constants.O_RDONLY
+    : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const ACCESS_OUTSIDE_WORKSPACE_MESSAGE = "Access outside of workspace is not allowed";
 
 function fileRevision(stats: BigIntStats): string {
@@ -123,28 +130,26 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
-interface ScopedPathParams {
-  root: string;
-  relativePath?: string;
-}
-
 interface ScopedPath {
   requestedPath: string;
   resolvedPath: string;
+  readOnly?: true;
 }
 
 interface EntryPayloadParams {
   root: string;
   targetPath: string;
   name: string;
-  kind: ExplorerEntryKind;
+  kind?: ExplorerEntryKind;
+  allowExternalRead?: boolean;
 }
 
 export async function listDirectoryEntries({
   root,
   relativePath = ".",
+  allowExternalRead,
 }: ListDirectoryParams): Promise<FileExplorerDirectory> {
-  const directoryPath = await resolveScopedPath({ root, relativePath });
+  const directoryPath = await resolveScopedPath({ root, relativePath, allowExternalRead });
   const stats = await fs.stat(directoryPath.resolvedPath);
 
   if (!stats.isDirectory()) {
@@ -156,13 +161,12 @@ export async function listDirectoryEntries({
   const entriesWithNulls = await Promise.all(
     dirents.map(async (dirent) => {
       const targetPath = path.join(directoryPath.requestedPath, dirent.name);
-      const kind: ExplorerEntryKind = dirent.isDirectory() ? "directory" : "file";
       try {
         return await buildEntryPayload({
           root,
           targetPath,
           name: dirent.name,
-          kind,
+          allowExternalRead,
         });
       } catch (error) {
         // Directories can contain dangling links (e.g. AGENTS.md -> CLAUDE.md).
@@ -190,54 +194,37 @@ export async function listDirectoryEntries({
   };
 }
 
-export async function readExplorerFile({
-  root,
-  relativePath,
-}: ReadFileParams): Promise<FileExplorerFile> {
-  const file = await readExplorerFileBytes({ root, relativePath });
+export async function readExplorerFile(params: ReadFileParams): Promise<FileExplorerFile> {
+  const { bytes, encoding: _encoding, ...file } = await readExplorerFileBytes(params);
 
   if (file.kind === "image") {
     return {
-      path: file.path,
-      kind: file.kind,
+      ...file,
       encoding: "base64",
-      content: Buffer.from(file.bytes).toString("base64"),
-      mimeType: file.mimeType,
-      size: file.size,
-      modifiedAt: file.modifiedAt,
-      revision: file.revision,
+      content: Buffer.from(bytes).toString("base64"),
     };
   }
 
   if (file.kind === "binary") {
     return {
-      path: file.path,
-      kind: file.kind,
+      ...file,
       encoding: "none",
-      mimeType: file.mimeType,
-      size: file.size,
-      modifiedAt: file.modifiedAt,
-      revision: file.revision,
     };
   }
 
   return {
-    path: file.path,
-    kind: file.kind,
+    ...file,
     encoding: "utf-8",
-    content: Buffer.from(file.bytes).toString("utf-8"),
-    mimeType: file.mimeType,
-    size: file.size,
-    modifiedAt: file.modifiedAt,
-    revision: file.revision,
+    content: Buffer.from(bytes).toString("utf-8"),
   };
 }
 
 export async function readExplorerFileBytes({
   root,
   relativePath,
+  allowExternalRead,
 }: ReadFileParams): Promise<FileExplorerFileBytes> {
-  const filePath = await resolveScopedPath({ root, relativePath });
+  const filePath = await resolveScopedPath({ root, relativePath, allowExternalRead });
   const handle = await openFileForRead(filePath.resolvedPath);
 
   try {
@@ -253,6 +240,7 @@ export async function readExplorerFileBytes({
       size: Number(stats.size),
       modifiedAt: stats.mtime.toISOString(),
       revision: fileRevision(stats),
+      ...(filePath.readOnly && { readOnly: filePath.readOnly }),
     };
 
     const buffer = await handle.readFile();
@@ -289,10 +277,10 @@ export async function readExplorerFileBytes({
 }
 
 export async function streamExplorerFile(
-  { root, relativePath }: ReadFileParams,
+  { root, relativePath, allowExternalRead }: ReadFileParams,
   consume: (file: FileExplorerFileStream) => Promise<void>,
 ): Promise<void> {
-  const filePath = await resolveScopedPath({ root, relativePath });
+  const filePath = await resolveScopedPath({ root, relativePath, allowExternalRead });
   const handle = await openFileForRead(filePath.resolvedPath);
 
   try {
@@ -324,6 +312,7 @@ export async function streamExplorerFile(
       size: advertisedSize,
       modifiedAt: stats.mtime.toISOString(),
       revision: advertisedRevision,
+      ...(filePath.readOnly && { readOnly: filePath.readOnly }),
       chunks: readFileHandleChunks(handle, advertisedSize, advertisedRevision),
     });
   } finally {
@@ -394,10 +383,11 @@ async function* readFileHandleChunks(
 export async function getExplorerFileVersion({
   root,
   relativePath,
+  allowExternalRead,
 }: ReadFileParams): Promise<ExplorerFileVersion> {
   const cwd = expandUserPath(root);
   try {
-    const filePath = await resolveScopedPath({ root, relativePath });
+    const filePath = await resolveScopedPath({ root, relativePath, allowExternalRead });
     const stats = await fs.stat(filePath.resolvedPath, { bigint: true });
     if (!stats.isFile()) {
       return { status: "error", cwd, path: relativePath, error: "Requested path is not a file" };
@@ -423,11 +413,8 @@ export async function getExplorerFileVersion({
   }
 }
 
-export async function resolveExplorerFilePath({
-  root,
-  relativePath,
-}: ReadFileParams): Promise<string> {
-  return (await resolveScopedPath({ root, relativePath })).resolvedPath;
+export async function resolveExplorerFilePath(params: ReadFileParams): Promise<string> {
+  return (await resolveScopedPath(params)).resolvedPath;
 }
 
 export async function writeExplorerFile({
@@ -531,14 +518,19 @@ export async function writeExplorerFile({
   }
 }
 
-export async function getDownloadableFileInfo({ root, relativePath }: ReadFileParams): Promise<{
+export async function getDownloadableFileInfo({
+  root,
+  relativePath,
+  allowExternalRead,
+}: ReadFileParams): Promise<{
   path: string;
   absolutePath: string;
   fileName: string;
   mimeType: string;
   size: number;
+  readOnly?: true;
 }> {
-  const filePath = await resolveScopedPath({ root, relativePath });
+  const filePath = await resolveScopedPath({ root, relativePath, allowExternalRead });
   const handle = await openFileForRead(filePath.resolvedPath);
 
   try {
@@ -567,6 +559,7 @@ export async function getDownloadableFileInfo({ root, relativePath }: ReadFilePa
       fileName: path.basename(filePath.requestedPath),
       mimeType,
       size: stats.size,
+      ...(filePath.readOnly && { readOnly: filePath.readOnly }),
     };
   } finally {
     await handle.close();
@@ -803,24 +796,33 @@ async function isCaseOnlyRename(
 async function resolveScopedPath({
   root,
   relativePath = ".",
-}: ScopedPathParams): Promise<ScopedPath> {
+  allowExternalRead = false,
+}: ListDirectoryParams): Promise<ScopedPath> {
   const workspacePath = expandUserPath(root);
   const requestedPath = resolvePathFromBase(workspacePath, relativePath);
-  assertWithinWorkspace(workspacePath, requestedPath);
+  const outsideWorkspace = !isWithinWorkspace(workspacePath, requestedPath);
+  if (!allowExternalRead) assertWithinWorkspace(workspacePath, requestedPath);
   const canonicalRoot = await fs.realpath(workspacePath);
   try {
     const canonicalPath = await fs.realpath(requestedPath);
-    assertWithinWorkspace(canonicalRoot, canonicalPath);
-    return { requestedPath, resolvedPath: canonicalPath };
+    if (!allowExternalRead) assertWithinWorkspace(canonicalRoot, canonicalPath);
+    const readOnly = outsideWorkspace || !isWithinWorkspace(canonicalRoot, canonicalPath);
+    return { requestedPath, resolvedPath: canonicalPath, ...(readOnly && { readOnly: true }) };
   } catch (error) {
-    if (isMissingEntryError(error)) return { requestedPath, resolvedPath: requestedPath };
+    if (!allowExternalRead && isMissingEntryError(error)) {
+      return { requestedPath, resolvedPath: requestedPath };
+    }
     throw error;
   }
 }
 
-function assertWithinWorkspace(root: string, candidate: string): void {
+function isWithinWorkspace(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
-  if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) return;
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+function assertWithinWorkspace(root: string, candidate: string): void {
+  if (isWithinWorkspace(root, candidate)) return;
   throw new Error(ACCESS_OUTSIDE_WORKSPACE_MESSAGE);
 }
 
@@ -833,16 +835,18 @@ async function buildEntryPayload({
   targetPath,
   name,
   kind,
+  allowExternalRead,
 }: EntryPayloadParams): Promise<FileExplorerEntry> {
   const entryPath = await resolveScopedPath({
     root,
     relativePath: normalizeRelativePath({ root, targetPath }),
+    allowExternalRead,
   });
   const stats = await fs.stat(entryPath.resolvedPath);
   return {
     name,
     path: normalizeRelativePath({ root, targetPath }),
-    kind,
+    kind: kind ?? (stats.isDirectory() ? "directory" : "file"),
     size: stats.size,
     modifiedAt: stats.mtime.toISOString(),
   };

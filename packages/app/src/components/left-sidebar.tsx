@@ -25,7 +25,7 @@ import { HostPicker } from "@/components/hosts/host-picker";
 import { SidebarDisplayPreferencesMenu } from "@/components/sidebar/display-preferences/menu";
 import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarNavRows, SidebarSchedulesRow } from "@/components/sidebar/sidebar-nav-rows";
-import { OpenDesignRow } from "@/components/sidebar/open-design-row";
+import { OpenMotionRow } from "@/components/sidebar/open-motion-row";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { buttonControlHeight } from "@/components/ui/control-geometry";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -240,7 +240,7 @@ export const LeftSidebar = memo(function LeftSidebar({
             {...sharedProps}
             active={active}
             insetsTop={insets.top}
-            insetsBottom={projectsOnly ? 0 : insets.bottom}
+            insetsBottom={insets.bottom}
             projectsOnly={projectsOnly}
             closeSidebar={showMobileAgent}
             handleOpenProject={handleOpenProjectMobile}
@@ -466,7 +466,7 @@ function SidebarFooter({
  * Usage item is left out while it has no summary to show.
  */
 function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
-  const showOpenDesign =
+  const showOpenMotion =
     getIsElectronMac() && (isDev || Boolean(process.env.EXPO_PUBLIC_PASEO_BUILD_ID));
   const { items } = useSidebarNavItems("footer");
   const usageEnabled = items.some(
@@ -477,8 +477,8 @@ function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void
   const visibleItems = items.filter(
     (item) => item.visible && (item.kind === "plugin" || usageSources.length > 0),
   );
-  if (!showOpenDesign && visibleItems.length === 0) return null;
-  const beforeOpenDesign = visibleItems.filter(
+  if (!showOpenMotion && visibleItems.length === 0) return null;
+  const beforeOpenMotion = visibleItems.filter(
     (item) =>
       item.kind === "plugin" &&
       item.group.kind === "item" &&
@@ -499,10 +499,10 @@ function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void
   return (
     <>
       <View ref={rowsRef} collapsable={false} style={styles.footerRows}>
-        {showOpenDesign ? beforeOpenDesign.map(renderItem) : null}
-        {showOpenDesign ? <OpenDesignRow onBeforeNavigate={onBeforeNavigate} /> : null}
+        {showOpenMotion ? beforeOpenMotion.map(renderItem) : null}
+        {showOpenMotion ? <OpenMotionRow onBeforeNavigate={onBeforeNavigate} /> : null}
         {visibleItems
-          .filter((item) => !showOpenDesign || !beforeOpenDesign.includes(item))
+          .filter((item) => !showOpenMotion || !beforeOpenMotion.includes(item))
           .map(renderItem)}
       </View>
       <SidebarSeparator testID="sidebar-footer-separator" />
@@ -598,7 +598,6 @@ function MobileSidebar({
           <SidebarAgentListSkeleton />
         ) : (
           <SidebarWorkspaceList
-            allowWorkspaceCreation={!projectsOnly}
             collapsedProjectKeys={collapsedProjectKeys}
             onToggleProjectCollapsed={toggleProjectCollapsed}
             shortcutIndexByWorkspaceKey={shortcutIndexByWorkspaceKey}
@@ -821,9 +820,13 @@ function DesktopSidebar({
 }
 
 function WorkspacesSectionHeader() {
+  const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
   return (
     <View style={styles.workspacesSectionHeader}>
-      <Text style={styles.workspacesSectionTitle}>Workspaces</Text>
+      <Text style={styles.workspacesSectionTitle}>
+        {isCompact ? t("settings.projects") : "Workspaces"}
+      </Text>
       <View style={styles.workspacesSectionActions}>
         <Tooltip delayDuration={300}>
           <TooltipTrigger asChild>

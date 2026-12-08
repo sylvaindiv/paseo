@@ -1,10 +1,17 @@
 // POSIX-only: symlink fixtures
 /* eslint-disable max-nested-callbacks */
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { getDownloadableFileInfo, listDirectoryEntries, readExplorerFile } from "./service.js";
+import {
+  getDownloadableFileInfo,
+  getExplorerFileVersion,
+  listDirectoryEntries,
+  readExplorerFile,
+  streamExplorerFile,
+  writeExplorerFile,
+} from "./service.js";
 import { isPlatform } from "../../test-utils/platform.js";
 
 async function createTempDir(prefix: string): Promise<string> {
@@ -71,6 +78,76 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
       const names = result.entries.map((entry) => entry.name);
       expect(names).toContain("visible.txt");
       expect(names).not.toContain("secret-link.txt");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outsideRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("can browse, read and download external files without allowing edits", async () => {
+    const root = await createTempDir("paseo-file-explorer-");
+    const outsideRoot = await createTempDir("paseo-file-explorer-outside-");
+
+    try {
+      const file = path.join(outsideRoot, "audit.md");
+      const blocked = path.join(outsideRoot, "blocked.md");
+      await writeFile(file, "# Audit\n");
+      await writeFile(blocked, "blocked");
+      await chmod(blocked, 0);
+      await symlink(outsideRoot, path.join(root, "client"));
+      await symlink("missing.md", path.join(outsideRoot, "broken.md"));
+      const relativePath = "client/audit.md";
+      const read = { root, relativePath, allowExternalRead: true };
+
+      expect((await listDirectoryEntries({ root, allowExternalRead: true })).entries).toEqual([
+        expect.objectContaining({ name: "client", kind: "directory" }),
+      ]);
+      const directory = await listDirectoryEntries({ ...read, relativePath: "client" });
+      expect(directory.entries.map((entry) => entry.name).sort()).toEqual([
+        "audit.md",
+        "blocked.md",
+      ]);
+      expect(await readExplorerFile(read)).toMatchObject({ content: "# Audit\n", readOnly: true });
+      expect(await readExplorerFile({ ...read, relativePath: file })).toMatchObject({
+        content: "# Audit\n",
+        readOnly: true,
+      });
+      await streamExplorerFile(read, async ({ readOnly, chunks }) => {
+        expect(readOnly).toBe(true);
+        const content = [];
+        for await (const chunk of chunks) content.push(chunk);
+        expect(Buffer.concat(content).toString()).toBe("# Audit\n");
+      });
+      await expect(
+        readExplorerFile({ ...read, relativePath: "client/broken.md" }),
+      ).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      if (process.getuid?.() !== 0) {
+        await expect(readExplorerFile({ ...read, relativePath: blocked })).rejects.toMatchObject({
+          code: "EACCES",
+        });
+      }
+      expect((await getDownloadableFileInfo(read)).absolutePath).toBe(await realpath(file));
+      const version = await getExplorerFileVersion(read);
+      expect(version.status).toBe("ready");
+      if (version.status !== "ready") throw new Error("Missing file version");
+      const edit = { content: "# Changed\n", expectedModifiedAt: version.modifiedAt };
+      expect(await writeExplorerFile({ root, relativePath, ...edit })).toMatchObject({
+        status: "error",
+        error: "Access outside of workspace is not allowed",
+      });
+      await writeFile(path.join(root, "local.md"), "# Local\n");
+      const local = await getExplorerFileVersion({ root, relativePath: "local.md" });
+      if (local.status !== "ready") throw new Error("Missing file version");
+      expect(
+        await writeExplorerFile({
+          root,
+          relativePath: "local.md",
+          ...edit,
+          expectedModifiedAt: local.modifiedAt,
+        }),
+      ).toMatchObject({ status: "written" });
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(outsideRoot, { recursive: true, force: true });

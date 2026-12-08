@@ -9,6 +9,7 @@ import {
   DropdownMenuContent,
   DropdownMenuHint,
   DropdownMenuItem,
+  useDropdownMenuClose,
 } from "@/components/ui/dropdown-menu";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
@@ -35,48 +36,11 @@ export function WorkspaceHistoryMenu({
   revealed?: boolean;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
-  const client = useHostRuntimeClient(serverId);
-  const isConnected = useHostRuntimeIsConnected(serverId);
   const compact = useIsCompactFormFactor();
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const reopening = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  // COMPAT(workspaceAgentHistory): added in v0.11.1; remove after 2027-04-12 once the daemon floor supports workspace filtering.
-  const supported = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceAgentHistory === true,
-  );
-  const history = useAgentHistory({ serverId, workspaceId, enabled: open && supported });
-  const agents = history.agents.filter((agent) => agent.archivedAt != null);
-  const loadFailed = history.isError || history.hostErrors.length > 0;
-
   const handleFocus = useCallback(() => setFocused(true), []);
   const handleBlur = useCallback(() => setFocused(false), []);
-  const reopen = useCallback(
-    async (agent: AggregatedAgent) => {
-      if (reopening.current) return;
-      if (!client || !isConnected) {
-        setError(t("workspace.terminal.hostDisconnected"));
-        return;
-      }
-      reopening.current = true;
-      setPendingId(agent.id);
-      setError(null);
-      try {
-        await client.refreshAgent(agent.id);
-        setOpen(false);
-        router.navigate(buildHostAgentDetailRoute(serverId, agent.id, workspaceId) as Href);
-      } catch (cause) {
-        setError(`${t("workspaceHistory.reopenError")} ${toErrorMessage(cause)}`);
-      } finally {
-        reopening.current = false;
-        setPendingId(null);
-      }
-    },
-    [client, isConnected, router, serverId, workspaceId, t],
-  );
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} compactMode="sheet">
@@ -101,60 +65,106 @@ export function WorkspaceHistoryMenu({
         scrollable
         sheetTitle={t("workspaceHistory.title")}
       >
-        {!supported ? (
-          <Text style={styles.message}>{t("workspaceHistory.updateHost")}</Text>
-        ) : (
-          <>
-            {history.isInitialLoad ? (
-              <DropdownMenuHint>{t("common.loading")}</DropdownMenuHint>
-            ) : null}
-            {loadFailed ? (
-              <>
-                <Text style={styles.message} accessibilityRole="alert">
-                  {isConnected
-                    ? t("workspaceHistory.loadError")
-                    : t("workspace.terminal.hostDisconnected")}
-                </Text>
-                <DropdownMenuItem closeOnSelect={false} onSelect={history.refreshAll}>
-                  {t("common.actions.retry")}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-            {error ? (
-              <Text
-                style={styles.message}
-                accessibilityRole="alert"
-                testID="workspace-history-error"
-              >
-                {error}
-              </Text>
-            ) : null}
-            {agents.map((agent) => (
-              <HistoryItem
-                key={agent.id}
-                agent={agent}
-                pending={pendingId === agent.id}
-                disabled={pendingId !== null}
-                onReopen={reopen}
-              />
-            ))}
-            {!history.isInitialLoad && !loadFailed && agents.length === 0 && !history.hasMore ? (
-              <DropdownMenuHint>{t("workspaceHistory.empty")}</DropdownMenuHint>
-            ) : null}
-            {history.hasMore ? (
-              <DropdownMenuItem
-                closeOnSelect={false}
-                disabled={history.isLoadingMore}
-                loading={history.isLoadingMore}
-                onSelect={history.loadMore}
-              >
-                {t("sessions.actions.loadMore")}
-              </DropdownMenuItem>
-            ) : null}
-          </>
-        )}
+        <WorkspaceHistoryItems serverId={serverId} workspaceId={workspaceId} enabled={open} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+export function WorkspaceHistoryItems({
+  serverId,
+  workspaceId,
+  enabled = true,
+}: {
+  serverId: string;
+  workspaceId: string;
+  enabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const closeMenu = useDropdownMenuClose();
+  const client = useHostRuntimeClient(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const reopening = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  // COMPAT(workspaceAgentHistory): added in v0.11.1; remove after 2027-04-12 once the daemon floor supports workspace filtering.
+  const supported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceAgentHistory === true,
+  );
+  const history = useAgentHistory({ serverId, workspaceId, enabled: enabled && supported });
+  const agents = history.agents.filter((agent) => agent.archivedAt != null);
+  const loadFailed = history.isError || history.hostErrors.length > 0;
+
+  const reopen = useCallback(
+    async (agent: AggregatedAgent) => {
+      if (reopening.current) return;
+      if (!client || !isConnected) {
+        setError(t("workspace.terminal.hostDisconnected"));
+        return;
+      }
+      reopening.current = true;
+      setPendingId(agent.id);
+      setError(null);
+      try {
+        await client.refreshAgent(agent.id);
+        closeMenu();
+        router.navigate(buildHostAgentDetailRoute(serverId, agent.id, workspaceId) as Href);
+      } catch (cause) {
+        setError(`${t("workspaceHistory.reopenError")} ${toErrorMessage(cause)}`);
+      } finally {
+        reopening.current = false;
+        setPendingId(null);
+      }
+    },
+    [client, closeMenu, isConnected, router, serverId, workspaceId, t],
+  );
+
+  return !supported ? (
+    <Text style={styles.message}>{t("workspaceHistory.updateHost")}</Text>
+  ) : (
+    <>
+      {history.isInitialLoad ? <DropdownMenuHint>{t("common.loading")}</DropdownMenuHint> : null}
+      {loadFailed ? (
+        <>
+          <Text style={styles.message} accessibilityRole="alert">
+            {isConnected
+              ? t("workspaceHistory.loadError")
+              : t("workspace.terminal.hostDisconnected")}
+          </Text>
+          <DropdownMenuItem closeOnSelect={false} onSelect={history.refreshAll}>
+            {t("common.actions.retry")}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      {error ? (
+        <Text style={styles.message} accessibilityRole="alert" testID="workspace-history-error">
+          {error}
+        </Text>
+      ) : null}
+      {agents.map((agent) => (
+        <HistoryItem
+          key={agent.id}
+          agent={agent}
+          pending={pendingId === agent.id}
+          disabled={pendingId !== null}
+          onReopen={reopen}
+        />
+      ))}
+      {!history.isInitialLoad && !loadFailed && agents.length === 0 && !history.hasMore ? (
+        <DropdownMenuHint>{t("workspaceHistory.empty")}</DropdownMenuHint>
+      ) : null}
+      {history.hasMore ? (
+        <DropdownMenuItem
+          closeOnSelect={false}
+          disabled={history.isLoadingMore}
+          loading={history.isLoadingMore}
+          onSelect={history.loadMore}
+        >
+          {t("sessions.actions.loadMore")}
+        </DropdownMenuItem>
+      ) : null}
+    </>
   );
 }
 

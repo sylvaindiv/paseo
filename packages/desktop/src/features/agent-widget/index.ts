@@ -6,6 +6,7 @@ import {
   WidgetActionResultSchema,
   WidgetActionProgressSchema,
   WidgetSnapshotSchema,
+  type WidgetAction,
   type WidgetActionResult,
   type WidgetDisplay,
   type WidgetSnapshot,
@@ -128,6 +129,12 @@ export function registerAgentWidget(
       }
     }
     return result;
+  }
+  function completeAction(action: WidgetAction, generation: number) {
+    completed.add(action.key);
+    if (anchor || requestGeneration !== generation) return;
+    if (action.type === "approve" && requests().length > 0) return;
+    setReduced(true);
   }
   function display(entries: OwnedRequest[]): WidgetDisplay | null {
     const first = hosts().values().next().value;
@@ -391,10 +398,7 @@ export function registerAgentWidget(
           action,
         });
       });
-      if (!result.error) {
-        completed.add(action.key);
-        if (!anchor && requestGeneration === generation) setReduced(true);
-      }
+      if (!result.error) completeAction(action, generation);
       return result;
     } finally {
       runningKeys.delete(action.key);

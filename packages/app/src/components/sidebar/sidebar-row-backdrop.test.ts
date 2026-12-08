@@ -11,4 +11,14 @@ describe("getSidebarRowBackdrop", () => {
   it("uses the hover surface for an unselected hovered row", () => {
     expect(getSidebarRowBackdrop({ isHovered: true })).toBe("surfaceSidebarHover");
   });
+
+  it("uses the project background for a resting row inside the card", () => {
+    expect(getSidebarRowBackdrop({ inProjectCard: true })).toBe("surfaceSidebarProject");
+  });
+
+  it("uses the selected surface for a workspace inside a project card", () => {
+    expect(getSidebarRowBackdrop({ selected: true, isHovered: true, inProjectCard: true })).toBe(
+      "surfaceSidebarSelected",
+    );
+  });
 });

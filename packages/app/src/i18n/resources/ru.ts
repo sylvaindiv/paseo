@@ -1849,6 +1849,7 @@ export const ru: TranslationResources = {
     errors: {
       failedCreateWorktree: "Не удалось создать worktree.",
       failedOpenProject: "Не удалось открыть проект",
+      failedOpenMotion: "Не удалось открыть OpenMotion.",
       selectModel: "Выберите модель",
       hostDisconnected: "Хост не подключён",
       pendingRequired: "Нет ожидающей настройки рабочего пространства.",
@@ -2160,6 +2161,7 @@ export const ru: TranslationResources = {
         fileSize: "Размер файла {{size}}",
         lines: "Строк: {{count}}",
         editorStatus: "Состояние редактора: {{status}}",
+        readOnly: "Только чтение",
         unsavedChanges: "Несохранённые изменения",
         saving: "Сохранение...",
         saveFailed: "Не удалось сохранить",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aggregateCompactProjectStatusBuckets,
   aggregateSidebarStateBuckets,
   deriveSidebarStateBucket,
   type SidebarStateBucket,
@@ -95,5 +96,18 @@ describe("aggregateSidebarStateBuckets", () => {
     expect(aggregateSidebarStateBuckets(buckets)).toBe(
       aggregateSidebarStateBuckets(buckets.toReversed()),
     );
+  });
+});
+describe("mobile project badges", () => {
+  it("prefers a reply, then finished conversations, then active work", () => {
+    expect(
+      aggregateCompactProjectStatusBuckets(["running", "done", "attention", "needs_input"]),
+    ).toBe("needs_input");
+    expect(aggregateCompactProjectStatusBuckets(["running", "done", "attention"])).toBe(
+      "attention",
+    );
+    expect(aggregateCompactProjectStatusBuckets(["running", "done"])).toBe("done");
+    expect(aggregateCompactProjectStatusBuckets(["running"])).toBe("running");
+    expect(aggregateCompactProjectStatusBuckets([])).toBeNull();
   });
 });

@@ -1849,6 +1849,7 @@ export const en = {
     errors: {
       failedCreateWorktree: "Failed to create worktree",
       failedOpenProject: "Failed to open project",
+      failedOpenMotion: "Could not open OpenMotion.",
       selectModel: "Select a model",
       hostDisconnected: "Host is not connected",
       pendingRequired: "No workspace setup is pending",
@@ -2157,6 +2158,7 @@ export const en = {
         fileSize: "File size {{size}}",
         lines: "{{count}} lines",
         editorStatus: "Editor status {{status}}",
+        readOnly: "Read only",
         unsavedChanges: "Unsaved changes",
         saving: "Saving...",
         saveFailed: "Save failed",

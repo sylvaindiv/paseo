@@ -1,6 +1,6 @@
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 
-export type ProjectStatusBadgeDotBucket = "failed";
+export type ProjectStatusBadgeDotBucket = "failed" | "done";
 
 export type ProjectStatusBadgeContent =
   | { kind: "grid"; bucket: "running" }
@@ -13,10 +13,11 @@ export type ProjectStatusBadgeContent =
  * or component mounting — see docs/testing.md's two test categories.
  *
  * The project badge uses the same activity grid and pulse rings as the workspace row.
- * Failures stay a static red dot; done has no badge.
+ * Failures stay a static red dot; callers can opt in to an inactive dot for done.
  */
 export function getProjectStatusBadgeContent(
   statusBucket: SidebarStateBucket | null,
+  showDoneBadge = false,
 ): ProjectStatusBadgeContent | null {
   if (statusBucket === "needs_input") {
     return { kind: "pulse", bucket: "needs_input" };
@@ -27,7 +28,7 @@ export function getProjectStatusBadgeContent(
   if (statusBucket === "attention") {
     return { kind: "pulse", bucket: "attention" };
   }
-  if (statusBucket === "failed") {
+  if (statusBucket === "failed" || (showDoneBadge && statusBucket === "done")) {
     return { kind: "dot", bucket: statusBucket };
   }
   return null;

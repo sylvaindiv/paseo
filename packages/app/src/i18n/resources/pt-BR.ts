@@ -1851,6 +1851,7 @@ export const ptBR: TranslationResources = {
     errors: {
       failedCreateWorktree: "Falha ao criar worktree",
       failedOpenProject: "Falha ao abrir projeto",
+      failedOpenMotion: "Não foi possível abrir o OpenMotion.",
       selectModel: "Selecione um modelo",
       hostDisconnected: "Host não está conectado",
       pendingRequired: "Nenhuma configuração de workspace está pendente",
@@ -2161,6 +2162,7 @@ export const ptBR: TranslationResources = {
         fileSize: "Tamanho {{size}}",
         lines: "{{count}} linhas",
         editorStatus: "Status do editor: {{status}}",
+        readOnly: "Somente leitura",
         unsavedChanges: "Alterações não salvas",
         saving: "Salvando...",
         saveFailed: "Falha ao salvar",

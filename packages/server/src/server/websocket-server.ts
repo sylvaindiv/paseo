@@ -88,6 +88,7 @@ import {
   type DaemonAuthConfig,
 } from "./auth.js";
 import { resolveSessionAdmission } from "./session-admission-auth.js";
+import { matchesLocalCredential } from "./local-credential.js";
 import {
   WebSocketRuntimeMetricsWindow,
   type WebSocketRuntimeCounters,
@@ -532,6 +533,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly pendingConnections: Map<WebSocketLike, PendingConnection> = new Map();
   private readonly sessions: Map<WebSocketLike, SessionConnection> = new Map();
   private readonly socketIdentities: Map<WebSocketLike, WebSocketConnectionIdentity> = new Map();
+  private readonly localDesktopSockets = new WeakSet<object>();
   private readonly externalSessionsByKey: Map<string, ReconnectableSessionConnection> = new Map();
   private readonly pluginSocketIds = new WeakMap<WebSocketLike, string>();
   private readonly pluginSocketCleanup = new WeakMap<WebSocketLike, () => void>();
@@ -1475,6 +1477,7 @@ export class VoiceAssistantWebSocketServer {
 
   private createSocketSession(options: SocketSessionOptions): Session {
     return new Session({
+      allowExternalFileRead: (source) => this.allowsExternalFileRead(source),
       desktopToolsBroker: this.desktopToolsBroker,
       browserToolsBroker: this.browserToolsBroker,
       admittedConnectionKey: options.admittedConnectionKey,
@@ -1659,7 +1662,7 @@ export class VoiceAssistantWebSocketServer {
       this.externalSessionsByKey.set(sessionKey, connection);
     }
     pending.identity.sessionId = connection.session.getSessionId();
-    this.sendToClient(ws, this.createServerInfoMessage(connection.session));
+    this.sendToClient(ws, this.createServerInfoMessage(connection.session, ws));
     connection.connectionLogger.info(
       {
         ...toConnectionLogFields(pending.identity),
@@ -1702,10 +1705,11 @@ export class VoiceAssistantWebSocketServer {
   ): Promise<boolean> {
     if (pending.admission) return true;
     try {
+      const localCredential = this.credentialSource?.localCredential?.() ?? null;
       const resolved = await resolveSessionAdmission({
         credential: message.auth,
         passwordHash: this.passwordHash,
-        localCredential: this.credentialSource?.localCredential?.() ?? null,
+        localCredential,
         transport: pending.identity.transport === "relay" ? "relay" : "direct",
       });
       if (this.pendingConnections.get(ws) !== pending) return false;
@@ -1715,6 +1719,15 @@ export class VoiceAssistantWebSocketServer {
         return false;
       }
       pending.admission = resolved.admission;
+      if (
+        pending.identity.transport === "direct" &&
+        pending.identity.peer !== "external" &&
+        message.auth?.kind === "localCredential" &&
+        localCredential &&
+        matchesLocalCredential(localCredential, message.auth.token)
+      ) {
+        this.localDesktopSockets.add(ws);
+      }
       return true;
     } catch (error) {
       pending.connectionLogger.error({ err: error }, "Failed to resolve hello credential");
@@ -1788,7 +1801,7 @@ export class VoiceAssistantWebSocketServer {
     existing.sockets.add(ws);
     this.sessions.set(ws, existing);
     pending.identity.sessionId = existing.session.getSessionId();
-    this.sendToClient(ws, this.createServerInfoMessage(existing.session));
+    this.sendToClient(ws, this.createServerInfoMessage(existing.session, ws));
     pending.connectionLogger.info(
       {
         ...toConnectionLogFields(pending.identity),
@@ -1799,7 +1812,17 @@ export class VoiceAssistantWebSocketServer {
     );
   }
 
-  private buildServerInfoStatusPayload(session: Session): ServerInfoStatusPayload {
+  private allowsExternalFileRead(source: object | undefined): boolean {
+    // Reconnected sockets can share a session without sharing its local credential.
+    return (
+      this.daemonRuntimeConfig?.desktopManaged === true &&
+      this.daemonRuntimeConfig.allowExternalFileReads === true &&
+      source !== undefined &&
+      this.localDesktopSockets.has(source)
+    );
+  }
+
+  private buildServerInfoStatusPayload(session: Session, source: object): ServerInfoStatusPayload {
     return {
       status: "server_info",
       protocolVersion: WS_PROTOCOL_VERSION,
@@ -1917,6 +1940,7 @@ export class VoiceAssistantWebSocketServer {
         workspaceRecovery: true,
         // COMPAT(workspaceFileEditing): added in v0.2.0, remove after 2027-01-18 once daemon floor >= v0.2.0.
         workspaceFileEditing: true,
+        externalFileRead: this.allowsExternalFileRead(source),
         privateServicePreview: true,
         // COMPAT(providerUsageList): added in v0.1.98, drop the gate when daemon floor >= v0.1.98.
         providerUsageList: true,
@@ -1995,12 +2019,12 @@ export class VoiceAssistantWebSocketServer {
     };
   }
 
-  private createServerInfoMessage(session: Session): WSOutboundMessage {
+  private createServerInfoMessage(session: Session, source: object): WSOutboundMessage {
     return {
       type: "session",
       message: {
         type: "status",
-        payload: this.buildServerInfoStatusPayload(session),
+        payload: this.buildServerInfoStatusPayload(session, source),
       },
     };
   }
@@ -2016,16 +2040,11 @@ export class VoiceAssistantWebSocketServer {
   }
 
   private broadcastCapabilitiesUpdate(): void {
-    for (const connection of new Set(this.sessions.values())) {
-      if (
-        ![...connection.sockets].some((socket) =>
-          connection.session.wantsSourceEvent(socket, "status.server_info"),
-        )
-      )
-        continue;
-      connection.session.publish({
+    for (const [socket, { session }] of this.sessions) {
+      if (!session.wantsSourceEvent(socket, "status.server_info")) continue;
+      session.publishToSource(socket, {
         type: "status",
-        payload: this.buildServerInfoStatusPayload(connection.session),
+        payload: this.buildServerInfoStatusPayload(session, socket),
       });
     }
   }

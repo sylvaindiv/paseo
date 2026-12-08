@@ -73,8 +73,9 @@ test("next attention visits unread conversations across workspaces and clears af
     await openAgentRoute(page, first);
     await expect(next).toBeVisible();
     await page.screenshot({ path: "../../.context/next-attention-compact.png" });
-    await page.getByTestId("workspace-tab-switcher-trigger").click();
-    const switcherTitle = page.getByText("Switch tab", { exact: true }).filter({ visible: true });
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-tabs").click();
+    const switcherTitle = page.getByTestId("workspace-header-tabs-page");
     await expect(switcherTitle).toBeVisible();
     const unreadOption = page
       .getByText("Second conversation in this workspace", { exact: true })
@@ -87,13 +88,15 @@ test("next attention visits unread conversations across workspaces and clears af
     await unreadOption.click();
     await expect(next).toHaveCount(0);
     await expect(switcherTitle).toHaveCount(0);
-    await page.getByTestId("workspace-tab-switcher-trigger").click();
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-tabs").click();
     await expect(
       page
-        .getByTestId("mobile-bar-tabs-menu")
+        .getByTestId("workspace-header-tabs-page")
         .getByText("Second conversation in this workspace", { exact: true }),
     ).toHaveCSS("font-weight", "400");
-    await page.keyboard.press("Escape");
+    await page.mouse.click(195, 20);
+    await expect(switcherTitle).not.toBeVisible();
     await page.screenshot({ path: "../../.context/next-attention-cleared.png" });
 
     const permission = await second.client.createAgent({
@@ -114,13 +117,15 @@ test("next attention visits unread conversations across workspaces and clears af
     await expect(next).toBeVisible();
     await next.click();
     await expect(page).toHaveURL(new RegExp(`/workspace/${second.workspaceId}`));
-    await page.getByTestId("workspace-tab-switcher-trigger").click();
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-tabs").click();
     await expect(
       page
-        .getByTestId("mobile-bar-tabs-menu")
+        .getByTestId("workspace-header-tabs-page")
         .getByText("Permission awaiting approval", { exact: true }),
     ).toHaveCSS("font-weight", "700");
-    await page.keyboard.press("Escape");
+    await page.mouse.click(195, 20);
+    await expect(switcherTitle).not.toBeVisible();
     await expect(next).toHaveCount(0);
     await page.screenshot({ path: "../../.context/next-attention-permission.png" });
   } finally {

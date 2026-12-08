@@ -12,6 +12,7 @@ import {
   buildSidebarWorkspacePlacementModel,
   computeSidebarOrderUpdates,
   createSidebarWorkspaceEntry,
+  deriveCompactProjectStatusBucket,
   deriveProjectStatusBucket,
   deriveSidebarLoadingState,
   type ProjectStatusSession,
@@ -56,8 +57,9 @@ export {
 export function useSidebarProjectStatusBucket(input: {
   workspaces: readonly SidebarWorkspacePlacement[];
   enabled: boolean;
+  compact?: boolean;
 }): SidebarStateBucket | null {
-  const { workspaces, enabled } = input;
+  const { workspaces, enabled, compact } = input;
   const pendingCreateAttempts = useStoreWithEqualityFn(
     useCreateFlowStore,
     (state) => state.pendingByDraftId,
@@ -67,13 +69,14 @@ export function useSidebarProjectStatusBucket(input: {
   const selector = useCallback(
     (state: { sessions: Record<string, ProjectStatusSession | undefined> }) => {
       if (!enabled) return null;
-      return deriveProjectStatusBucket({
+      const derive = compact ? deriveCompactProjectStatusBucket : deriveProjectStatusBucket;
+      return derive({
         workspaces,
         sessions: state.sessions,
         pendingCreateAttempts,
       });
     },
-    [enabled, pendingCreateAttempts, workspaces],
+    [compact, enabled, pendingCreateAttempts, workspaces],
   );
 
   return useStoreWithEqualityFn(useSessionStore, selector, Object.is);

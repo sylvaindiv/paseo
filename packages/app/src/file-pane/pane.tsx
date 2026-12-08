@@ -24,6 +24,7 @@ import { useAppActivelyVisible } from "@/hooks/use-app-visible";
 import { isFileQueryEnabled } from "@/components/file-pane-enabled";
 import { isWeb } from "@/constants/platform";
 import { useAppSettings } from "@/hooks/use-settings";
+import { useFileDownload } from "@/hooks/use-file-download";
 import { useLiveFile } from "./live-file/hook";
 import { useFilePreview } from "./preview-lifecycle/hook";
 import { resolveFilePreviewLifecycle } from "./preview-lifecycle/model";
@@ -117,12 +118,17 @@ function ReadonlySource({
   );
 }
 
-function TooLargeSource({ size }: { size?: number }) {
+function TooLargeSource({ size, onDownload }: { size?: number; onDownload?: () => void }) {
   const { t } = useTranslation();
   return (
     <View style={styles.centerState} testID="file-source-too-large">
       <Text style={styles.emptyText}>{t("panels.file.tooLargeToDisplay")}</Text>
       {size ? <Text style={styles.binaryMetaText}>{formatFileSize({ size })}</Text> : null}
+      {onDownload ? (
+        <Button variant="outline" size="sm" onPress={onDownload}>
+          {t("workspace.fileActions.download")}
+        </Button>
+      ) : null}
     </View>
   );
 }
@@ -239,6 +245,9 @@ export function FilePane({
   const supportsEditing = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceFileEditing === true,
   );
+  const allowExternalRead = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.externalFileRead === true,
+  );
   const normalizedWorkspaceRoot = useMemo(() => workspaceRoot.trim(), [workspaceRoot]);
   const normalizedFilePath = useMemo(() => trimNonEmpty(location.path), [location.path]);
   const readTarget = useMemo(
@@ -247,9 +256,10 @@ export function FilePane({
         ? resolveFilePreviewReadTarget({
             path: normalizedFilePath,
             workspaceRoot: normalizedWorkspaceRoot,
+            allowExternalRead,
           })
         : null,
-    [normalizedFilePath, normalizedWorkspaceRoot],
+    [normalizedFilePath, normalizedWorkspaceRoot, allowExternalRead],
   );
 
   // Re-read the file when this pane becomes visible again (#445). `isActive`
@@ -285,6 +295,11 @@ export function FilePane({
     preview,
     supportsEditing,
   });
+  const downloadFile = useFileDownload({ serverId, workspaceRoot: normalizedWorkspaceRoot });
+  const filename = getFileNameFromPath(location.path) ?? location.path;
+  const downloadCurrentFile = useCallback(() => {
+    if (readTarget) downloadFile({ fileName: filename, path: readTarget.path });
+  }, [downloadFile, filename, readTarget]);
   const canTogglePreviewMode = isRenderable && !location.lineStart;
   const lineCount =
     preview?.kind === "text" ? (preview.content ?? "").split("\n").length : undefined;
@@ -304,7 +319,8 @@ export function FilePane({
       onRetryRead={liveFile.refresh}
       retryingRead={liveFile.isRetrying}
       retryLabel={t("common.actions.retry")}
-      filename={getFileNameFromPath(location.path) ?? location.path}
+      filename={filename}
+      onDownload={allowExternalRead && readTarget ? downloadCurrentFile : undefined}
       previewMode={canTogglePreviewMode ? previewMode : undefined}
       onPreviewModeChange={canTogglePreviewMode ? setPreviewMode : undefined}
       lineCount={lineCount}
@@ -332,6 +348,7 @@ function isEditableTextFile(input: {
     isWeb &&
     input.supportsEditing &&
     input.preview?.kind === "text" &&
+    !input.preview.readOnly &&
     input.preview.size <= 1024 * 1024,
   );
 }
@@ -346,6 +363,7 @@ function FilePanePresentation({
   retryingRead,
   retryLabel,
   filename,
+  onDownload,
   previewMode,
   onPreviewModeChange,
   lineCount,
@@ -367,6 +385,7 @@ function FilePanePresentation({
   retryingRead: boolean;
   retryLabel: string;
   filename: string;
+  onDownload?: () => void;
   previewMode?: "preview" | "source";
   onPreviewModeChange?: (mode: "preview" | "source") => void;
   lineCount?: number;
@@ -415,7 +434,7 @@ function FilePanePresentation({
     if (errorMessage === "File is too large to display") {
       return (
         <View style={styles.container} testID="workspace-file-pane">
-          <TooLargeSource />
+          <TooLargeSource onDownload={onDownload} />
         </View>
       );
     }
@@ -436,6 +455,8 @@ function FilePanePresentation({
       {preview ? (
         <FilePanelBar
           size={preview.size}
+          readOnly={preview.readOnly}
+          onDownload={preview.readOnly ? onDownload : undefined}
           lineCount={lineCount}
           mode={previewMode}
           onModeChange={onPreviewModeChange}

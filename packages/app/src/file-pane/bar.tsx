@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Button } from "@/components/ui/button";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { Theme } from "@/styles/theme";
@@ -14,6 +15,8 @@ const spinnerMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted 
 export function FilePanelBar({
   size,
   lineCount,
+  readOnly,
+  onDownload,
   mode,
   onModeChange,
   editorStatus,
@@ -23,6 +26,8 @@ export function FilePanelBar({
 }: {
   size: number;
   lineCount?: number;
+  readOnly?: boolean;
+  onDownload?: () => void;
   mode?: "preview" | "source";
   onModeChange?(mode: "preview" | "source"): void;
   editorStatus?: FileEditorStatus;
@@ -57,6 +62,9 @@ export function FilePanelBar({
               >
                 {t("panels.file.editor.lines", { count: lineCount })}
               </Text>
+            ) : null}
+            {readOnly ? (
+              <Text style={styles.whisper}>{t("panels.file.editor.readOnly")}</Text>
             ) : null}
           </View>
           <View
@@ -99,6 +107,11 @@ export function FilePanelBar({
               </Text>
             ) : null}
           </View>
+          {onDownload ? (
+            <Button variant="ghost" size="sm" onPress={onDownload}>
+              {t("workspace.fileActions.download")}
+            </Button>
+          ) : null}
           {mode && onModeChange ? (
             <SegmentedControl
               size="xs"

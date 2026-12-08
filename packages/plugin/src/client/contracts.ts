@@ -117,7 +117,7 @@ export interface PluginSidebarItemContribution {
   /** Settings row label, accessibility label, and default label for SidebarRow. */
   title: string;
   Component: ComponentType<PluginSidebarItemProps>;
-  /** Footer only. Places the row before OpenDesign where that row is available. */
+  /** Footer only. Places the row before OpenMotion where that row is available. */
   placement?: "before-opendesign";
 }
 

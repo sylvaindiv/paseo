@@ -54,6 +54,7 @@ export function ProjectLeadingVisual({
   chevron = null,
   showChevron = false,
   isArchiving = false,
+  showDoneBadge = false,
 }: {
   displayName: string;
   iconDataUri: string | null;
@@ -66,6 +67,7 @@ export function ProjectLeadingVisual({
   chevron?: "expand" | "collapse" | null;
   showChevron?: boolean;
   isArchiving?: boolean;
+  showDoneBadge?: boolean;
 }) {
   if (showChevron && chevron !== null) {
     return (
@@ -91,6 +93,7 @@ export function ProjectLeadingVisual({
       projectViewKey={projectViewKey}
       statusBucket={statusBucket}
       backdrop={backdrop}
+      showDoneBadge={showDoneBadge}
     />
   );
 }
@@ -98,7 +101,7 @@ export function ProjectLeadingVisual({
 // The project icon (the lettered box) is what marks a row as a *project* rather than a
 // workspace, so it always stays and status annotates it instead of replacing it. Every
 // surfaced bucket lands in the same corner: activity grid, attention/input pulse, red failure
-// dot, or nothing for done.
+// dot, or an optional inactive dot for done.
 export function ProjectStatusIndicator({
   iconDataUri,
   emoji,
@@ -107,6 +110,7 @@ export function ProjectStatusIndicator({
   statusBucket,
   backdrop,
   loading = false,
+  showDoneBadge = false,
   testID,
 }: {
   iconDataUri: string | null;
@@ -117,6 +121,7 @@ export function ProjectStatusIndicator({
   /** The row's current background, so the status badge can knock out of it. */
   backdrop: SidebarSurfaceBackdrop;
   loading?: boolean;
+  showDoneBadge?: boolean;
   testID?: string;
 }) {
   const placeholderInitial = projectIconPlaceholderLabelFromDisplayName(displayName)
@@ -126,14 +131,14 @@ export function ProjectStatusIndicator({
   // there's no room to draw the difference — so `loading` just resolves to the running bucket
   // and they share one badge.
   const badgeBucket = loading ? "running" : statusBucket;
-  const badgeContent = getProjectStatusBadgeContent(badgeBucket);
+  const badgeContent = getProjectStatusBadgeContent(badgeBucket, showDoneBadge);
 
   return (
     <View
       style={styles.projectLeadingVisualSlot}
       testID={
         testID ??
-        (statusBucket && statusBucket !== "done"
+        (statusBucket && (statusBucket !== "done" || showDoneBadge)
           ? `project-status-indicator-${statusBucket}`
           : "project-icon-only")
       }
@@ -192,7 +197,12 @@ function ProjectStatusBadge({
       style={[styles.statusBadge, getStatusBadgeBackdropStyle(backdrop)]}
       testID="project-status-badge"
     >
-      {content.kind === "dot" ? <ProjectStatusDot /> : null}
+      {content.kind === "dot" ? (
+        <View
+          testID="project-status-dot"
+          style={content.bucket === "done" ? styles.statusDotDone : styles.statusDotFailed}
+        />
+      ) : null}
     </View>
   );
 }
@@ -203,15 +213,13 @@ function getStatusBadgeBackdropStyle(backdrop: SidebarSurfaceBackdrop): ViewStyl
       return styles.statusBadgeOnSidebar;
     case "surfaceSidebarHover":
       return styles.statusBadgeOnSidebarHover;
+    case "surfaceSidebarProject":
+      return styles.statusBadgeOnSidebarProject;
     case "surfaceSidebarSelected":
       return styles.statusBadgeOnSidebarSelected;
     case "surface2":
       return styles.statusBadgeOnSurface2;
   }
-}
-
-function ProjectStatusDot() {
-  return <View testID="project-status-dot" style={getStatusDotColorStyle()} />;
 }
 
 function ProjectIcon({
@@ -247,10 +255,6 @@ function ProjectInlineChevron({ chevron }: { chevron: "expand" | "collapse" | nu
   return <ChevronRight size={14} color="#9ca3af" />;
 }
 
-function getStatusDotColorStyle(): ViewStyle {
-  return styles.statusDotFailed;
-}
-
 const styles = StyleSheet.create((theme) => {
   // Dot statuses sit *inside* the shell rather than replacing it, so they carry the same ring
   // the alert does. The geometry is shared here and baked into each colored variant so the
@@ -261,7 +265,10 @@ const styles = StyleSheet.create((theme) => {
       width: STATUS_INDICATOR_FILLED_DOT_SIZE,
       height: STATUS_INDICATOR_FILLED_DOT_SIZE,
       borderRadius: theme.borderRadius.full,
-      backgroundColor: getStatusDotColor({ theme, bucket }) ?? undefined,
+      backgroundColor:
+        bucket === "done"
+          ? theme.colors.foregroundExtraMuted
+          : (getStatusDotColor({ theme, bucket }) ?? undefined),
     }) as const;
 
   return {
@@ -308,8 +315,10 @@ const styles = StyleSheet.create((theme) => {
     },
     statusBadgeOnSidebar: { backgroundColor: theme.colors.surfaceSidebar },
     statusBadgeOnSidebarHover: { backgroundColor: theme.colors.surfaceSidebarHover },
+    statusBadgeOnSidebarProject: { backgroundColor: theme.colors.surfaceSidebarProject },
     statusBadgeOnSidebarSelected: { backgroundColor: theme.colors.surfaceSidebarSelected },
     statusBadgeOnSurface2: { backgroundColor: theme.colors.surface2 },
     statusDotFailed: statusDot("failed"),
+    statusDotDone: statusDot("done"),
   };
 });

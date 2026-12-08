@@ -258,6 +258,7 @@ export interface ExplorerFile {
   size: number;
   modifiedAt: string;
   revision?: string;
+  readOnly?: true;
 }
 
 export interface ExplorerDirectory {

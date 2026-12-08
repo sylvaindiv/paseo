@@ -161,7 +161,8 @@ test.describe("Archive tab reconciliation", () => {
     await resetSeededPageState(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(buildHostWorkspaceRoute(getServerId(), workspaceId));
-    await page.getByTestId("workspace-history-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-history").click();
     await expect(page.getByText("Could not load conversations.", { exact: true })).toBeVisible({
       timeout: 20_000,
     });

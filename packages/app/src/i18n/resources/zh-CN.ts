@@ -1801,6 +1801,7 @@ export const zhCN: TranslationResources = {
     errors: {
       failedCreateWorktree: "创建 worktree 失败",
       failedOpenProject: "打开 project 失败",
+      failedOpenMotion: "无法打开 OpenMotion。",
       selectModel: "请选择模型",
       hostDisconnected: "Host 未连接",
       pendingRequired: "没有待处理的 workspace setup",
@@ -2104,6 +2105,7 @@ export const zhCN: TranslationResources = {
         fileSize: "文件大小 {{size}}",
         lines: "{{count}} 行",
         editorStatus: "编辑器状态 {{status}}",
+        readOnly: "只读",
         unsavedChanges: "未保存的更改",
         saving: "正在保存...",
         saveFailed: "保存失败",

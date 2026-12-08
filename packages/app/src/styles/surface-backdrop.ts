@@ -20,9 +20,14 @@ export type SurfaceBackdrop =
   | "surfaceTabActive"
   | "surfaceSidebar"
   | "surfaceSidebarHover"
+  | "surfaceSidebarProject"
   | "surfaceSidebarSelected";
 
 export type SidebarSurfaceBackdrop = Extract<
   SurfaceBackdrop,
-  "surfaceSidebar" | "surfaceSidebarHover" | "surfaceSidebarSelected" | "surface2"
+  | "surfaceSidebar"
+  | "surfaceSidebarHover"
+  | "surfaceSidebarProject"
+  | "surfaceSidebarSelected"
+  | "surface2"
 >;

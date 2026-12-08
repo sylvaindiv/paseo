@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const output = path.resolve(here, "../test-results/agent-widget");
 await mkdir(output, { recursive: true });
+const queuedPlansOnly = process.argv.includes("--queued-plans");
 const previousBundleId =
-  process.platform === "darwin"
+  process.platform === "darwin" && !queuedPlansOnly
     ? execFileSync("osascript", [
         "-e",
         'tell application "System Events" to get bundle identifier of first process whose frontmost is true',
@@ -107,7 +108,7 @@ const question = {
     },
   ],
 };
-try {
+async function verifyWidget() {
   const owner = await app.firstWindow();
   await owner.waitForFunction(() => Boolean(window.paseoDesktop?.agentWidget));
   await owner.evaluate(() => {
@@ -132,6 +133,83 @@ try {
   const errors = [];
   widget.on("pageerror", (error) => errors.push(error.message));
   await expect(widget.locator("#comment")).toBeVisible();
+  const firstQueuedPlan = {
+    ...plan,
+    key: JSON.stringify(["host", "agent", "first-queued"]),
+    requestId: "first-queued",
+  };
+  const queuedPlan = {
+    ...firstQueuedPlan,
+    key: JSON.stringify(["host", "agent", "queued"]),
+    requestId: "queued",
+    planHtml: "<h1>Deuxième plan en attente</h1>",
+  };
+  const queuedSnapshot = {
+    serverId: "host",
+    online: true,
+    requests: [firstQueuedPlan, queuedPlan],
+    labels,
+  };
+  await owner.evaluate(
+    (snapshot) => window.paseoDesktop.agentWidget.publish(snapshot),
+    queuedSnapshot,
+  );
+  await expect(widget.locator(".markdown h1")).toHaveText("Plan fictif — test automatique");
+  await owner.evaluate(() => (window.widgetError = "Validation refusée"));
+  await widget.locator("[data-action=approve]").click();
+  await expect(widget.locator(".notice.error")).toHaveText("Validation refusée");
+  await expect(widget.locator(".markdown h1")).toHaveText("Plan fictif — test automatique");
+  const priorActions = await owner.evaluate(() => window.widgetActions.length);
+  await owner.evaluate(() => (window.widgetError = null));
+  await widget.locator("[data-action=approve]").click();
+  await expect(widget.locator(".markdown h1")).toHaveText("Deuxième plan en attente");
+  await expect(widget.locator("[data-action=approve]")).toBeEnabled();
+  expect(await owner.evaluate((start) => window.widgetActions.slice(start), priorActions)).toEqual([
+    { type: "approve", key: firstQueuedPlan.key },
+  ]);
+  await widget.screenshot({ path: path.join(output, "queued-plan.png") });
+  expect(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((window) => window.getTitle() === "Paseo")
+        ?.isFocused(),
+    ),
+  ).toBe(false);
+  await widget.locator("[data-action=reduce]").click();
+  await widget.locator("[data-action=hide]").click();
+  await owner.evaluate(
+    (snapshot) => window.paseoDesktop.agentWidget.publish(snapshot),
+    queuedSnapshot,
+  );
+  expect(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((window) => window.getTitle() === "Paseo")
+        ?.isVisible(),
+    ),
+  ).toBe(false);
+  if (queuedPlansOnly) {
+    console.log(
+      "PASS: queued plan advances, failed approval stays visible and manual hide is respected",
+    );
+    return;
+  }
+  await owner.evaluate((snapshot) => window.paseoDesktop.agentWidget.publish(snapshot), {
+    serverId: "host",
+    online: true,
+    requests: [],
+    labels,
+  });
+  await owner.evaluate(() => {
+    window.widgetActions = [];
+    window.widgetError = "La réponse n’a pas pu être envoyée. Réessayez.";
+  });
+  await owner.evaluate((snapshot) => window.paseoDesktop.agentWidget.publish(snapshot), {
+    serverId: "host",
+    online: true,
+    requests: [plan, question],
+    labels,
+  });
   await expect(widget.locator(".identity b")).toHaveText("Atlas");
   await expect(widget.locator(".identity small")).toHaveText("Popup de plans");
   await expect(widget.locator("header")).not.toContainText(/paseo/i);
@@ -692,6 +770,10 @@ try {
   console.log(
     "PASS: non-activating widget with a visible main window, adaptive content height, feedback failure/retry, app and widget responses, questions, drafts, stale snapshots, offline, persistent zero-count pill, multi-window takeover and long-content scrolling.",
   );
+}
+
+try {
+  await verifyWidget();
 } finally {
   await app.close();
   if (previousBundleId) {

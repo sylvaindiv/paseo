@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -161,6 +162,7 @@ const TRAILING_LABEL_KEYS: Record<SidebarTrailingChoice, string> = {
  */
 export function SidebarDisplayPreferencesMenu(): ReactElement {
   const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
   const preferences = useSidebarDisplayPreferences();
   const hosts = useHosts();
   // `allProjects`, never `projects`: the model's `projects` is already filtered, so a picker fed
@@ -275,13 +277,15 @@ export function SidebarDisplayPreferencesMenu(): ReactElement {
           sheetTitle={t("sidebar.display.heading")}
           testID="sidebar-display-preferences-content"
         >
-          <MenuSubTrigger
-            id="grouping"
-            value={t(GROUPING_LABEL_KEYS[preferences.grouping])}
-            testID="sidebar-display-grouping"
-          >
-            {t("sidebar.display.grouping.label")}
-          </MenuSubTrigger>
+          {isCompact ? null : (
+            <MenuSubTrigger
+              id="grouping"
+              value={t(GROUPING_LABEL_KEYS[preferences.grouping])}
+              testID="sidebar-display-grouping"
+            >
+              {t("sidebar.display.grouping.label")}
+            </MenuSubTrigger>
+          )}
           <MenuSubTrigger
             id="titleSource"
             value={t(TITLE_SOURCE_LABEL_KEYS[preferences.titleSource])}

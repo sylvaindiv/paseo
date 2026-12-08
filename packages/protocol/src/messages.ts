@@ -2926,6 +2926,7 @@ const FileExplorerFileSchema = z.object({
   size: z.number(),
   modifiedAt: z.string(),
   revision: z.string().optional(),
+  readOnly: z.literal(true).optional(),
 });
 
 const FileExplorerDirectorySchema = z.object({
@@ -3984,6 +3985,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceRecovery: z.boolean().optional(),
         // COMPAT(workspaceFileEditing): added in v0.2.0, remove after 2027-01-18 once daemon floor >= v0.2.0.
         workspaceFileEditing: z.boolean().optional(),
+        externalFileRead: z.boolean().optional(),
         privateServicePreview: z.boolean().optional(),
         // COMPAT(providerUsageList): added in v0.1.98, drop the gate when daemon floor >= v0.1.98.
         providerUsageList: z.boolean().optional(),

@@ -552,6 +552,7 @@ export interface FileReadResult {
   kind: LegacyFileExplorerFilePayload["kind"];
   modifiedAt: string;
   revision?: string;
+  readOnly?: true;
 }
 export interface FileUploadInput {
   fileName: string;
@@ -974,6 +975,7 @@ interface BinaryFileTransferState extends PendingBinaryFileRead {
   >["metadata"]["encoding"];
   modifiedAt: string;
   revision?: string;
+  readOnly?: true;
   chunks: Uint8Array[];
 }
 
@@ -1108,6 +1110,7 @@ function legacyExplorerFileToBytes(file: LegacyFileExplorerFilePayload): FileRea
     kind: file.kind,
     modifiedAt: file.modifiedAt,
     revision: file.revision,
+    ...(file.readOnly && { readOnly: file.readOnly }),
   };
 }
 
@@ -6733,6 +6736,7 @@ export class DaemonClient {
         encoding: frame.metadata.encoding,
         modifiedAt: frame.metadata.modifiedAt,
         revision: frame.metadata.revision,
+        readOnly: frame.metadata.readOnly,
         chunks: [],
       });
       return;
@@ -6781,6 +6785,7 @@ export class DaemonClient {
       kind: binaryFileKind(transfer.mime, transfer.encoding),
       modifiedAt: transfer.modifiedAt,
       revision: transfer.revision,
+      ...(transfer.readOnly && { readOnly: transfer.readOnly }),
     });
     this.handleSessionMessage({
       type: "file_explorer_response",

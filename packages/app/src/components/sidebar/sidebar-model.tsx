@@ -7,6 +7,7 @@ import {
   type SidebarWorkspacesListResult,
 } from "@/hooks/use-sidebar-workspaces-list";
 import { useSidebarWorkspaceEntries } from "@/hooks/use-sidebar-workspace-entries";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { usePinnedSidebarKeys, type PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import {
@@ -57,7 +58,8 @@ export function SidebarModelProvider({
 }) {
   const { t } = useTranslation();
   const list = useSidebarWorkspacesList({ enabled: active });
-  const groupMode = useSidebarViewStore((state) => state.groupMode);
+  const isCompact = useIsCompactFormFactor();
+  const groupMode = useSidebarViewStore((state) => (isCompact ? "project" : state.groupMode));
   const labelFilter = useSidebarViewStore((state) => state.labelFilter);
   const hiddenProjectKeys = useSidebarViewStore((state) => state.hiddenProjectKeys);
   const reconcileLabelFilter = useSidebarViewStore((state) => state.reconcileLabelFilter);

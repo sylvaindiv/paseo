@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getMobileBarHeight } from "@/screens/workspace/workspace-mobile-bar-navigation";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import type { AgentProfilePicker, AgentProfileSeed } from "@/agent-profiles";
@@ -107,7 +106,7 @@ export function CompactModelSheet({
   const { t } = useTranslation();
   const usesBottomSheet = useIsCompactFormFactor();
   const safeArea = useSafeAreaInsets();
-  const compactBottomInset = usesBottomSheet ? getMobileBarHeight(safeArea.bottom) : undefined;
+  const compactBottomInset = usesBottomSheet ? safeArea.bottom : undefined;
   const modelBrowserScrolling = resolveModelBrowserScrolling({
     isNative,
     isCompact: usesBottomSheet,

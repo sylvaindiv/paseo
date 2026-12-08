@@ -57,3 +57,11 @@ export function aggregateSidebarStateBuckets(
   }
   return STATUS_BUCKET_PRIORITY[bestRank] ?? "done";
 }
+
+export function aggregateCompactProjectStatusBuckets(
+  buckets: Iterable<SidebarStateBucket>,
+): SidebarStateBucket | null {
+  const present = new Set(buckets);
+  const priority = ["needs_input", "attention", "done", "running", "failed"] as const;
+  return priority.find((bucket) => present.has(bucket)) ?? null;
+}

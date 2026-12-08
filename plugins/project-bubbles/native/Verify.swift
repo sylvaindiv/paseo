@@ -266,8 +266,9 @@ func verifyBubbles(in directory: URL) throws {
             settle(0.15)
             precondition(display.popover.frame == firstFrame && !hasOutgoingProject(),
                          "Rapid moves must settle on the most recent bubble")
-            precondition(firstFrame.width == SideCardLayout.width(in: NSScreen.screens.first!.visibleFrame.size) + 8)
-            precondition(firstFrame.width > 300)
+            let screen = NSScreen.screens.first!.visibleFrame
+            let expectedWidth = min(screen.width - 126, 480) + 2 * SideCardLayout.transitionInset
+            precondition(firstFrame.width == expectedWidth, "The open panel must use the wider layout")
             let bubbleCenter = bubble.convert(NSPoint(x: bubble.bounds.midX, y: bubble.bounds.midY), to: nil)
             click(display.panel, x: bubbleCenter.x, fromTop: display.panel.frame.height - bubbleCenter.y)
             precondition(openedProjects == ["studio"] && !model.sideColorsOpen,
@@ -311,19 +312,19 @@ func verifyBubbles(in directory: URL) throws {
 
     do {
         let plan = BubbleRequest(key: "plan", projectId: "studio", agentId: waiting.id)
-        let question = BubbleRequest(key: "form", projectId: "studio", agentId: paused.id)
+        let secondPlan = BubbleRequest(key: "second-plan", projectId: "studio", agentId: paused.id)
         let other = BubbleRequest(key: "other", projectId: "extra", agentId: "other-agent")
         let extra = Project(id: "extra", name: "Autre projet", conversations: [])
         model.applyRequests([plan], extra: [])
         precondition(model.requestProject == "studio")
         model.sideBubbleHover("club", inside: true, offset: 200)
-        model.applyRequests([plan, question, other], extra: [extra])
+        model.applyRequests([plan, secondPlan, other], extra: [extra])
         settle()
         precondition(model.requestProject == "studio" && !display.popover.isVisible)
         precondition(model.requestCount(for: "studio") == 2 && model.projects.contains { $0.id == "extra" })
         precondition(model.railProjects.map(\.id) == ["studio"], "Only the project awaiting a reply must be shown")
         model.collapseRequest()
-        model.applyRequests([plan, question, other], extra: [extra])
+        model.applyRequests([plan, secondPlan, other], extra: [extra])
         precondition(model.requestProject == nil)
         settle()
         precondition(placement["frame"] is NSNull)
@@ -331,14 +332,22 @@ func verifyBubbles(in directory: URL) throws {
         settle()
         precondition(model.requestProject == "studio" && !display.popover.isVisible)
         precondition(placement["projectId"] as? String == "studio" && placement["frame"] is [String: Any])
-        model.collapseRequest()
+        model.applyRequests([secondPlan, other], extra: [extra])
+        precondition(model.requestProject == "studio" && model.requestCount(for: "studio") == 1)
+        model.applyRequests([other], extra: [extra])
         settle()
+        precondition(model.requestProject == "extra")
+        precondition(placement["projectId"] as? String == "extra" && placement["frame"] is [String: Any])
+        model.collapseRequest()
+        model.applyRequests([other], extra: [extra])
+        settle()
+        precondition(model.requestProject == nil && placement["frame"] is NSNull)
         model.sideBubbleHover("extra", inside: true, offset: 0)
         settle()
         precondition(model.requestProject == "extra")
         precondition(placement["projectId"] as? String == "extra" && placement["frame"] is [String: Any])
-        model.applyRequests([plan, question], extra: [])
-        precondition(model.requestProject == nil && !model.projects.contains { $0.id == "extra" })
+        model.applyRequests([plan, secondPlan], extra: [])
+        precondition(model.requestProject == "studio" && !model.projects.contains { $0.id == "extra" })
         model.applyRequests([], extra: [])
         print("Requests: pinned selection, project counts, collapse, reopen, remote resolution")
     }
@@ -356,7 +365,7 @@ func verifyBubbles(in directory: URL) throws {
         precondition(display.popover.isVisible && model.sideProject?.id == "studio")
         precondition(model.visible(model.sideProject!).first?.id == closedTab.id)
         let screen = NSScreen.screens.first!.visibleFrame.size
-        let expandedWidth = min(screen.width - 126, 520) + 2 * SideCardLayout.transitionInset
+        let expandedWidth = min(screen.width - 126, 640) + 2 * SideCardLayout.transitionInset
         precondition(display.popover.frame.width == expandedWidth, "Completing a conversation must widen the card for its reply")
         precondition(SideCardLayout.rowHeight(for: closedTab) > SideCardLayout.rowHeight(for: paused))
         model.sideCardHover(false)

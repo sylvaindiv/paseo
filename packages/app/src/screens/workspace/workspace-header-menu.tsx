@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -19,6 +19,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  type MenuPageDefinition,
 } from "@/components/ui/dropdown-menu";
 import {
   extraMutedIconColorMapping,
@@ -218,6 +219,9 @@ export interface WorkspaceHeaderMenuMobileProps extends WorkspaceHeaderWorkspace
   onCreateTerminal: () => void;
   onCreateTerminalWithProfile: (profile: TerminalProfile) => void;
   onCreateBrowser: () => void;
+  onEditTerminalProfiles?: () => void;
+  workspaceTools?: ReactNode;
+  workspaceToolPages?: readonly MenuPageDefinition[];
 }
 
 /**
@@ -232,6 +236,9 @@ export function WorkspaceHeaderMenuMobile({
   onCreateTerminal,
   onCreateTerminalWithProfile,
   onCreateBrowser,
+  onEditTerminalProfiles,
+  workspaceTools,
+  workspaceToolPages,
   ...workspaceActions
 }: WorkspaceHeaderMenuMobileProps) {
   const { t } = useTranslation();
@@ -262,7 +269,9 @@ export function WorkspaceHeaderMenuMobile({
         width={220}
         testID="workspace-header-menu"
         sheetTitle={t("workspace.header.actions.workspaceActions")}
+        pages={workspaceToolPages}
       >
+        {workspaceTools}
         <DropdownMenuItem
           testID="workspace-header-new-agent"
           leading={MENU_NEW_AGENT_ICON}
@@ -301,7 +310,7 @@ export function WorkspaceHeaderMenuMobile({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           testID="workspace-header-edit-terminal-profiles"
-          onSelect={handleEditProfiles}
+          onSelect={onEditTerminalProfiles ?? handleEditProfiles}
         >
           {t("workspace.tabs.actions.editTerminalProfiles")}
         </DropdownMenuItem>

@@ -1885,6 +1885,7 @@ export const fr: TranslationResources = {
     errors: {
       failedCreateWorktree: "Échec de la création du worktree",
       failedOpenProject: "Échec de l’ouverture du projet",
+      failedOpenMotion: "Impossible d’ouvrir OpenMotion.",
       selectModel: "Sélectionnez un modèle",
       hostDisconnected: "L’hôte n’est pas connecté",
       pendingRequired: "Aucune configuration de workspace n’est en attente",
@@ -2195,6 +2196,7 @@ export const fr: TranslationResources = {
         fileSize: "Taille du fichier : {{size}}",
         lines: "{{count}} lignes",
         editorStatus: "État de l’éditeur : {{status}}",
+        readOnly: "Lecture seule",
         unsavedChanges: "Modifications non enregistrées",
         saving: "Enregistrement…",
         saveFailed: "Échec de l’enregistrement",

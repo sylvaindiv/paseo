@@ -7,6 +7,11 @@ import {
 import { isAllowedBrowserWebviewUrl } from "./features/browser-webviews/window-open.js";
 import { registerDesktopCapture } from "./features/desktop-capture/index.js";
 import { CometProfileImporter } from "./features/browser-profile-import/index.js";
+import {
+  isOpenMotionLink,
+  observeOpenMotionActivity,
+  openOpenMotion,
+} from "./features/openmotion.js";
 import { registerAgentWidget } from "./features/agent-widget/index.js";
 process.emitWarning = (() => {}) as typeof process.emitWarning;
 
@@ -568,6 +573,19 @@ function assertBrowserProfileSender(event: Electron.IpcMainInvokeEvent): void {
     throw new Error("Browser profile access denied");
   }
 }
+let pendingOpenMotionWindow: number | undefined;
+ipcMain.handle("paseo:openmotion:open", (event) => {
+  assertBrowserProfileSender(event);
+  if (process.platform !== "darwin") throw new Error("OpenMotion requires macOS");
+  return openOpenMotion();
+});
+ipcMain.handle("paseo:openmotion:take-request", (event) => {
+  assertBrowserProfileSender(event);
+  if (pendingOpenMotionWindow !== event.sender.id) return false;
+  pendingOpenMotionWindow = undefined;
+  return true;
+});
+
 ipcMain.handle("paseo:browser:list-comet-profiles", async (event) => {
   assertBrowserProfileSender(event);
   return cometImporter.listProfiles();
@@ -859,6 +877,7 @@ async function createWindow(
   mainWindow.webContents.on("did-attach-webview", (_event, contents) => {
     preparePaseoBrowserWebContents(contents);
     observeBrowserPageActivity(contents);
+    if (process.platform === "darwin") observeOpenMotionActivity(contents);
     contents.once("destroyed", () => {
       pendingBrowserWindowOpenRequests.delete(contents.id);
     });
@@ -975,9 +994,28 @@ function receiveAgentDeepLink(input: string): void {
     });
 }
 
+function receiveOpenMotionLink(): void {
+  void bootstrapComplete
+    .then(async () => {
+      await desktopWindowOwner.restoreWhenActivated();
+      const windows = BrowserWindow.getAllWindows().filter((win) =>
+        browserProfileHosts.has(win.webContents.id),
+      );
+      const window = windows.find((win) => win.isFocused()) ?? windows[0];
+      if (!window) return undefined;
+      pendingOpenMotionWindow = window.webContents.id;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      return window.webContents.send("paseo:event:open-openmotion");
+    })
+    .catch((error) => log.error("[window] failed to open OpenMotion", error));
+}
+
 app.on("open-url", (event, url) => {
   event.preventDefault();
-  receiveAgentDeepLink(url);
+  if (process.platform === "darwin" && isOpenMotionLink(url)) receiveOpenMotionLink();
+  else receiveAgentDeepLink(url);
 });
 
 function setupSingleInstanceLock(): boolean {
@@ -993,6 +1031,10 @@ function setupSingleInstanceLock(): boolean {
   }
 
   app.on("second-instance", (_event, commandLine) => {
+    if (process.platform === "darwin" && commandLine.some(isOpenMotionLink)) {
+      receiveOpenMotionLink();
+      return;
+    }
     const agentTarget = parseAgentDeepLinkFromArgv(commandLine);
     if (agentTarget) {
       agentSessionJumpSequence += 1;

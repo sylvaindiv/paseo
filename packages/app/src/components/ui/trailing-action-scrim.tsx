@@ -36,6 +36,7 @@ const backdropColorMappings: Record<SurfaceBackdrop, (theme: Theme) => { color: 
   surfaceWorkspace: (theme) => ({ color: theme.colors.surfaceWorkspace }),
   surfaceSidebar: (theme) => ({ color: theme.colors.surfaceSidebar }),
   surfaceSidebarHover: (theme) => ({ color: theme.colors.surfaceSidebarHover }),
+  surfaceSidebarProject: (theme) => ({ color: theme.colors.surfaceSidebarProject }),
   surfaceSidebarSelected: (theme) => ({ color: theme.colors.surfaceSidebarSelected }),
 };
 

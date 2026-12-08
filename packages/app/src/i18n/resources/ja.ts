@@ -1836,6 +1836,7 @@ export const ja: TranslationResources = {
     errors: {
       failedCreateWorktree: "ワークツリーの作成に失敗しました",
       failedOpenProject: "プロジェクトを開けませんでした",
+      failedOpenMotion: "OpenMotion を開けませんでした。",
       selectModel: "モデルを選択してください",
       hostDisconnected: "ホストが接続されていません",
       pendingRequired: "保留中のワークスペースセットアップがありません",
@@ -2146,6 +2147,7 @@ export const ja: TranslationResources = {
         fileSize: "ファイルサイズ {{size}}",
         lines: "{{count}} 行",
         editorStatus: "エディターの状態 {{status}}",
+        readOnly: "読み取り専用",
         unsavedChanges: "未保存の変更",
         saving: "保存中...",
         saveFailed: "保存に失敗しました",

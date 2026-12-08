@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -8,7 +8,12 @@ import {
   FileTransferOpcode,
 } from "@getpaseo/protocol/binary-frames/index";
 import { createTestPaseoDaemon, type TestPaseoDaemon } from "./test-utils/index.js";
-import { WSOutboundMessageSchema, type WSOutboundMessage } from "./messages.js";
+import {
+  WSOutboundMessageSchema,
+  type WSHelloMessage,
+  type WSOutboundMessage,
+} from "./messages.js";
+import { readLocalCredential } from "./local-credential.js";
 
 const TEST_TIMEOUT_MS = 30_000;
 const FILE_SIZE = 8 * 1024 * 1024 + 123;
@@ -90,7 +95,108 @@ test(
   TEST_TIMEOUT_MS,
 );
 
-async function connectSocket(port: number, clientId: string): Promise<WebSocket> {
+test.skipIf(process.platform === "win32")(
+  "external files and their download tokens belong to the authenticated desktop socket",
+  async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "paseo-local-workspace-"));
+    const outside = mkdtempSync(join(tmpdir(), "paseo-external-files-"));
+    temporaryDirectories.push(cwd, outside);
+    writeFileSync(join(outside, "audit.md"), "# Audit\n");
+    symlinkSync(outside, join(cwd, "client"));
+    daemon = await createTestPaseoDaemon({ desktopManaged: true, allowExternalFileReads: true });
+    const token = readLocalCredential(daemon.paseoHome);
+    if (!token) throw new Error("Missing local desktop credential");
+    const local = await connectSocket(daemon.port, "same-client", {
+      kind: "localCredential",
+      token,
+    });
+    const other = await connectSocket(daemon.port, "same-client");
+    sockets.push(local, other);
+
+    const file = {
+      type: "file_explorer_request",
+      mode: "file",
+      cwd,
+      path: "client/audit.md",
+      requestId: "read-external",
+    };
+    const matchesFile = (message: WSOutboundMessage) =>
+      message.type === "session" && message.message.type === "file_explorer_response";
+    expect(await sendAndWait(other, { type: "session", message: file }, matchesFile)).toMatchObject(
+      {
+        message: { payload: { error: "Access outside of workspace is not allowed" } },
+      },
+    );
+    expect(await sendAndWait(local, { type: "session", message: file }, matchesFile)).toMatchObject(
+      {
+        message: { payload: { file: { content: "# Audit\n", readOnly: true }, error: null } },
+      },
+    );
+
+    const subscription = {
+      type: "fs.file.subscribe.request",
+      cwd,
+      path: file.path,
+      requestId: "observe-external",
+      subscriptionId: "external-file",
+    };
+    const matchesSubscription = (message: WSOutboundMessage) =>
+      message.type === "session" && message.message.type === "fs.file.subscribe.response";
+    expect(
+      await sendAndWait(other, { type: "session", message: subscription }, matchesSubscription),
+    ).toMatchObject({
+      message: { payload: { initial: { status: "error" } } },
+    });
+    expect(
+      await sendAndWait(local, { type: "session", message: subscription }, matchesSubscription),
+    ).toMatchObject({
+      message: { payload: { initial: { status: "ready" } } },
+    });
+
+    const download = {
+      type: "file_download_token_request",
+      cwd,
+      path: join(outside, "audit.md"),
+      requestId: "download-external",
+    };
+    const matchesDownload = (message: WSOutboundMessage) =>
+      message.type === "session" && message.message.type === "file_download_token_response";
+    expect(
+      await sendAndWait(other, { type: "session", message: download }, matchesDownload),
+    ).toMatchObject({
+      message: { payload: { token: null, error: "Access outside of workspace is not allowed" } },
+    });
+    const otherReplies: WSOutboundMessage[] = [];
+    other.on("message", (data, binary) => {
+      if (binary) return;
+      const reply = WSOutboundMessageSchema.safeParse(JSON.parse(data.toString()));
+      if (reply.success && matchesDownload(reply.data)) otherReplies.push(reply.data);
+    });
+    const result = await sendAndWait(
+      local,
+      { type: "session", message: download },
+      matchesDownload,
+    );
+    if (result.type !== "session" || result.message.type !== "file_download_token_response") {
+      throw new Error("Expected download token");
+    }
+    const downloadToken = result.message.payload.token;
+    expect(downloadToken).toBeTruthy();
+    const response = await fetch(
+      `http://127.0.0.1:${daemon.port}/api/files/download?token=${downloadToken}`,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("# Audit\n");
+    expect(otherReplies).toEqual([]);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+async function connectSocket(
+  port: number,
+  clientId: string,
+  auth?: WSHelloMessage["auth"],
+): Promise<WebSocket> {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   await new Promise<void>((resolve, reject) => {
     socket.once("open", resolve);
@@ -98,7 +204,7 @@ async function connectSocket(port: number, clientId: string): Promise<WebSocket>
   });
   await sendAndWait(
     socket,
-    { type: "hello", clientId, clientType: "browser", protocolVersion: 1 },
+    { type: "hello", clientId, clientType: "browser", protocolVersion: 1, auth },
     (message) =>
       message.type === "session" &&
       message.message.type === "status" &&

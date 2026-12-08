@@ -1829,6 +1829,7 @@ export const ko: TranslationResources = {
     errors: {
       failedCreateWorktree: "워크트리를 생성하지 못했습니다",
       failedOpenProject: "프로젝트를 열지 못했습니다",
+      failedOpenMotion: "OpenMotion을 열 수 없습니다.",
       selectModel: "모델을 선택하세요",
       hostDisconnected: "호스트가 연결되어 있지 않습니다",
       pendingRequired: "대기 중인 워크스페이스 설정이 없습니다",
@@ -2137,6 +2138,7 @@ export const ko: TranslationResources = {
         fileSize: "파일 크기 {{size}}",
         lines: "{{count}} 라인",
         editorStatus: "편집기 상태 {{status}}",
+        readOnly: "읽기 전용",
         unsavedChanges: "저장되지 않은 변경사항",
         saving: "저장 중...",
         saveFailed: "저장 실패",

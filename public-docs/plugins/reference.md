@@ -947,8 +947,8 @@ Settings > Sidebar, where users reorder and hide items, and is the default label
 label of `SidebarRow`. Settings shows a generic plugin icon for these items; a row from the
 deprecated `addSidebarItem` keeps its registered icon.
 
-A footer item can set `placement: "before-opendesign"` to appear before the Mac OpenDesign row.
-When OpenDesign is unavailable, the item follows the normal footer order.
+A footer item can set `placement: "before-opendesign"` to appear before the Mac OpenMotion row.
+When OpenMotion is unavailable, the item follows the normal footer order.
 
 With the plugin on several hosts, an item renders from the host of the screen the app shows. Off a
 host's screens, it uses the host last picked in one of the plugin's screens or last opened from one

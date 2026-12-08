@@ -244,12 +244,21 @@ export async function selectSidebarStatusGrouping(page: Page): Promise<void> {
 }
 
 export async function openMobileAgentSidebar(page: Page): Promise<void> {
-  await page
-    .getByTestId("mobile-bar-projects")
-    .or(page.getByRole("button", { name: "Open menu" }))
-    .filter({ visible: true })
-    .first()
-    .click();
+  const menu = page
+    .getByRole("button", { name: "Open menu", exact: true })
+    .filter({ visible: true });
+  if (await menu.first().isVisible()) {
+    await menu.first().click();
+  } else {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("A viewport is required to swipe open Projects");
+    const y = Math.round(viewport.height / 3);
+    await page.mouse.move(8, y);
+    await page.mouse.down();
+    await page.mouse.move(viewport.width - 16, y, { steps: 12 });
+    await page.mouse.up();
+  }
+  await expectMobileAgentSidebarVisible(page);
 }
 
 export async function closeMobileAgentSidebar(page: Page): Promise<void> {

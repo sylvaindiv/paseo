@@ -246,7 +246,9 @@ import { ManagedPluginSources } from "./plugins/managed-source.js";
 const MCP_DEBUG_BATCH_LIMIT = 10;
 const MCP_DEBUG_SECRET = "[redacted]";
 const DOWNLOAD_OPEN_FLAGS =
-  process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW;
+  process.platform === "win32"
+    ? constants.O_RDONLY
+    : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 function formatHostForHttpUrl(host: string): string {
   return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
@@ -400,6 +402,7 @@ export interface PaseoDaemonConfig {
   paseoHome: string;
   daemonVersion?: string;
   desktopManaged?: boolean;
+  allowExternalFileReads?: boolean;
   worktreesRoot?: string;
   corsAllowedOrigins: string[];
   allowedHosts?: HostnamesConfig;
@@ -851,7 +854,10 @@ export async function createPaseoDaemon(
       return;
     }
 
-    const entry = downloadTokenStore.consumeToken(token);
+    const entry = downloadTokenStore.consumeToken(
+      token,
+      isLoopbackRemoteAddress(req.socket.remoteAddress),
+    );
     if (!entry) {
       res.status(403).json({ error: "Invalid or expired token" });
       return;
@@ -1823,6 +1829,7 @@ export async function createPaseoDaemon(
                   return appBaseUrl;
                 },
                 desktopManaged: config.desktopManaged === true,
+                allowExternalFileReads: config.allowExternalFileReads === true,
                 getRelayConfig: () =>
                   relayRuntime?.getConfig() ?? {
                     enabled: daemonConfigStore.get().relay?.enabled ?? relayEnabled,

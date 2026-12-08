@@ -36,7 +36,17 @@ import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop
 import { type GestureType } from "react-native-gesture-handler";
 import { WorkspaceRenameModal } from "@/components/workspace-rename-modal";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
-import { ExternalLink, EyeOff, Settings, MoreVertical, Plus, Trash2 } from "lucide-react-native";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  EyeOff,
+  Settings,
+  MoreVertical,
+  Plus,
+  Trash2,
+} from "lucide-react-native";
+import { CompactWorkspaceTabs } from "@/components/sidebar/compact-workspace-tabs";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
@@ -119,7 +129,6 @@ import {
   SidebarWorkspaceTrailingContent,
   useSidebarWorkspaceTrailing,
 } from "@/components/sidebar/workspace-trailing";
-import { PressHighlight } from "@/components/ui/press-highlight";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
 import type { ShortcutKey } from "@/utils/format-shortcut";
@@ -265,7 +274,7 @@ interface ProjectHeaderRowProps {
   isDragging: boolean;
   isArchiving?: boolean;
   menuController: ReturnType<typeof useContextMenu> | null;
-  onRemoveProject?: () => void;
+  onRemoveProject: () => void;
   removeProjectStatus?: "idle" | "pending";
   dragHandleProps?: DraggableListDragHandleProps;
 }
@@ -300,6 +309,7 @@ interface WorkspaceRowInnerProps {
   isPinned?: boolean;
   onTogglePin?: () => void;
   reserveIdleStatusIndicatorSpace?: boolean;
+  tabsExpanded?: boolean;
 }
 
 export function PrBadge({ hint, style }: { hint: PrHint; style?: StyleProp<ViewStyle> }) {
@@ -376,15 +386,19 @@ function getProjectWorkspaceRowStyle({
   selected,
   isHovered,
   inProjectCard,
+  indentWorkspace,
 }: {
   isDragging: boolean;
   isPressed: boolean;
   selected: boolean;
   isHovered: boolean;
   inProjectCard: boolean;
+  indentWorkspace: boolean;
 }) {
   return [
     styles.workspaceRow,
+    inProjectCard && styles.projectWorkspaceRow,
+    indentWorkspace && styles.compactWorkspaceRow,
     isHovered && (inProjectCard ? styles.projectCardRowHovered : styles.workspaceRowHovered),
     selected && styles.sidebarRowSelected,
     isDragging && styles.workspaceRowDragging,
@@ -422,6 +436,7 @@ function ProjectRowTrailingActions({
   projectPath,
   isHovered,
   isMobileBreakpoint,
+  expanded,
   isProjectActive,
   onBeginWorkspaceSetup,
   onRemoveProject,
@@ -434,11 +449,13 @@ function ProjectRowTrailingActions({
   projectPath: string;
   isHovered: boolean;
   isMobileBreakpoint: boolean;
+  expanded: boolean;
   isProjectActive: boolean;
   onBeginWorkspaceSetup: () => void;
   onRemoveProject?: () => void;
   removeProjectStatus: "idle" | "pending" | "success";
 }) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   const actionsVisible = isHovered || platformIsNative || isMobileBreakpoint;
   return (
     <View style={styles.projectTrailingActions}>
@@ -465,6 +482,7 @@ function ProjectRowTrailingActions({
           />
         </View>
       ) : null}
+      {isMobileBreakpoint ? <Chevron size={14} color={styles.expandChevron.color} /> : null}
     </View>
   );
 }
@@ -985,14 +1003,19 @@ function ProjectHeaderRow({
             isHovered,
             inProjectCard: expanded,
           })}
-          chevron={chevron}
-          showChevron={isHovered && chevron !== null}
+          chevron={isMobileBreakpoint ? null : chevron}
+          showChevron={isHovered}
           isArchiving={isArchiving}
+          showDoneBadge={isMobileBreakpoint}
         />
 
         <View style={styles.projectTitleGroup}>
           <Text
-            style={[styles.projectTitle, isTitleBold && styles.projectTitleBold]}
+            style={[
+              styles.projectTitle,
+              isMobileBreakpoint && styles.compactProjectTitle,
+              isTitleBold && styles.projectTitleBold,
+            ]}
             numberOfLines={1}
           >
             {displayName}
@@ -1007,6 +1030,7 @@ function ProjectHeaderRow({
         projectPath={projectPath}
         isHovered={isHovered}
         isMobileBreakpoint={isMobileBreakpoint}
+        expanded={expanded}
         isProjectActive={isProjectActive}
         onBeginWorkspaceSetup={handleBeginWorkspaceSetup}
         onRemoveProject={onRemoveProject}
@@ -1020,31 +1044,6 @@ function ProjectHeaderRow({
     </>
   );
 
-  if (!onRemoveProject) {
-    return (
-      <View
-        {...dragAttributes}
-        {...dragHandleProps?.listeners}
-        ref={dragHandleProps?.setActivatorNodeRef as unknown as Ref<View>}
-        onPointerEnter={handlePointerEnter}
-        onPointerLeave={handlePointerLeave}
-      >
-        <PressHighlight
-          accessibilityRole="button"
-          style={projectRowStyle}
-          highlightStyle={styles.projectRowPressed}
-          onPressIn={handleProjectPressIn}
-          onTouchMove={interaction.handleTouchMove}
-          onPressOut={handleProjectPressOut}
-          onPress={handlePress}
-          testID={`sidebar-project-row-${project.viewKey}`}
-        >
-          {rowChildren}
-        </PressHighlight>
-      </View>
-    );
-  }
-
   return (
     <ContextMenu open={contextMenuOpen} onOpenChange={handleContextMenuOpenChange}>
       <View
@@ -1057,6 +1056,7 @@ function ProjectHeaderRow({
         <ContextMenuTrigger
           enabledOnMobile={false}
           accessibilityRole="button"
+          aria-expanded={expanded}
           style={projectRowStyle}
           highlightStyle={styles.projectRowPressed}
           onPressIn={handleProjectPressIn}
@@ -1114,6 +1114,7 @@ function WorkspaceRowInner({
   isPinned,
   onTogglePin,
   reserveIdleStatusIndicatorSpace = true,
+  tabsExpanded,
 }: WorkspaceRowInnerProps) {
   const isCompact = useIsCompactFormFactor();
   const [isPressed, setIsPressed] = useState(false);
@@ -1148,7 +1149,11 @@ function WorkspaceRowInner({
     interaction.handlePressOut();
   }, [interaction]);
 
-  const accessibilityState = useMemo(() => ({ selected }), [selected]);
+  const accessibilityState = useMemo(
+    () => ({ selected, expanded: tabsExpanded }),
+    [selected, tabsExpanded],
+  );
+  const Chevron = tabsExpanded ? ChevronDown : ChevronRight;
 
   return (
     <SidebarWorkspaceRowFrame workspace={workspace} isDragging={isDragging}>
@@ -1162,6 +1167,7 @@ function WorkspaceRowInner({
           selected,
           isHovered,
           inProjectCard,
+          indentWorkspace: isCompact && inProjectCard,
         });
         const backdrop = getSidebarRowBackdrop({
           isDragging,
@@ -1245,6 +1251,9 @@ function WorkspaceRowInner({
                   isPinned={isPinned}
                   onTogglePin={onTogglePin}
                 />
+                {tabsExpanded !== undefined ? (
+                  <Chevron size={14} color={styles.expandChevron.color} />
+                ) : null}
               </SidebarWorkspaceRowContent>
             </SidebarWorkspaceContextMenu>
           </View>
@@ -1271,6 +1280,7 @@ function WorkspaceRowWithMenu({
   onToggleWorkspacePin,
   reserveIdleStatusIndicatorSpace = true,
   isCreating = false,
+  tabsExpanded,
 }: {
   workspace: SidebarWorkspaceEntry;
   hostBadge?: HostBadgeModel | null;
@@ -1288,6 +1298,7 @@ function WorkspaceRowWithMenu({
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
   reserveIdleStatusIndicatorSpace?: boolean;
   isCreating?: boolean;
+  tabsExpanded?: boolean;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -1400,6 +1411,7 @@ function WorkspaceRowWithMenu({
         isPinned={isPinned}
         onTogglePin={onTogglePin}
         reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+        tabsExpanded={tabsExpanded}
       />
       <WorkspaceRenameModal
         visible={isRenameOpen}
@@ -1452,38 +1464,56 @@ function WorkspaceRowItem({
   isDragging = false,
   dragHandleProps,
 }: WorkspaceRowItemProps) {
+  const isCompact = useIsCompactFormFactor();
+  const [tabsExpanded, setTabsExpanded] = useState(false);
   const handlePress = useCallback(() => {
     if (!workspace.serverId) {
       return;
     }
+    if (isCompact) {
+      setTabsExpanded((current) => !current);
+      return;
+    }
     onWorkspacePress?.();
     navigateToWorkspace({ serverId: workspace.serverId, workspaceId: workspace.workspaceId });
-  }, [onWorkspacePress, workspace.serverId, workspace.workspaceId]);
+  }, [isCompact, onWorkspacePress, workspace.serverId, workspace.workspaceId]);
+
+  const selected = isWorkspaceSelected({
+    selection: activeWorkspaceSelection,
+    serverId: workspace.serverId,
+    workspaceId: workspace.workspaceId,
+    enabled: selectionEnabled,
+  });
 
   return (
-    <WorkspaceRow
-      workspaceEntry={workspaceEntry}
-      hostBadge={hostBadge}
-      leadingProjectName={leadingProjectName}
-      leadingProjectIcon={leadingProjectIcon}
-      shortcutNumber={shortcutNumber}
-      showShortcutBadge={showShortcutBadge}
-      canCopyBranchName={canCopyBranchName}
-      canPin={canPin}
-      onToggleWorkspacePin={onToggleWorkspacePin}
-      reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
-      isCreating={isCreating}
-      selected={isWorkspaceSelected({
-        selection: activeWorkspaceSelection,
-        serverId: workspace.serverId,
-        workspaceId: workspace.workspaceId,
-        enabled: selectionEnabled,
-      })}
-      onPress={handlePress}
-      drag={drag ?? noop}
-      isDragging={isDragging}
-      dragHandleProps={dragHandleProps}
-    />
+    <>
+      <WorkspaceRow
+        workspaceEntry={workspaceEntry}
+        hostBadge={hostBadge}
+        leadingProjectName={leadingProjectName}
+        leadingProjectIcon={leadingProjectIcon}
+        shortcutNumber={shortcutNumber}
+        showShortcutBadge={showShortcutBadge}
+        canCopyBranchName={canCopyBranchName}
+        canPin={canPin}
+        onToggleWorkspacePin={onToggleWorkspacePin}
+        reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+        isCreating={isCreating}
+        selected={selected}
+        onPress={handlePress}
+        drag={drag ?? noop}
+        isDragging={isDragging}
+        dragHandleProps={dragHandleProps}
+        tabsExpanded={isCompact ? tabsExpanded : undefined}
+      />
+      {isCompact && tabsExpanded && workspaceEntry ? (
+        <CompactWorkspaceTabs
+          workspace={workspace}
+          selected={selected}
+          onWorkspacePress={onWorkspacePress}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1543,6 +1573,7 @@ function WorkspaceRow({
   reserveIdleStatusIndicatorSpace = true,
   isCreating = false,
   selected,
+  tabsExpanded,
 }: {
   workspaceEntry: SidebarWorkspaceEntry | null;
   hostBadge?: HostBadgeModel | null;
@@ -1560,6 +1591,7 @@ function WorkspaceRow({
   reserveIdleStatusIndicatorSpace?: boolean;
   isCreating?: boolean;
   selected: boolean;
+  tabsExpanded?: boolean;
 }) {
   if (!workspaceEntry) {
     return null;
@@ -1583,6 +1615,7 @@ function WorkspaceRow({
       onToggleWorkspacePin={onToggleWorkspacePin}
       reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
       isCreating={isCreating}
+      tabsExpanded={tabsExpanded}
     />
   );
 }
@@ -1640,6 +1673,7 @@ function ProjectBlock({
   supportsPinningByServerId: ReadonlyMap<string, boolean>;
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
 }) {
+  const isCompact = useIsCompactFormFactor();
   const {
     visibleItems: visibleWorkspaces,
     expanded: workspacesExpanded,
@@ -1661,6 +1695,7 @@ function ProjectBlock({
   const aggregateStatusBucket = useSidebarProjectStatusBucket({
     workspaces: project.workspaces,
     enabled: collapsed,
+    compact: isCompact,
   });
 
   // The header title is bold only when a workspace row it displays is bold. That is a fact about
@@ -1841,6 +1876,14 @@ function ProjectBlock({
               testID={`sidebar-project-show-more-${project.viewKey}`}
             />
           ) : null}
+          {isCompact && worktreeTarget ? (
+            <NewWorkspaceGhostRow
+              project={project}
+              displayName={displayName}
+              worktreeTarget={worktreeTarget}
+              onWorkspacePress={onWorkspacePress}
+            />
+          ) : null}
         </>
       );
     } else if (worktreeTarget) {
@@ -1863,6 +1906,7 @@ function ProjectBlock({
         styles.projectBlock,
         projectChildren && styles.projectBlockExpanded,
         !collapsed && styles.projectCardExpanded,
+        isCompact && !collapsed && styles.compactProjectCardPadding,
       ]}
     >
       <ProjectHeaderRow
@@ -1874,7 +1918,7 @@ function ProjectBlock({
         selected={false}
         chevron={rowModel.chevron}
         onPress={handleToggleCollapsed}
-        worktreeTarget={worktreeTarget}
+        worktreeTarget={isCompact && !collapsed ? null : worktreeTarget}
         isProjectActive={active}
         onWorkspacePress={onWorkspacePress}
         onWorktreeCreated={onWorktreeCreated}
@@ -1976,6 +2020,7 @@ export function SidebarWorkspaceList({
   parentGestureRef,
   dragGestureHostActive,
 }: SidebarWorkspaceListProps) {
+  const isCompact = useIsCompactFormFactor();
   const pathname = usePathname();
   const hosts = useHosts();
   const rowItems = useSidebarRowItems();
@@ -1984,7 +2029,7 @@ export function SidebarWorkspaceList({
   // nothing", and each host's own `badgeDisplay` decides name vs icon vs hidden. Turning the
   // item off here removes the badge everywhere; leaving it on defers to the per-host setting.
   const hostBadgeByServerId = useHostBadges({
-    enabled: rowItems.host && shouldShowSidebarHostLabels(projects),
+    enabled: !isCompact && rowItems.host && shouldShowSidebarHostLabels(projects),
   });
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
@@ -2561,6 +2606,7 @@ function ProjectModeList({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  expandChevron: { color: theme.colors.foregroundMuted },
   container: {
     flex: 1,
   },
@@ -2587,11 +2633,14 @@ const styles = StyleSheet.create((theme) => ({
     paddingBottom: theme.spacing[3],
   },
   projectCardExpanded: {
-    backgroundColor: theme.colors.surfaceSidebarHover,
+    backgroundColor: theme.colors.surfaceSidebarProject,
     borderRadius: theme.borderRadius.lg,
   },
   projectCardRowHovered: {
     backgroundColor: theme.colors.surfaceSidebar,
+  },
+  compactProjectCardPadding: {
+    paddingBottom: theme.spacing[1],
   },
   workspaceListContainer: {},
   // Kept in step with `workspaceRow` above. It stands in a project's list where a workspace row
@@ -2681,6 +2730,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 1,
   },
+  compactProjectTitle: { color: theme.colors.foreground },
   projectTitleBold: {
     fontWeight: theme.fontWeight.bold,
   },
@@ -2772,6 +2822,13 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
     userSelect: "none",
   },
+  projectWorkspaceRow: {
+    marginHorizontal: theme.spacing[1.5],
+    paddingLeft: theme.spacing[2] - theme.spacing[1.5],
+    paddingRight: theme.spacing[3] - theme.spacing[1.5],
+    borderRadius: theme.borderRadius.md,
+  },
+  compactWorkspaceRow: { paddingLeft: theme.spacing[3] + theme.spacing[2] - theme.spacing[1.5] },
   workspaceRowMain: {
     flexDirection: "row",
     alignItems: "center",

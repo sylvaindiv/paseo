@@ -11,7 +11,7 @@ app.whenReady().then(async () => {
   global.widgetBounds = widgetBounds;
   global.createWidgetOwner = async () => {
     const owner = new BrowserWindow({
-      show: true,
+      show: false,
       webPreferences: {
         preload: path.resolve(__dirname, "../../dist/preload.js"),
         sandbox: true,
@@ -23,6 +23,7 @@ app.whenReady().then(async () => {
     await owner.loadURL(
       "data:text/html,<title>Widget owner fixture</title><p>Isolated widget integration test</p>",
     );
+    owner.showInactive();
     return owner.id;
   };
   await global.createWidgetOwner();

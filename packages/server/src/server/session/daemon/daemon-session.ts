@@ -18,6 +18,7 @@ export interface DaemonRuntimeConfig {
   worktreesRoot?: string;
   appBaseUrl?: string;
   desktopManaged?: boolean;
+  allowExternalFileReads?: boolean;
   getRelayConfig(): {
     enabled: boolean;
     endpoint: string;

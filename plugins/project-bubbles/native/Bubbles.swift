@@ -9,7 +9,7 @@ struct SideCardLayout {
 
     static func width(in screen: CGSize, groups: [WorkspaceConversations] = []) -> CGFloat {
         let showsReply = groups.contains { $0.visibleConversations.contains { $0.replyPreview != nil } }
-        return min(max(270, screen.width - 44) - 82, showsReply ? 520 : 360)
+        return min(max(270, screen.width - 44) - 82, showsReply ? 640 : 480)
     }
 
     static func rowHeight(for item: Conversation, isAlert: Bool = false) -> CGFloat {
