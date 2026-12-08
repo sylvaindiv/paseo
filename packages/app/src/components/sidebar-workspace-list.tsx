@@ -375,15 +375,17 @@ function getProjectWorkspaceRowStyle({
   isPressed,
   selected,
   isHovered,
+  inProjectCard,
 }: {
   isDragging: boolean;
   isPressed: boolean;
   selected: boolean;
   isHovered: boolean;
+  inProjectCard: boolean;
 }) {
   return [
     styles.workspaceRow,
-    isHovered && styles.workspaceRowHovered,
+    isHovered && (inProjectCard ? styles.projectCardRowHovered : styles.workspaceRowHovered),
     selected && styles.sidebarRowSelected,
     isDragging && styles.workspaceRowDragging,
     isPressed && styles.workspaceRowPressed,
@@ -832,8 +834,8 @@ function NewWorkspaceGhostRow({
   const rowStyle = useCallback(
     ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.newWorkspaceGhostRow,
-      hovered && !pressed && styles.newWorkspaceGhostRowHovered,
-      pressed && styles.newWorkspaceGhostRowPressed,
+      hovered && styles.projectCardRowHovered,
+      pressed && styles.workspaceRowPressed,
     ],
     [],
   );
@@ -899,6 +901,7 @@ function ProjectHeaderRow({
   const [isPressed, setIsPressed] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const isMobileBreakpoint = useIsCompactFormFactor();
+  const expanded = chevron === "collapse";
   const localDaemonServerId = useLocalDaemonServerId();
   const projectPath = resolveSidebarProjectLocalPath(project, localDaemonServerId);
   const settingsTarget = project.hosts[0] ?? null;
@@ -960,10 +963,10 @@ function ProjectHeaderRow({
       styles.projectRow,
       isDragging && styles.projectRowDragging,
       selected && styles.sidebarRowSelected,
-      isHovered && styles.projectRowHovered,
+      isHovered && (expanded ? styles.projectCardRowHovered : styles.projectRowHovered),
       pressed && styles.projectRowPressed,
     ],
-    [isDragging, selected, isHovered],
+    [isDragging, selected, isHovered, expanded],
   );
 
   const rowChildren = (
@@ -975,7 +978,13 @@ function ProjectHeaderRow({
           emoji={icon.emoji}
           statusBucket={statusBucket}
           projectViewKey={project.viewKey}
-          backdrop={getSidebarRowBackdrop({ isDragging, isPressed, selected, isHovered })}
+          backdrop={getSidebarRowBackdrop({
+            isDragging,
+            isPressed,
+            selected,
+            isHovered,
+            inProjectCard: expanded,
+          })}
           chevron={chevron}
           showChevron={isHovered && chevron !== null}
           isArchiving={isArchiving}
@@ -1146,13 +1155,21 @@ function WorkspaceRowInner({
       {({ isHovered, contextMenuOpen, onContextMenuOpenChange, hoverHandlers }) => {
         const isDesktop = !isTouchPlatform;
         const serviceSummary = isDesktop ? selectWorkspaceServiceSummary(workspace.scripts) : null;
+        const inProjectCard = !leadingProjectName;
         const workspaceRowStyle = getProjectWorkspaceRowStyle({
           isDragging,
           isPressed,
           selected,
           isHovered,
+          inProjectCard,
         });
-        const backdrop = getSidebarRowBackdrop({ isDragging, isPressed, selected, isHovered });
+        const backdrop = getSidebarRowBackdrop({
+          isDragging,
+          isPressed,
+          selected,
+          isHovered,
+          inProjectCard,
+        });
         return (
           <View
             {...dragAttributes}
@@ -1820,6 +1837,7 @@ function ProjectBlock({
             <SidebarGroupToggleRow
               expanded={workspacesExpanded}
               onPress={toggleWorkspacesExpanded}
+              inProjectCard
               testID={`sidebar-project-show-more-${project.viewKey}`}
             />
           ) : null}
@@ -1841,7 +1859,11 @@ function ProjectBlock({
     <View
       role="group"
       accessibilityLabel={displayName}
-      style={projectChildren ? styles.projectBlockExpanded : undefined}
+      style={[
+        styles.projectBlock,
+        projectChildren && styles.projectBlockExpanded,
+        !collapsed && styles.projectCardExpanded,
+      ]}
     >
       <ProjectHeaderRow
         project={project}
@@ -2394,18 +2416,8 @@ function ProjectModeList({
   );
 
   const renderProject = useCallback(
-    ({
-      item,
-      index,
-      drag,
-      isActive,
-      dragHandleProps,
-    }: DraggableRenderItemInfo<SidebarProjectEntry>) => (
-      <>
-        {index > 0 && <View pointerEvents="none" style={styles.projectSeparator} />}
-        {renderProjectBlock(item, { drag, isDragging: isActive, dragHandleProps })}
-      </>
-    ),
+    ({ item, drag, isActive, dragHandleProps }: DraggableRenderItemInfo<SidebarProjectEntry>) =>
+      renderProjectBlock(item, { drag, isDragging: isActive, dragHandleProps }),
     [renderProjectBlock],
   );
 
@@ -2562,27 +2574,24 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: 2,
     paddingBottom: theme.spacing[4],
   },
-  projectSeparator: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: theme.spacing[2],
-    backgroundColor: theme.colors.foreground,
-    opacity: 0.08,
-  },
   projectListContainer: {
     width: "100%",
   },
   pinnedSection: {
     marginBottom: theme.spacing[1],
   },
-  // Three times the gap a row keeps from its neighbour, so the break between two groups reads as
-  // a break rather than as one more row of pitch. Kept equal to `statusGroupBlockExpanded` — the
-  // two groupings are the same list under a different heading and must not breathe differently.
-  //
-  // Padding on the block rather than margin, and only while it has children: the gap belongs to
-  // the rows underneath the header, so a collapsed project gives it back and a column of collapsed
-  // headers closes up to the pitch of a list instead of staying spaced for content that is gone.
+  projectBlock: {
+    marginBottom: theme.spacing[2],
+  },
   projectBlockExpanded: {
     paddingBottom: theme.spacing[3],
+  },
+  projectCardExpanded: {
+    backgroundColor: theme.colors.surfaceSidebarHover,
+    borderRadius: theme.borderRadius.lg,
+  },
+  projectCardRowHovered: {
+    backgroundColor: theme.colors.surfaceSidebar,
   },
   workspaceListContainer: {},
   // Kept in step with `workspaceRow` above. It stands in a project's list where a workspace row
@@ -2602,12 +2611,6 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[2],
     userSelect: "none",
-  },
-  newWorkspaceGhostRowHovered: {
-    backgroundColor: theme.colors.surfaceSidebarHover,
-  },
-  newWorkspaceGhostRowPressed: {
-    backgroundColor: theme.colors.surface2,
   },
   // The width of a workspace row's status slot, so the label lands on the same rail as the
   // titles above it.

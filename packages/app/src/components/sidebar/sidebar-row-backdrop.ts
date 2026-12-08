@@ -15,14 +15,17 @@ export function getSidebarRowBackdrop({
   isPressed = false,
   selected = false,
   isHovered = false,
+  inProjectCard = false,
 }: {
   isDragging?: boolean;
   isPressed?: boolean;
   selected?: boolean;
   isHovered?: boolean;
+  inProjectCard?: boolean;
 }): SidebarSurfaceBackdrop {
   if (isDragging || isPressed) return "surface2";
   if (selected) return "surfaceSidebarSelected";
+  if (inProjectCard) return isHovered ? "surfaceSidebar" : "surfaceSidebarHover";
   if (isHovered) return "surfaceSidebarHover";
   return "surfaceSidebar";
 }

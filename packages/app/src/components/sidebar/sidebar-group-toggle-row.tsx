@@ -30,11 +30,13 @@ export function SidebarGroupToggleRow({
   expanded,
   onPress,
   indented = false,
+  inProjectCard = false,
   testID,
 }: {
   expanded: boolean;
   onPress: () => void;
   indented?: boolean;
+  inProjectCard?: boolean;
   testID: string;
 }) {
   const { t } = useTranslation();
@@ -45,10 +47,10 @@ export function SidebarGroupToggleRow({
     ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.row,
       indented && sidebarWorkspaceRowStyles.rowIndented,
-      hovered && !pressed && styles.rowHovered,
+      hovered && (inProjectCard ? styles.rowInProjectCardHovered : styles.rowHovered),
       pressed && styles.rowPressed,
     ],
-    [indented],
+    [indented, inProjectCard],
   );
 
   return (
@@ -99,6 +101,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   rowHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  rowInProjectCardHovered: {
+    backgroundColor: theme.colors.surfaceSidebar,
   },
   rowPressed: {
     backgroundColor: theme.colors.surface2,
