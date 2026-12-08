@@ -38,6 +38,7 @@ export const en = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "Unchanged",
   },
   workspaceHistory: {
     title: "Closed conversations",

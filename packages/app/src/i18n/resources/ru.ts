@@ -41,6 +41,7 @@ export const ru: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "Без изменений",
   },
   workspaceHistory: {
     title: "Закрытые беседы",

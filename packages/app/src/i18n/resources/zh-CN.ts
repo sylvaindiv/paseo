@@ -41,6 +41,7 @@ export const zhCN: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "未更改",
   },
   workspaceHistory: {
     title: "已关闭的对话",

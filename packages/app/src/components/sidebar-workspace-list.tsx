@@ -981,10 +981,10 @@ function ProjectHeaderRow({
       styles.projectRow,
       isDragging && styles.projectRowDragging,
       selected && styles.sidebarRowSelected,
-      isHovered && (expanded ? styles.projectCardRowHovered : styles.projectRowHovered),
+      isHovered && styles.projectRowHovered,
       pressed && styles.projectRowPressed,
     ],
-    [isDragging, selected, isHovered, expanded],
+    [isDragging, selected, isHovered],
   );
 
   const rowChildren = (
@@ -1001,7 +1001,7 @@ function ProjectHeaderRow({
             isPressed,
             selected,
             isHovered,
-            inProjectCard: expanded,
+            inProjectCard: expanded && !isHovered,
           })}
           chevron={isMobileBreakpoint ? null : chevron}
           showChevron={isHovered}

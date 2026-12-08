@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { isWeb } from "@/constants/platform";
 import { InteractiveRenderer, getArtifactNames, usesWideLayout } from "./renderer";
 import { useTranslation } from "react-i18next";
 import { useFetchQueries } from "@/data/query";
@@ -80,12 +81,36 @@ export function InteractiveResponseCard({
   const activeIndex = selectedIndex >= 0 ? selectedIndex : Math.max(0, firstSuccessIndex);
   const activeSource = queries[activeIndex]?.data?.source;
   const wide = useMemo(() => activeSource && usesWideLayout(activeSource), [activeSource]);
+  const artifactNames = useMemo(
+    () => (activeSource ? getArtifactNames(activeSource) : []),
+    [activeSource],
+  );
+  const [artifactWidths, setArtifactWidths] = useState<Record<string, Record<string, number>>>({});
+  const reportWidth = useCallback((documentId: string, name: string, pixels: number) => {
+    setArtifactWidths((previous) =>
+      previous[documentId]?.[name] === pixels
+        ? previous
+        : { ...previous, [documentId]: { ...previous[documentId], [name]: pixels } },
+    );
+  }, []);
+  const activeDocumentId = proposals[activeIndex]?.documentId;
+  const activeWidths = activeDocumentId ? artifactWidths[activeDocumentId] : undefined;
+  const hasArtifact = artifactNames.length > 0;
+  const artifactWidth =
+    isWeb && hasArtifact && artifactNames.every((name) => activeWidths?.[name] !== undefined)
+      ? Math.max(320, ...artifactNames.map((name) => activeWidths![name]!))
+      : undefined;
   const multiple = proposals.length > 1;
   if (!context?.supported) return <Text style={styles.error}>{t("interactive.updateHost")}</Text>;
 
   return (
     <View
-      style={[styles.card, wide && styles.wide, { maxHeight: maxHeight || undefined }]}
+      style={[
+        styles.card,
+        wide || (hasArtifact && artifactWidth === undefined) ? styles.wide : undefined,
+        !wide && artifactWidth !== undefined ? styles.artifactCard(artifactWidth) : undefined,
+        { maxHeight: maxHeight || undefined },
+      ]}
       testID="interactive-response-rail"
     >
       {multiple ? (
@@ -123,6 +148,7 @@ export function InteractiveResponseCard({
             query={queries[index]!}
             artifactHeight={maxHeight > 0 ? Math.round(maxHeight * 0.78) : undefined}
             showTitle={!multiple}
+            reportWidth={reportWidth}
           />
         </ScrollView>
       ))}
@@ -164,12 +190,14 @@ function Proposal({
   query,
   artifactHeight,
   showTitle,
+  reportWidth,
 }: {
   documentId: string | null;
   status: ReturnType<typeof describeToolCall>["status"];
   query: UseQueryResult<InteractiveDocument, Error>;
   artifactHeight?: number;
   showTitle: boolean;
+  reportWidth: (documentId: string, name: string, pixels: number) => void;
 }) {
   const { t } = useTranslation();
   const { refetch } = query;
@@ -203,6 +231,7 @@ function Proposal({
       reload={reload}
       artifactHeight={artifactHeight}
       showTitle={showTitle}
+      reportWidth={reportWidth}
     />
   );
 }
@@ -211,11 +240,13 @@ function DocumentView({
   reload,
   artifactHeight,
   showTitle,
+  reportWidth,
 }: {
   document: InteractiveDocument;
   reload: () => unknown;
   artifactHeight?: number;
   showTitle: boolean;
+  reportWidth: (documentId: string, name: string, pixels: number) => void;
 }) {
   const context = useInteractiveConversation()!;
   const { t } = useTranslation();
@@ -309,15 +340,30 @@ function DocumentView({
     if (blocked.current) reload();
     else void send();
   }, [reload, send]);
+  const reportArtifactWidth = useCallback(
+    (name: string, pixels: number) => reportWidth(document.id, name, pixels),
+    [document.id, reportWidth],
+  );
   const fields = useMemo(
     () => ({
       state,
       change,
       registerRuntime,
       artifactHeight,
+      reportArtifactWidth,
       disabled: context.readOnly || pending || status !== "idle" || Boolean(error),
     }),
-    [state, change, registerRuntime, artifactHeight, context.readOnly, pending, status, error],
+    [
+      state,
+      change,
+      registerRuntime,
+      artifactHeight,
+      reportArtifactWidth,
+      context.readOnly,
+      pending,
+      status,
+      error,
+    ],
   );
   const fallback = useMemo(
     () => (

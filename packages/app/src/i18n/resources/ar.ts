@@ -41,6 +41,7 @@ export const ar: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "دون تغيير",
   },
   workspaceHistory: {
     title: "المحادثات المغلقة",

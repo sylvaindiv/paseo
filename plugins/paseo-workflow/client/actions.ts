@@ -39,7 +39,8 @@ export function registerActions(client: Pick<PluginClientContext, "addPlanAction
         profileId: context.profileId,
       });
       if (!agentId || context.signal.aborted) return;
-      if (context.navigation?.replaceAgent) context.navigation.replaceAgent({ agentId });
+      if (context.navigation?.replaceAgent)
+        context.navigation.replaceAgent({ agentId, planId: context.plan.callId });
       else context.navigation?.openAgent({ agentId });
     },
   });

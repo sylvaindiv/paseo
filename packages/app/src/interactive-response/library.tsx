@@ -3,26 +3,32 @@ import { withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import { InteractiveSlider } from "./slider";
 import { useContext, useCallback } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { interactiveComponentSchemas } from "@getpaseo/protocol/interactive-response";
 import { EditingTextInput } from "@/components/ui/text-input";
 import { Button } from "@/components/ui/button";
 import { MermaidFence } from "@/components/markdown/fence/mermaid";
-import Svg, { Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import { Comparison } from "./comparison";
+import { ThemedChart, chartColors } from "./chart";
 import { styles } from "./styles";
 import { HtmlArtifact } from "./html-artifact";
 
 import { InteractiveFields } from "./fields";
 const ThemedHtmlArtifact = withUnistyles(HtmlArtifact);
 const artifactColors = (theme: Theme) => ({ colorScheme: theme.colorScheme });
+const SELECTED = { selected: true };
+const UNSELECTED = { selected: false };
 function SelectionOption({ name, option }: { name: string; option: string }) {
   const { state, change, disabled } = useContext(InteractiveFields);
+  const selected = state[name] === option;
   const select = useCallback(() => change(name, option), [change, name, option]);
   return (
     <Button
       size="sm"
-      variant={state[name] === option ? "default" : "outline"}
+      variant={selected ? "default" : "outline"}
+      accessibilityState={selected ? SELECTED : UNSELECTED}
+      aria-pressed={selected}
       disabled={disabled}
       onPress={select}
       style={styles.option}
@@ -92,66 +98,6 @@ function Field({
     </View>
   );
 }
-function Chart({
-  data,
-  title,
-  line,
-  color,
-  labelColor,
-}: {
-  data: { label: string; value: number }[];
-  title: string;
-  line: boolean;
-  color: string;
-  labelColor: string;
-}) {
-  const low = Math.min(0, ...data.map((p) => p.value));
-  const high = Math.max(1, ...data.map((p) => p.value));
-  const x = (i: number) => 35 + (i * 530) / Math.max(data.length, 1);
-  const y = (value: number) => 180 - ((value - low) / (high - low)) * 155;
-  return (
-    <View>
-      <Text style={styles.text}>{title}</Text>
-      <Svg
-        viewBox="0 0 600 225"
-        width="100%"
-        height={225}
-        accessibilityLabel={`${title}: ${data.map((p) => `${p.label} ${p.value}`).join(", ")}`}
-      >
-        <Line x1={25} x2={580} y1={y(0)} y2={y(0)} stroke={labelColor} />
-        {line ? (
-          <Polyline
-            points={data.map((p, i) => `${x(i)},${y(p.value)}`).join(" ")}
-            fill="none"
-            stroke={color}
-            strokeWidth={3}
-          />
-        ) : (
-          data.map((p, i) => (
-            <Rect
-              key={i}
-              x={x(i)}
-              y={Math.min(y(0), y(p.value))}
-              width={Math.max(1, 400 / data.length)}
-              height={Math.abs(y(p.value) - y(0))}
-              fill={color}
-            />
-          ))
-        )}
-        {data.map((p, i) => (
-          <SvgText key={i} x={x(i)} y={210} fontSize={10} fill={labelColor}>
-            {p.label}
-          </SvgText>
-        ))}
-      </Svg>
-    </View>
-  );
-}
-const ThemedChart = withUnistyles(Chart);
-const chartColors = (theme: Theme) => ({
-  color: theme.colors.accent,
-  labelColor: theme.colors.foregroundMuted,
-});
 const EMPTY_TEXT_STYLE = {};
 export const library = createLibrary({
   root: "Layout",
@@ -180,28 +126,7 @@ export const library = createLibrary({
       name: "Comparison",
       description: "Comparison",
       props: interactiveComponentSchemas.Comparison,
-      component: ({ props }) => (
-        <ScrollView horizontal>
-          <View>
-            <View style={styles.row}>
-              {props.columns.map((column, i) => (
-                <Text key={i} style={styles.cell}>
-                  {column}
-                </Text>
-              ))}
-            </View>
-            {props.rows.map((row, i) => (
-              <View key={i} style={styles.row}>
-                {row.map((cell, j) => (
-                  <Text key={j} style={styles.cell}>
-                    {cell}
-                  </Text>
-                ))}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      ),
+      component: ({ props }) => <Comparison {...props} />,
     }),
     defineComponent({
       name: "Selection",

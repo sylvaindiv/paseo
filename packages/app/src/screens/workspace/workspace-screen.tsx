@@ -1,3 +1,4 @@
+import { useHandoffHistory } from "@/plugins/handoff-history";
 import { getBrowserRecord } from "@/desktop/browser/store";
 import { parseServicePreviewUrl } from "@getpaseo/protocol/service-preview";
 import { useAgentBrowser } from "./use-agent-browser";
@@ -1717,6 +1718,7 @@ function WorkspaceScreenContent({
   const unpinWorkspaceAgent = useWorkspaceLayoutStore((state) => state.unpinAgent);
   const hideWorkspaceAgent = useWorkspaceLayoutStore((state) => state.hideAgent);
   const setWorkspaceTabState = useWorkspaceLayoutStore((state) => state.setTabState);
+  useHandoffHistory(normalizedServerId, normalizedWorkspaceId);
   const reconcileWorkspaceTabs = useWorkspaceLayoutStore((state) => state.reconcileTabs);
   const splitWorkspacePane = useWorkspaceLayoutStore((state) => state.splitPane);
   const splitWorkspacePaneEmpty = useWorkspaceLayoutStore((state) => state.splitPaneEmpty);

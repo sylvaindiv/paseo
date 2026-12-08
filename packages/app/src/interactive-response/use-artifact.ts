@@ -104,6 +104,8 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
           });
           if (pending.current)
             latest.current.post({ session, command: { type: "flush", id: pending.current.id } });
+        } else if (message.type === "width") {
+          latest.current.fields.reportArtifactWidth?.(name, message.pixels);
         } else if (message.type === "error") fail();
         else if (message.type === "state") latest.current.fields.change(name, message.value);
         else if (pending.current?.id === message.id) {

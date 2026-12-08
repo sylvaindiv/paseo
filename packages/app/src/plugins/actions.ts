@@ -13,7 +13,7 @@ import type { InstalledPlugin } from "./types";
 
 export interface PluginNavigation {
   openAgent?(agentId: string): void;
-  replaceAgent?(sourceAgentId: string, targetAgentId: string): void;
+  replaceAgent?(sourceAgentId: string, targetAgentId: string, planId?: string): void;
   openSettings(pluginId: string, screenId: string): void;
   openSurface(pluginId: string, surfaceId: string, params?: PluginScreenParams): void;
   openWorkspacePanel(pluginId: string, panelId: string, location: PluginPanelLocation): void;
@@ -67,7 +67,8 @@ export function createPluginAgentActionContext(input: {
       ? {
           openAgent: ({ agentId: targetAgentId }) => navigation.openAgent?.(targetAgentId),
           replaceAgent: navigation.replaceAgent
-            ? ({ agentId: targetAgentId }) => navigation.replaceAgent?.(agentId, targetAgentId)
+            ? ({ agentId: targetAgentId, planId }) =>
+                navigation.replaceAgent?.(agentId, targetAgentId, planId)
             : undefined,
         }
       : undefined,

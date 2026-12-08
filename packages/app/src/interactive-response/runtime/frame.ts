@@ -41,9 +41,33 @@ function fail() {
   root.replaceChildren();
   send({ type: "error" });
 }
+let measuredWidth = -1;
+let measurement = 0;
+function measureWidth() {
+  cancelAnimationFrame(measurement);
+  measurement = requestAnimationFrame(() => {
+    if (failed) return;
+    // Read the intrinsic width of the sanitized layout without changing the displayed frame.
+    root.style.width = "max-content";
+    root.style.maxWidth = "none";
+    const body = getComputedStyle(document.body);
+    const margins = (parseFloat(body.marginLeft) || 0) + (parseFloat(body.marginRight) || 0);
+    const pixels = Math.min(
+      32768,
+      Math.ceil(Math.max(root.offsetWidth, root.scrollWidth) + margins),
+    );
+    root.style.removeProperty("width");
+    root.style.removeProperty("max-width");
+    if (pixels === measuredWidth) return;
+    measuredWidth = pixels;
+    send({ type: "width", pixels });
+  });
+}
+root.addEventListener("load", measureWidth, true);
 function render(markup: string) {
   renderArtifact(root, markup);
   root.inert = disabled;
+  measureWidth();
 }
 const renderSchema = z.object({ type: z.literal("render"), markup: z.string().max(100000) });
 worker.addEventListener("message", (event: MessageEvent<unknown>) => {
@@ -87,6 +111,7 @@ function receive(raw: unknown) {
     root.inert = disabled;
   } else if (command.type === "theme") {
     document.documentElement.style.colorScheme = command.colorScheme;
+    measureWidth();
   } else if (ready) {
     worker.postMessage(command);
     watchdog = setTimeout(fail, 2000);

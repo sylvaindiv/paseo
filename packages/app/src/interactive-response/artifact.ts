@@ -13,6 +13,7 @@ export function artifactState(value: unknown): ArtifactState {
 }
 const messageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
+  z.object({ type: z.literal("width"), pixels: z.number().int().min(0).max(32768) }),
   z.object({ type: z.literal("error") }),
   z.object({ type: z.literal("state"), value: z.string().max(65536) }),
   z.object({ type: z.literal("flushed"), id: z.number().int().nonnegative() }),

@@ -65,6 +65,13 @@ export const handoffToProfileRpc = defineRpc({
     agentId: z.string(),
   }),
 });
+export const handedOffPlansRpc = defineRpc({
+  name: "workflow.handoff.list_confirmed.request",
+  input: z.object({ workspaceId: z.string() }),
+  output: z.object({
+    plans: z.array(z.object({ agentId: z.string(), planId: z.string() })),
+  }),
+});
 export const statusRpc = defineRpc({
   name: "workflow.status.get.request",
   input: z.object({ workspaceId: z.string(), agentId: z.string() }),

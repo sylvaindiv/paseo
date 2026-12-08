@@ -10,6 +10,7 @@ import {
   prepareRpc,
   enqueueRpc,
   statusRpc,
+  handedOffPlansRpc,
 } from "./shared/rpc";
 import { profileId } from "./shared/profiles";
 import { installProfiles } from "./server/install";
@@ -52,6 +53,47 @@ export default function contribute(server: PluginServerContext) {
     type: "workflow.handoff.enqueue.response" as const,
     ...(await workflow(paseo).enqueueHandoff(input)),
   }));
+  server.handle(handedOffPlansRpc, async ({ workspaceId }, { paseo }) => {
+    const saved = await settings.read();
+    if (saved.status === "invalid") throw new Error(saved.error);
+    const agents = new Map<string, ReturnType<ReturnType<typeof paseo.agents.ref>["refresh"]>>();
+    function getAgent(id: string) {
+      const current = agents.get(id);
+      if (current) return current;
+      const snapshot = paseo.agents.ref(id).refresh();
+      agents.set(id, snapshot);
+      return snapshot;
+    }
+    const plans = await Promise.all(
+      Object.values(saved.values.workflows)
+        .filter((entry) => entry.workspaceId === workspaceId)
+        .flatMap((entry) => Object.values(entry.plans))
+        .map(async ({ context, handoff }) => {
+          if (
+            context.workspaceId !== workspaceId ||
+            handoff?.phase !== "running" ||
+            !handoff.agentId ||
+            handoff.agentId === context.agentId
+          )
+            return null;
+          const [source, recipient] = await Promise.all([
+            getAgent(context.agentId),
+            getAgent(handoff.agentId),
+          ]);
+          if (
+            source?.agent.workspaceId !== workspaceId ||
+            recipient?.agent.workspaceId !== workspaceId ||
+            source.agent.activeTurn ||
+            source.agent.pendingPermissions.some((permission) => permission.kind === "plan") ||
+            (source.agent.lastUserMessageAt &&
+              Date.parse(source.agent.lastUserMessageAt) >= Date.parse(recipient.agent.createdAt))
+          )
+            return null;
+          return { agentId: context.agentId, planId: context.callId };
+        }),
+    );
+    return { plans: plans.filter((plan) => plan !== null) };
+  });
   server.handle(statusRpc, async (input, { paseo }) => ({
     type: "workflow.status.get.response" as const,
     ...(await workflow(paseo).status(input.agentId, input.workspaceId)),

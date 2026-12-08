@@ -21,6 +21,7 @@ import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildHostAgentDetailRoute } from "@/utils/host-routes";
 import { toErrorMessage } from "@/utils/error-messages";
 
@@ -93,7 +94,12 @@ export function WorkspaceHistoryItems({
     (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceAgentHistory === true,
   );
   const history = useAgentHistory({ serverId, workspaceId, enabled: enabled && supported });
-  const agents = history.agents.filter((agent) => agent.archivedAt != null);
+  const handedOffAgentIds = useWorkspaceLayoutStore(
+    (state) => state.handoffClosedAgentIdsByWorkspace[`${serverId}:${workspaceId}`],
+  );
+  const agents = history.agents.filter(
+    (agent) => agent.archivedAt != null || handedOffAgentIds?.has(agent.id),
+  );
   const loadFailed = history.isError || history.hostErrors.length > 0;
 
   const reopen = useCallback(

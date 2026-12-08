@@ -115,6 +115,9 @@ interface WorkspaceLayoutStore {
   explorerSidebarWidthByWorkspace: Record<string, number>;
   pinnedAgentIdsByWorkspace: Record<string, Set<string>>;
   hiddenAgentIdsByWorkspace: Record<string, Set<string>>;
+  handoffClosedAgentIdsByWorkspace: Record<string, Set<string>>;
+  appliedAgentHandoffsByWorkspace: Record<string, Set<string>>;
+  recordAgentHandoff: (workspaceKey: string, agentId: string, planId: string) => boolean;
   focusRestorationByWorkspace: Record<string, WorkspaceFocusRestorationState>;
   explorerSidebarPaneIdByWorkspace: Record<string, string | null>;
   sidePaneIdByWorkspace: Record<string, string | null>;
@@ -395,6 +398,18 @@ function createWorkspaceTabInstanceId(): string {
       ? globalThis.crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return `tab_${value}`;
+}
+
+function serializeWorkspaceSets(byWorkspace: Record<string, Set<string>>) {
+  return Object.fromEntries(
+    Object.entries(byWorkspace).map(([key, values]) => [key, Array.from(values)]),
+  );
+}
+
+function restoreWorkspaceSets(byWorkspace: Record<string, string[]> = {}) {
+  return Object.fromEntries(
+    Object.entries(byWorkspace).map(([key, values]) => [key, new Set(values)]),
+  );
 }
 
 function addAgentIdToWorkspaceSet(
@@ -718,6 +733,8 @@ export function createWorkspaceLayoutStore(
         explorerSidebarWidthByWorkspace: {},
         pinnedAgentIdsByWorkspace: {},
         hiddenAgentIdsByWorkspace: {},
+        handoffClosedAgentIdsByWorkspace: {},
+        appliedAgentHandoffsByWorkspace: {},
         focusRestorationByWorkspace: {},
         explorerSidebarPaneIdByWorkspace: {},
         sidePaneIdByWorkspace: {},
@@ -808,6 +825,14 @@ export function createWorkspaceLayoutStore(
                 ? state.hiddenAgentIdsByWorkspace
                 : removeAgentIdFromWorkspaceSet(
                     state.hiddenAgentIdsByWorkspace,
+                    normalizedWorkspaceKey,
+                    normalizedTarget.agentId,
+                  ),
+            handoffClosedAgentIdsByWorkspace:
+              normalizedTarget.kind !== "agent"
+                ? state.handoffClosedAgentIdsByWorkspace
+                : removeAgentIdFromWorkspaceSet(
+                    state.handoffClosedAgentIdsByWorkspace,
                     normalizedWorkspaceKey,
                     normalizedTarget.agentId,
                   ),
@@ -1764,6 +1789,34 @@ export function createWorkspaceLayoutStore(
             };
           });
         },
+        recordAgentHandoff: (workspaceKey, agentId, planId) => {
+          const key = JSON.stringify([agentId, planId]);
+          const state = get();
+          if (state.appliedAgentHandoffsByWorkspace[workspaceKey]?.has(key)) return false;
+          set({
+            appliedAgentHandoffsByWorkspace: addAgentIdToWorkspaceSet(
+              state.appliedAgentHandoffsByWorkspace,
+              workspaceKey,
+              key,
+            ),
+            handoffClosedAgentIdsByWorkspace: addAgentIdToWorkspaceSet(
+              state.handoffClosedAgentIdsByWorkspace,
+              workspaceKey,
+              agentId,
+            ),
+            hiddenAgentIdsByWorkspace: addAgentIdToWorkspaceSet(
+              state.hiddenAgentIdsByWorkspace,
+              workspaceKey,
+              agentId,
+            ),
+            pinnedAgentIdsByWorkspace: removeAgentIdFromWorkspaceSet(
+              state.pinnedAgentIdsByWorkspace,
+              workspaceKey,
+              agentId,
+            ),
+          });
+          return true;
+        },
         hideAgent: (workspaceKey, agentId) => {
           const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
           const normalizedAgentId = trimNonEmpty(agentId);
@@ -1826,6 +1879,8 @@ export function createWorkspaceLayoutStore(
               normalizedWorkspaceKey in state.explorerSidebarWidthByWorkspace ||
               normalizedWorkspaceKey in state.pinnedAgentIdsByWorkspace ||
               normalizedWorkspaceKey in state.hiddenAgentIdsByWorkspace ||
+              normalizedWorkspaceKey in state.handoffClosedAgentIdsByWorkspace ||
+              normalizedWorkspaceKey in state.appliedAgentHandoffsByWorkspace ||
               normalizedWorkspaceKey in state.focusRestorationByWorkspace ||
               normalizedWorkspaceKey in state.explorerSidebarPaneIdByWorkspace ||
               normalizedWorkspaceKey in state.sidePaneIdByWorkspace ||
@@ -1850,6 +1905,14 @@ export function createWorkspaceLayoutStore(
               state.pinnedAgentIdsByWorkspace;
             const { [normalizedWorkspaceKey]: _hidden, ...hiddenAgentIdsByWorkspace } =
               state.hiddenAgentIdsByWorkspace;
+            const {
+              [normalizedWorkspaceKey]: _handoffClosed,
+              ...handoffClosedAgentIdsByWorkspace
+            } = state.handoffClosedAgentIdsByWorkspace;
+            const {
+              [normalizedWorkspaceKey]: _appliedHandoffs,
+              ...appliedAgentHandoffsByWorkspace
+            } = state.appliedAgentHandoffsByWorkspace;
             const { [normalizedWorkspaceKey]: _restoration, ...focusRestorationByWorkspace } =
               state.focusRestorationByWorkspace;
             const {
@@ -1867,6 +1930,8 @@ export function createWorkspaceLayoutStore(
               explorerSidebarWidthByWorkspace,
               pinnedAgentIdsByWorkspace,
               hiddenAgentIdsByWorkspace,
+              handoffClosedAgentIdsByWorkspace,
+              appliedAgentHandoffsByWorkspace,
               focusRestorationByWorkspace,
               explorerSidebarPaneIdByWorkspace,
               sidePaneIdByWorkspace,
@@ -1892,12 +1957,21 @@ export function createWorkspaceLayoutStore(
           }
           return {
             layoutByWorkspace,
-            pinnedAgentIdsByWorkspace: Object.fromEntries(
-              Object.entries(state.pinnedAgentIdsByWorkspace).map(([key, agentIds]) => [
-                key,
-                Array.from(agentIds),
-              ]),
-            ),
+            pinnedAgentIdsByWorkspace: serializeWorkspaceSets(state.pinnedAgentIdsByWorkspace),
+            ...(Object.keys(state.handoffClosedAgentIdsByWorkspace).length > 0
+              ? {
+                  handoffClosedAgentIdsByWorkspace: serializeWorkspaceSets(
+                    state.handoffClosedAgentIdsByWorkspace,
+                  ),
+                }
+              : {}),
+            ...(Object.keys(state.appliedAgentHandoffsByWorkspace).length > 0
+              ? {
+                  appliedAgentHandoffsByWorkspace: serializeWorkspaceSets(
+                    state.appliedAgentHandoffsByWorkspace,
+                  ),
+                }
+              : {}),
             splitSizesByWorkspace: state.splitSizesByWorkspace,
             explorerSidebarWidthByWorkspace: state.explorerSidebarWidthByWorkspace,
             explorerPaneIdByWorkspace: state.explorerSidebarPaneIdByWorkspace,
@@ -1951,11 +2025,15 @@ export function createWorkspaceLayoutStore(
           return {
             ...currentState,
             layoutByWorkspace,
-            pinnedAgentIdsByWorkspace: Object.fromEntries(
-              Object.entries(result.data.pinnedAgentIdsByWorkspace ?? {}).map(([key, agentIds]) => [
-                key,
-                new Set(agentIds),
-              ]),
+            pinnedAgentIdsByWorkspace: restoreWorkspaceSets(result.data.pinnedAgentIdsByWorkspace),
+            hiddenAgentIdsByWorkspace: restoreWorkspaceSets(
+              result.data.handoffClosedAgentIdsByWorkspace,
+            ),
+            handoffClosedAgentIdsByWorkspace: restoreWorkspaceSets(
+              result.data.handoffClosedAgentIdsByWorkspace,
+            ),
+            appliedAgentHandoffsByWorkspace: restoreWorkspaceSets(
+              result.data.appliedAgentHandoffsByWorkspace,
             ),
             splitSizesByWorkspace: result.data.splitSizesByWorkspace ?? {},
             explorerSidebarWidthByWorkspace:

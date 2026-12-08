@@ -41,6 +41,7 @@ export const es: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "Sin cambios",
   },
   workspaceHistory: {
     title: "Conversaciones cerradas",

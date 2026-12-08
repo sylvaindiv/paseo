@@ -41,6 +41,7 @@ export const ja: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "変更なし",
   },
   workspaceHistory: {
     title: "閉じた会話",

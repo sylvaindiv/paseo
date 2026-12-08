@@ -1,3 +1,4 @@
+import { useHandoffHistory } from "@/plugins/handoff-history";
 import { Plus } from "lucide-react-native";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,6 +36,7 @@ export function CompactWorkspaceTabs({
 }) {
   const { t } = useTranslation();
   const { serverId, workspaceId, workspaceKey } = workspace;
+  useHandoffHistory(serverId, workspaceId);
   const layout = useWorkspaceLayoutStore((state) => state.layoutByWorkspace[workspaceKey]);
   const hiddenAgents = useWorkspaceLayoutStore(
     (state) => state.hiddenAgentIdsByWorkspace[workspaceKey],

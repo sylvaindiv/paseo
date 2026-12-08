@@ -31,7 +31,8 @@ test("the client contributes Revue and an explicit profile Handoff", async () =>
     },
     navigation: {
       openAgent: ({ agentId }: { agentId: string }) => calls.push({ agentId }),
-      replaceAgent: ({ agentId }: { agentId: string }) => calls.push({ replacedAgentId: agentId }),
+      replaceAgent: ({ agentId, planId }: { agentId: string; planId: string }) =>
+        calls.push({ replacedAgentId: agentId, planId }),
     },
   } as unknown as PluginPlanActionContext;
   await actions[0].onPress(context);
@@ -49,7 +50,7 @@ test("the client contributes Revue and an explicit profile Handoff", async () =>
       rpc: "workflow.plan.handoff_to_profile.request",
       input: { ...expected, profileId: "custom-profile" },
     },
-    { replacedAgentId: "executor" },
+    { replacedAgentId: "executor", planId: "call" },
   ]);
 });
 

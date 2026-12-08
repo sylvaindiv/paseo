@@ -42,6 +42,7 @@ export const fr: TranslationResources = {
     reload: "Recharger",
     reloadConflict:
       "Rechargez le document pour résoudre les modifications concurrentes avant l’envoi.",
+    unchanged: "Inchangé",
   },
   workspaceHistory: {
     title: "Conversations fermées",

@@ -1,4 +1,10 @@
 import type { Locator } from "@playwright/test";
+import {
+  interactiveExamples,
+  longChartLabel,
+  originalDescription,
+  updatedDescription,
+} from "../support/helpers/interactive-examples";
 import { scrollTimelineToOldestLoadedEdge } from "../support/helpers/timeline-pagination";
 import { gateNextAgentMessage } from "../support/helpers/agent-message-gate";
 import { extractInteractiveDocumentId } from "@getpaseo/protocol/interactive-response-reference";
@@ -17,6 +23,124 @@ const input = {
   source:
     'root = Layout([Text("A plan for this project"), Comparison(["Plan", "Price"], [["Basic", "10"], ["Pro", "20"]]), Selection("plan", "Your plan", ["Basic", "Pro"]), Input("notes", "Notes"), BarChart([{label:"Basic",value:10},{label:"Pro",value:20}], "Monthly price")])',
 };
+test.describe("interactive catalog references", () => {
+  test.use({ hasTouch: true });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`Cavaillon comparison, form and chart in ${theme} mode`, async ({ page }, info) => {
+      const session = await seedMockAgentWorkspace({
+        repoPrefix: "interactive-cavaillon-",
+        title: "Fiche Cavaillon",
+        initialPrompt: `Render synthetic interactive response: ${JSON.stringify(interactiveExamples)}`,
+      });
+      try {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.setViewportSize({ width: 1450, height: 1000 });
+        await openAgentRoute(page, session);
+        const rail = page.getByTestId("interactive-response-rail");
+        const card = rail.getByTestId("interactive-response").filter({ visible: true });
+        const chat = page.getByTestId("agent-chat-scroll");
+        const [compare, form, chart] = interactiveExamples.map(({ title }) =>
+          rail.getByRole("button", { name: title, exact: true }),
+        ) as [Locator, Locator, Locator];
+        const before = card.getByText(originalDescription, { exact: true });
+        const after = card.getByText(updatedDescription, { exact: true });
+        const formOption = card.getByRole("button", { name: "À revoir", exact: true });
+        const note = card.getByRole("textbox", { name: "Note" });
+        const point = card.getByRole("button", { name: `${longChartLabel}: 56`, exact: true });
+        const send = card.getByRole("button", { name: "Send to agent", exact: true });
+
+        for (const layout of ["desktop", "sidebar", "390px"] as const) {
+          if (layout === "sidebar") {
+            await page.getByTestId("workspace-todos-toggle").filter({ visible: true }).click();
+            await expect(
+              page.getByTestId("workspace-todos-panel").filter({ visible: true }),
+            ).toBeVisible();
+          }
+          if (layout === "390px") {
+            await page.getByTestId("workspace-todos-close").click();
+            await page.setViewportSize({ width: 390, height: 844 });
+          }
+
+          await compare.click();
+          await expect(card.getByText("Unchanged", { exact: true })).toBeVisible();
+          await expect(
+            card.getByText("730 Rte d’Avignon, 84300 Cavaillon", { exact: true }),
+          ).toBeVisible();
+          await expect
+            .poll(async () => {
+              const [left, right, field] = await Promise.all([
+                before.boundingBox(),
+                after.boundingBox(),
+                card.getByText("Description", { exact: true }).boundingBox(),
+              ]);
+              if (!left || !right || !field) return false;
+              return layout === "390px"
+                ? right.y > left.y && left.y - field.y < 90 && left.width > 240 && right.width > 240
+                : Math.abs(left.y - right.y) < 1 && left.width > 220 && right.width > 220;
+            })
+            .toBe(true);
+          const widths = await Promise.all(
+            [before, after].map(async (cell) => (await cell.boundingBox())!.width),
+          );
+          info.annotations.push({
+            type: `Description cells (${layout})`,
+            description: widths.map(Math.round).join(" / "),
+          });
+          for (const cell of [before, after]) {
+            await expect(cell).toHaveCSS("user-select", "text");
+            expect(
+              await cell.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+            ).toBe(true);
+          }
+          await rail.screenshot({ path: info.outputPath(`comparison-${theme}-${layout}.png`) });
+
+          await form.click();
+          if (layout === "desktop") {
+            await formOption.press("Enter");
+            await note.fill("Vérifier l’adresse");
+          } else if (layout === "390px") {
+            await card.getByRole("button", { name: "Valider", exact: true }).tap();
+            await expect(formOption).toHaveAttribute("aria-pressed", "false");
+            await formOption.tap();
+          }
+          await expect(formOption).toHaveAttribute("aria-pressed", "true");
+          await expect(note).toHaveValue("Vérifier l’adresse");
+          await rail.screenshot({ path: info.outputPath(`form-${theme}-${layout}.png`) });
+
+          await chart.click();
+          if (layout === "390px") await point.tap();
+          else await point.press("Enter");
+          await expect(point).toHaveAttribute("aria-pressed", "true");
+          await expect(point.getByText(longChartLabel)).toBeInViewport();
+          await expect(point.getByText("56", { exact: true })).toBeInViewport();
+          await expectRailSize(rail, chat, layout === "390px");
+          await rail.screenshot({ path: info.outputPath(`chart-${theme}-${layout}.png`) });
+        }
+
+        await form.click();
+        await expect(note).toHaveValue("Vérifier l’adresse");
+        await expect(send).toBeEnabled();
+        await page.reload();
+        await form.click();
+        await expect(formOption).toHaveAttribute("aria-pressed", "true");
+        await expect(note).toHaveValue("Vérifier l’adresse");
+        await expect(page.getByText("Selection received:", { exact: false })).toHaveCount(0);
+        await send.tap();
+        await expect(card.getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+        await expect(
+          page.getByText(
+            'Selection received: {"decision":"À revoir","note":"Vérifier l’adresse"}',
+            { exact: true },
+          ),
+        ).toBeVisible();
+      } finally {
+        await session.cleanup();
+      }
+    });
+  }
+});
+
 test("interactive responses persist selections and send snapshots before deepening a historical answer", async ({
   page,
 }, info) => {
@@ -138,6 +262,53 @@ test("initial styles persist while a variant replaces its own styles and pressed
   }
 });
 
+test("HTML visuals size the rail to their content and grow only when needed", async ({
+  page,
+}, info) => {
+  const layouts = [
+    { title: "Compact preview", width: 570 },
+    { title: "Wide preview", width: 2400 },
+  ].map(({ title, width }) => ({
+    title,
+    summary: "Preview the layout before choosing.",
+    source: `root = HtmlArtifact(${JSON.stringify(
+      `<section style="max-width:${width}px;margin:auto;background:#ede9e0"><div style="width:${width}px;padding:20px"><h2>${title}</h2><button id="choose">Choose</button></div></section>`,
+    )})`,
+  }));
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "interactive-html-width-",
+    title: "Preview widths",
+    initialPrompt: `Render synthetic interactive response: ${JSON.stringify(layouts)}`,
+  });
+  try {
+    await page.setViewportSize({ width: 2560, height: 1100 });
+    await openAgentRoute(page, session);
+    const rail = page.getByTestId("interactive-response-rail");
+    const chat = page.getByTestId("agent-chat-scroll");
+    const card = rail.getByTestId("interactive-response").filter({ visible: true });
+    const frame = card.getByTitle("HTML visual", { exact: true });
+    const compact = rail.getByRole("button", { name: "Compact preview", exact: true });
+    const wide = rail.getByRole("button", { name: "Wide preview", exact: true });
+    await expect(
+      frame.contentFrame().getByRole("heading", { name: "Compact preview" }),
+    ).toBeVisible();
+    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(628, 0);
+    await rail.screenshot({ path: info.outputPath("html-preview-compact.png") });
+    await wide.click();
+    await expect(frame.contentFrame().getByRole("heading", { name: "Wide preview" })).toBeVisible();
+    await expectRailSize(rail, chat);
+    await rail.screenshot({ path: info.outputPath("html-preview-wide.png") });
+    await compact.click();
+    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(628, 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectRailSize(rail, chat);
+    await expect(frame.contentFrame().getByRole("button", { name: "Choose" })).toBeInViewport();
+    await rail.screenshot({ path: info.outputPath("html-preview-mobile.png") });
+  } finally {
+    await session.cleanup();
+  }
+});
+
 test("custom JavaScript restores state, filters dynamic markup and sends only after confirmation", async ({
   page,
 }, info) => {
@@ -227,20 +398,19 @@ if([typeof fetch,typeof parent,typeof document,typeof WebSocket,typeof process].
     await expect(message).toBeVisible();
     const chat = page.getByTestId("agent-chat-scroll");
     const rail = page.getByTestId("interactive-response-rail");
-    await expectRailSize(rail, chat);
-    expect((await rail.boundingBox())!.width).toBeGreaterThan((await message.boundingBox())!.width);
+    await expectRailSize(rail, chat, false);
     await expect(rail.getByRole("button", { name: "Project calculator", exact: true })).toHaveCount(
       0,
     );
     await rail.scrollIntoViewIfNeeded();
-    await rail.screenshot({ path: info.outputPath("interactive-single-wide.png") });
+    await rail.screenshot({ path: info.outputPath("interactive-single-desktop.png") });
 
     await visual.getByRole("button", { name: "Add: 3", exact: true }).click();
     await expect(visual.getByRole("button", { name: "Add: 4", exact: true })).toBeVisible();
     await expect(card.getByText("Choose 4", { exact: true })).toBeVisible();
     await expect(page.getByText("Selection received:", { exact: false })).toHaveCount(0);
     await page.getByTestId("workspace-todos-close").click();
-    await expectRailSize(rail, chat);
+    await expectRailSize(rail, chat, false);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expectRailSize(rail, chat);
@@ -311,7 +481,7 @@ for (const width of [1450, 390]) {
   });
 }
 
-async function expectRailSize(rail: Locator, chat: Locator) {
+async function expectRailSize(rail: Locator, chat: Locator, fullWidth = true) {
   await expect
     .poll(async () => {
       const [panel, viewport] = await Promise.all([rail.boundingBox(), chat.boundingBox()]);
@@ -322,13 +492,13 @@ async function expectRailSize(rail: Locator, chat: Locator) {
         height: panel.height <= viewport.height * 0.7 + 2,
       };
     })
-    .toEqual({ fullWidth: true, height: true });
+    .toEqual({ fullWidth, height: true });
 }
 
 test("proposal tabs resize the card and preserve independent choices", async ({ page }, info) => {
   const html = `<script>
 let count=paseo.getState()?.count??1;
-function draw(){paseo.render('<button id="add">Atlas '+count+'</button>')}
+function draw(){paseo.render('<div style="width:570px"><button id="add">Atlas '+count+'</button></div>')}
 draw();paseo.on('add','click',()=>{count++;paseo.setState({count});draw()});
 </script>`;
   const proposals = [
@@ -376,7 +546,7 @@ draw();paseo.on('add','click',()=>{count++;paseo.setState({count});draw()});
     await expect(rails).toHaveCount(2);
     await expect(rails.filter({ hasText: input.title })).toHaveCount(1);
     await expect(atlas).toHaveAttribute("aria-pressed", "true");
-    await expectRailSize(rail, chat);
+    await expectRailSize(rail, chat, false);
     const note = rail.getByRole("textbox", { name: "Note Atlas" });
     const visual = rail.frameLocator('iframe[title="HTML visual"]');
     await note.fill("Garder cette note");
@@ -402,7 +572,7 @@ draw();paseo.on('add','click',()=>{count++;paseo.setState({count});draw()});
     await expect(visual.getByRole("button", { name: "Atlas 2", exact: true })).toBeVisible();
     await page.getByTestId("workspace-todos-toggle").filter({ visible: true }).click();
     await expect(page.getByTestId("workspace-todos-panel").filter({ visible: true })).toBeVisible();
-    await expectRailSize(rail, chat);
+    await expectRailSize(rail, chat, false);
     await boreal.click();
     await expect(boreal).toHaveAttribute("aria-pressed", "true");
     await expect(rail.getByRole("textbox", { name: "Note Boreal" })).toBeInViewport();

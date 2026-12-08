@@ -41,6 +41,7 @@ export const ko: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "변경 없음",
   },
   workspaceHistory: {
     title: "닫힌 대화",

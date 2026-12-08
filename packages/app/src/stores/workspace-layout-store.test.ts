@@ -4214,6 +4214,44 @@ describe("workspace-layout-store actions", () => {
     ).toEqual(["agent_archived-agent"]);
   });
 
+  it("remembers a handoff across reloads while respecting a manual reopen", async () => {
+    const key = createWorkspaceKey();
+    const snapshot = {
+      agentsHydrated: true,
+      terminalsHydrated: false,
+      activeAgentIds: ["planner", "executor", "waiting"],
+      autoOpenAgentIds: ["planner", "executor", "waiting"],
+      standaloneTerminalIds: [],
+    };
+    const agentIds = (store: ReturnType<typeof createWorkspaceLayoutStore>) =>
+      store
+        .getState()
+        .getWorkspaceTabs(key)
+        .flatMap(({ target }) => (target.kind === "agent" ? [target.agentId] : []))
+        .sort();
+    const store = workspaceLayoutStore.getState();
+    store.reconcileTabs(key, snapshot);
+    expect(store.recordAgentHandoff(key, "planner", "plan-1")).toBe(true);
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await restored.persist.rehydrate();
+    restored.getState().reconcileTabs(key, snapshot);
+    expect(agentIds(restored)).toEqual(["executor", "waiting"]);
+    expect(restored.getState().hiddenAgentIdsByWorkspace[key]).toContain("planner");
+
+    restored.getState().openTab({
+      workspaceKey: key,
+      target: { kind: "agent", agentId: "planner" },
+      intent: "reveal",
+    });
+    const reopened = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await reopened.persist.rehydrate();
+    expect(reopened.getState().recordAgentHandoff(key, "planner", "plan-1")).toBe(false);
+    reopened.getState().reconcileTabs(key, snapshot);
+    expect(agentIds(reopened)).toEqual(["executor", "planner", "waiting"]);
+    expect(reopened.getState().hiddenAgentIdsByWorkspace[key]).toBeUndefined();
+    expect(reopened.getState().recordAgentHandoff(key, "planner", "plan-2")).toBe(true);
+  });
+
   it("repairs foreign history pins across reloads without changing the owning workspace", async () => {
     const key = createWorkspaceKey();
     const owner = "server-1:other-space";

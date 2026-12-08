@@ -17,7 +17,7 @@ export function getArtifactNames(source: string): string[] {
   return names;
 }
 
-const WIDE_COMPONENTS = new Set(["Comparison", "BarChart", "LineChart", "Mermaid", "HtmlArtifact"]);
+const WIDE_COMPONENTS = new Set(["Comparison", "Mermaid"]);
 
 export function usesWideLayout(source: string): boolean {
   function visit(node: Root): boolean {

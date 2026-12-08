@@ -41,6 +41,7 @@ export const ptBR: TranslationResources = {
     retry: "Retry",
     reload: "Reload",
     reloadConflict: "Reload the document to resolve conflicting changes before sending.",
+    unchanged: "Sem alteração",
   },
   workspaceHistory: {
     title: "Conversas fechadas",

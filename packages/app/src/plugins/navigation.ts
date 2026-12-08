@@ -26,7 +26,7 @@ export function createBackgroundAgentNavigation(input: {
   }
   return {
     openAgent,
-    replaceAgent(sourceAgentId, targetAgentId) {
+    replaceAgent(sourceAgentId, targetAgentId, planId) {
       if (sourceAgentId === targetAgentId) {
         openAgent(targetAgentId);
         return;
@@ -44,8 +44,12 @@ export function createBackgroundAgentNavigation(input: {
       let targetTabId = tabs.find(
         (tab) => tab.target.kind === "agent" && tab.target.agentId === targetAgentId,
       )?.tabId;
-      store.unpinAgent(workspaceKey, sourceAgentId);
-      store.hideAgent(workspaceKey, sourceAgentId);
+      if (planId) {
+        if (!store.recordAgentHandoff(workspaceKey, sourceAgentId, planId)) return;
+      } else {
+        store.unpinAgent(workspaceKey, sourceAgentId);
+        store.hideAgent(workspaceKey, sourceAgentId);
+      }
       const replacement = focusedSource ?? sources[0];
       if (!targetTabId && replacement) {
         targetTabId =
@@ -81,11 +85,12 @@ export function createPluginNavigation(input: {
     openAgent(agentId) {
       navigateToAgent({ serverId, agentId });
     },
-    replaceAgent(sourceAgentId, targetAgentId) {
+    replaceAgent(sourceAgentId, targetAgentId, planId) {
       if (!workspaceId) throw new Error("No active workspace");
       createBackgroundAgentNavigation({ serverId, workspaceId }).replaceAgent(
         sourceAgentId,
         targetAgentId,
+        planId,
       );
       navigateToAgent({ serverId, workspaceId, agentId: targetAgentId });
     },

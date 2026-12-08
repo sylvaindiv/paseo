@@ -44,6 +44,7 @@ interface PluginNavigableHostProps extends PluginHostProps {
     /** Replace the current agent tab. Undefined on hosts that predate agent-tab replacement. */
     readonly replaceAgent?: (input: {
       readonly agentId: string;
+      readonly planId?: string;
       readonly serverId?: string;
     }) => void;
     /** Open the selected project's settings on its host. */

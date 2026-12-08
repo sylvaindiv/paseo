@@ -1,3 +1,4 @@
+import { createPluginNavigation } from "../navigation";
 import type { PluginAgentPanelProps, PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { PluginClientStateProvider } from "@getpaseo/plugin/client/host";
@@ -79,7 +80,15 @@ function PluginPanelBody({ theme }: { theme: PluginTheme }) {
       theme,
       host,
       layout,
-      navigation,
+      navigation: {
+        ...navigation,
+        replaceAgent: ({ agentId, planId }) =>
+          createPluginNavigation({ serverId, workspaceId }).replaceAgent?.(
+            target.agentId,
+            agentId,
+            planId,
+          ),
+      },
       workspaceId,
       agentId: target.agentId,
     };

@@ -60,7 +60,12 @@ const plugin = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useWorkspaceLayoutStore.setState({ layoutByWorkspace: {}, hiddenAgentIdsByWorkspace: {} });
+  useWorkspaceLayoutStore.setState({
+    layoutByWorkspace: {},
+    hiddenAgentIdsByWorkspace: {},
+    handoffClosedAgentIdsByWorkspace: {},
+    appliedAgentHandoffsByWorkspace: {},
+  });
   plugins.mockReturnValue([plugin]);
   run.mockResolvedValue(undefined);
 });
@@ -171,7 +176,7 @@ describe("widget handoff", () => {
       });
       const onPress = vi.fn(async (context) => {
         expect(context.navigation.openAgent).toBeTypeOf("function");
-        context.navigation.replaceAgent({ agentId: "executor" });
+        context.navigation.replaceAgent({ agentId: "executor", planId: "call-1" });
       });
       plugins.mockReturnValue([{ ...plugin, planActions: [{ id: "handoff", onPress }] }]);
       const actual = await vi.importActual<typeof import("@/plugins/plan-actions/contribution")>(

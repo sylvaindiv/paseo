@@ -62,10 +62,11 @@ function Handoff({
   const mutation = useMutation({
     mutationFn: async (profileId: string) => {
       if (!data.plan) throw new Error("The handoff plan is no longer current.");
-      return execute({ ...data.plan, profileId });
+      const planId = data.plan.callId;
+      return { ...(await execute({ ...data.plan, profileId })), planId };
     },
-    onSuccess: ({ agentId }) => {
-      if (navigation?.replaceAgent) navigation.replaceAgent({ agentId });
+    onSuccess: ({ agentId, planId }) => {
+      if (navigation?.replaceAgent) navigation.replaceAgent({ agentId, planId });
       else navigation?.openAgent({ agentId });
     },
     onSettled: () => {
