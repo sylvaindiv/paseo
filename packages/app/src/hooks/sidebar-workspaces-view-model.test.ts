@@ -748,7 +748,7 @@ function projectWorkspace(id: string, status: WorkspaceDescriptor["status"]): Wo
 }
 
 describe("deriveWorkspaceIconBucket", () => {
-  it("shows a reply request first, then a completed conversation, then running work", () => {
+  it("shows running work alongside a read conversation and prioritizes unread replies", () => {
     const workspaceId = "ws";
     const row = { workspaceId, statusBucket: "running" } as const;
     const running = agent({ id: "running", workspaceId, status: "running" });
@@ -760,7 +760,17 @@ describe("deriveWorkspaceIconBucket", () => {
       deriveWorkspaceIconBucket(row, new Map(agents.map((entry) => [entry.id, entry])));
 
     expect(icon(running, idle, { ...finished, archivedAt: new Date(2) })).toBe("running");
-    expect(icon(finished, running)).toBe("done");
+    expect(icon(finished, running)).toBe("running");
+    expect(deriveWorkspaceIconBucket(row, new Map([[finished.id, finished]]))).toBe("running");
+    expect(
+      deriveWorkspaceIconBucket(
+        { workspaceId, statusBucket: "done" },
+        new Map([
+          [finished.id, finished],
+          [running.id, running],
+        ]),
+      ),
+    ).toBe("running");
     expect(icon(running, unread)).toBe("attention");
     expect(icon(running, unread, waiting)).toBe("needs_input");
   });

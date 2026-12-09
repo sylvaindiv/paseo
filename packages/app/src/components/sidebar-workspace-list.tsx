@@ -75,6 +75,8 @@ import {
   type SidebarWorkspaceEntry,
   type SidebarWorkspacePlacement,
 } from "@/hooks/use-sidebar-workspaces-list";
+import { deriveWorkspaceIconBucket } from "@/hooks/sidebar-workspaces-view-model";
+import { useSessionStore } from "@/stores/session-store";
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
 import {
   hasActiveSidebarLabelFilter,
@@ -1487,6 +1489,14 @@ function WorkspaceRowItem({
     workspaceId: workspace.workspaceId,
     enabled: selectionEnabled,
   });
+  const showConversations = useSessionStore((state) => {
+    if (!platformIsWeb || isCompact || !workspaceEntry) return false;
+    return (
+      selected ||
+      deriveWorkspaceIconBucket(workspaceEntry, state.sessions[workspace.serverId]?.agents) !==
+        "done"
+    );
+  });
 
   return (
     <>
@@ -1516,8 +1526,12 @@ function WorkspaceRowItem({
           onWorkspacePress={onWorkspacePress}
         />
       ) : null}
-      {platformIsWeb && !isCompact && selected && workspaceEntry ? (
-        <SidebarWorkspaceConversations workspace={workspace} inProjectCard={!leadingProjectName} />
+      {showConversations ? (
+        <SidebarWorkspaceConversations
+          workspace={workspace}
+          inProjectCard={!leadingProjectName}
+          selected={selected}
+        />
       ) : null}
     </>
   );

@@ -8,8 +8,8 @@ import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
-// In project grouping, every project is expandable and the selected desktop
-// workspace also shows its conversations that need attention or are working.
+// In project grouping, workspaces show the conversations that need attention,
+// are working, or have focus.
 
 function workspaceRow(page: Page, workspaceId: string) {
   return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
@@ -88,7 +88,7 @@ test.describe("Model B sidebar shape", () => {
     }
   });
 
-  test("the active workspace shows only conversations to follow", async ({ page }) => {
+  test("workspace conversations follow activity, unread replies and focus", async ({ page }) => {
     const seeded = await seedWorkspace({ repoPrefix: "model-b-conversations-" });
 
     try {
@@ -123,8 +123,6 @@ test.describe("Model B sidebar shape", () => {
 
       await client.sendAgentMessage(unread, "Finish this response.");
       await client.waitForFinish(unread, 20_000);
-      await client.sendAgentMessage(permission, "Emit synthetic plan approval.");
-      expect((await client.waitForFinish(permission, 15_000)).status).toBe("permission");
       await client.sendAgentMessage(running, "Stay busy.");
 
       const sidebar = page.getByTestId("sidebar-project-workspace-list-scroll");
@@ -134,18 +132,21 @@ test.describe("Model B sidebar shape", () => {
       const row = (agentId: string) => list.getByTestId(`sidebar-agent-row-${agentId}`);
       const tab = (agentId: string) =>
         page.getByTestId(`workspace-tab-agent_${agentId}`).filter({ visible: true });
+      const workspace = workspaceRow(page, workspaceId);
 
-      await expect(workspaceRow(page, workspaceId)).toContainText(seeded.workspaceName);
-      await expect(list.getByRole("button")).toHaveCount(3);
+      await expect(workspace).toContainText(seeded.workspaceName);
+      await expect(list.getByRole("button")).toHaveCount(2);
       await expect(row(running)).toBeVisible();
       await expect(row(unread)).toBeVisible();
-      await expect(row(permission)).toBeVisible();
       await expect(row(idle)).toHaveCount(0);
+      await expect(workspace.getByTestId("workspace-status-indicator-attention")).toBeVisible();
       const tabIds = await page
         .locator('[data-testid^="workspace-tab-agent_"]:visible')
         .evaluateAll(readTestIds);
       const conversationsInTabOrder = tabIds
-        .filter((id) => id !== `workspace-tab-agent_${idle}`)
+        .filter(
+          (id) => id === `workspace-tab-agent_${running}` || id === `workspace-tab-agent_${unread}`,
+        )
         .map((id) => id?.replace("workspace-tab-agent_", "sidebar-agent-row-"));
       await expect
         .poll(() => list.getByRole("button").evaluateAll(readTestIds))
@@ -153,25 +154,39 @@ test.describe("Model B sidebar shape", () => {
       await expect(sidebar.locator('[data-testid^="workspace-tab-"]')).toHaveCount(0);
       await expect(sidebar.locator('[data-testid^="sidebar-terminal-row-"]')).toHaveCount(0);
 
+      await workspaceRow(page, otherWorkspaceId).click();
+      await expect(page).toHaveURL(new RegExp(`/workspace/${otherWorkspaceId}$`));
+      await expect(row(running)).toBeVisible();
+      await expect(row(unread)).toBeVisible();
+      await expect(row(unread)).toHaveAttribute("aria-selected", "false");
+
+      await row(unread).click();
+      await expect(tab(unread)).toHaveAttribute("aria-selected", "true");
+      await expect(row(unread)).toHaveAttribute("aria-selected", "true");
+      await expect(row(unread).getByTestId("workspace-status-indicator-done")).toBeVisible();
+      await expect(workspace.getByTestId("workspace-status-indicator-running")).toBeVisible();
+
+      await tab(idle).click();
+      await expect(row(unread)).toHaveCount(0);
+      await expect(tab(unread)).toBeVisible();
+
+      await client.sendAgentMessage(permission, "Emit synthetic plan approval.");
+      expect((await client.waitForFinish(permission, 15_000)).status).toBe("permission");
+      await expect(workspace.getByTestId("workspace-status-indicator-needs_input")).toBeVisible();
       await row(permission).click();
       await expect(tab(permission)).toHaveAttribute("aria-selected", "true");
       await expect(row(permission)).toHaveAttribute("aria-selected", "true");
 
-      await row(unread).click();
-      await expect(tab(unread)).toHaveAttribute("aria-selected", "true");
-      await expect(row(unread)).toHaveCount(0);
-      await expect(row(permission)).toBeVisible();
-
       await client.setWorkspacePinned(workspaceId, true);
       await expect(
-        sidebar
-          .getByTestId("sidebar-pinned-section")
-          .getByTestId(`sidebar-agent-row-${permission}`),
+        sidebar.getByTestId("sidebar-pinned-section").getByTestId(`sidebar-agent-row-${running}`),
       ).toBeVisible();
 
       await workspaceRow(page, otherWorkspaceId).click();
       await expect(page).toHaveURL(new RegExp(`/workspace/${otherWorkspaceId}$`));
-      await expect(sidebar.locator('[data-testid^="sidebar-agent-row-"]')).toHaveCount(0);
+      await expect(row(running)).toBeVisible();
+      await expect(row(permission)).toHaveAttribute("aria-selected", "false");
+      await expect(row(unread)).toHaveCount(0);
     } finally {
       await seeded.cleanup();
     }

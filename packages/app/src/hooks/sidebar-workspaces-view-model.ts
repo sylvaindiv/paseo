@@ -348,7 +348,11 @@ export function deriveWorkspaceIconBucket(
   if (conversations.has("needs_input")) return "needs_input";
   if (statusBucket === "failed") return statusBucket;
   const buckets = statusBucket === "done" ? conversations : [statusBucket, ...conversations];
-  return aggregateCompactProjectStatusBuckets(buckets) ?? statusBucket;
+  const bucket = aggregateCompactProjectStatusBuckets(buckets) ?? statusBucket;
+  if (bucket === "done" && (statusBucket === "running" || conversations.has("running"))) {
+    return "running";
+  }
+  return bucket;
 }
 
 export function buildSidebarWorkspacePlacementModel(input: {

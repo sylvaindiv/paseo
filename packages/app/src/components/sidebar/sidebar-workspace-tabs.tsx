@@ -7,7 +7,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { WorkspaceStatusIndicator } from "@/components/sidebar/sidebar-workspace-row-content";
-import { getStatusBucketLabel } from "@/hooks/sidebar-status-view-model";
+import { getStatusBucketLabel, type StatusBucket } from "@/hooks/sidebar-status-view-model";
 import type { SidebarWorkspacePlacement } from "@/hooks/use-sidebar-workspaces-list";
 import {
   WorkspaceTabOptionRow,
@@ -121,19 +121,23 @@ export function CompactWorkspaceTabs({
   );
 }
 
-type ConversationStatus = "running" | "attention" | "needs_input";
-
 export function SidebarWorkspaceConversations({
   workspace,
   inProjectCard,
+  selected,
 }: {
   workspace: SidebarWorkspacePlacement;
   inProjectCard: boolean;
+  selected: boolean;
 }) {
   const { workspaceId, workspaceKey } = workspace;
   const { tabs, focusedTabId, agents, agentDetails } = useSidebarWorkspaceTabs(workspace);
-  const focusedTarget = tabs.find((tab) => tab.tabId === focusedTabId)?.target;
-  const conversations = new Map<string, { tab: WorkspaceTab; status: ConversationStatus }>();
+  const focusedTarget = selected ? tabs.find((tab) => tab.tabId === focusedTabId)?.target : null;
+  const focusedAgentId = focusedTarget?.kind === "agent" ? focusedTarget.agentId : null;
+  const conversations = new Map<
+    string,
+    { tab: WorkspaceTab; status: StatusBucket; unread: boolean }
+  >();
 
   for (const tab of tabs) {
     const { target } = tab;
@@ -141,8 +145,9 @@ export function SidebarWorkspaceConversations({
     const agent = agents?.get(target.agentId) ?? agentDetails?.get(target.agentId);
     if (!agent || agent.workspaceId !== workspaceId) continue;
     const status = getWorkspaceAgentStatusBucket(agent);
-    if (status === "running" || status === "attention" || status === "needs_input") {
-      conversations.set(target.agentId, { tab, status });
+    const unread = status === "needs_input" || agent.requiresAttention === true;
+    if (status === "running" || unread || target.agentId === focusedAgentId) {
+      conversations.set(target.agentId, { tab, status, unread });
     }
   }
 
@@ -153,14 +158,15 @@ export function SidebarWorkspaceConversations({
       style={[styles.conversations, inProjectCard && styles.conversationsInProject]}
       testID={`sidebar-workspace-conversations-${workspaceKey}`}
     >
-      {Array.from(conversations, ([agentId, { tab, status }]) => (
+      {Array.from(conversations, ([agentId, { tab, status, unread }]) => (
         <SidebarConversationRow
           key={agentId}
           agentId={agentId}
           tab={tab}
           status={status}
+          unread={unread}
           workspace={workspace}
-          selected={focusedTarget?.kind === "agent" && focusedTarget.agentId === agentId}
+          selected={focusedAgentId === agentId}
         />
       ))}
     </View>
@@ -171,12 +177,14 @@ function SidebarConversationRow({
   agentId,
   tab,
   status,
+  unread,
   workspace: { serverId, workspaceId, workspaceKind },
   selected,
 }: {
   agentId: string;
   tab: WorkspaceTab;
-  status: ConversationStatus;
+  status: StatusBucket;
+  unread: boolean;
   workspace: SidebarWorkspacePlacement;
   selected: boolean;
 }) {
@@ -222,7 +230,7 @@ function SidebarConversationRow({
               numberOfLines={1}
               style={[
                 styles.conversationLabel,
-                status !== "running" && styles.conversationLabelUnread,
+                unread && status !== "running" && styles.conversationLabelUnread,
               ]}
             >
               {label}
