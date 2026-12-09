@@ -5,6 +5,7 @@ import Svg, { Circle, Line, Polyline } from "react-native-svg";
 import { withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import { styles } from "./styles";
+import { AdaptiveColumns } from "./adaptive-columns";
 
 function Chart({
   data,
@@ -28,9 +29,10 @@ function Chart({
   const zero = fraction(0);
   const x = (index: number) => (data.length === 1 ? 300 : 16 + (568 * index) / (data.length - 1));
   const y = (value: number) => 144 - fraction(value) * 128;
+  const dense = data.length >= 6;
 
   return (
-    <View style={styles.chart}>
+    <View style={[styles.chart, dense && styles.columnsWidth]}>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
@@ -54,7 +56,7 @@ function Chart({
           ))}
         </Svg>
       )}
-      <View style={styles.chartPoints}>
+      <AdaptiveColumns enabled={dense} style={styles.chartPoints}>
         {data.map(({ label, value }, index) => {
           const end = fraction(values[index]!);
           const active = selected === index;
@@ -66,7 +68,7 @@ function Chart({
             />
           );
         })}
-      </View>
+      </AdaptiveColumns>
     </View>
   );
 }

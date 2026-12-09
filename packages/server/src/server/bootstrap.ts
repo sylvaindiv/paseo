@@ -1503,6 +1503,31 @@ export async function createPaseoDaemon(
     emitWorkspaceUpdatesForWorkspaceIds: emitWorkspaceUpdatesExternal,
     workspaceRegistry,
     projectRegistry,
+    readProjectContext:
+      process.platform === "darwin"
+        ? async (projectId, options) => {
+            try {
+              return await pluginRuntime.invokePluginRpc(
+                "projets",
+                "project.context.read.request",
+                {
+                  ...options,
+                  projectId,
+                },
+              );
+            } catch {
+              return { status: "unavailable" };
+            }
+          }
+        : undefined,
+    editProjectContext:
+      process.platform === "darwin"
+        ? (projectId, operation) =>
+            pluginRuntime.invokePluginRpc("projets", "project.context.edit.request", {
+              projectId,
+              operation,
+            })
+        : undefined,
     createDirectoryWorkspace: async (cwd, title, projectId) => {
       const workspace = await workspaceProvisioning.createWorkspaceForDirectory(
         cwd,

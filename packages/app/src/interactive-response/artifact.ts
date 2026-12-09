@@ -14,6 +14,7 @@ export function artifactState(value: unknown): ArtifactState {
 const messageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
   z.object({ type: z.literal("width"), pixels: z.number().int().min(0).max(32768) }),
+  z.object({ type: z.literal("height"), pixels: z.number().int().min(0).max(32768) }),
   z.object({ type: z.literal("error") }),
   z.object({ type: z.literal("state"), value: z.string().max(65536) }),
   z.object({ type: z.literal("flushed"), id: z.number().int().nonnegative() }),
@@ -28,7 +29,17 @@ export interface HtmlArtifactProps {
   html: string;
   name: string;
   colorScheme?: "light" | "dark";
+  palette?: ArtifactPalette;
 }
+
+export const artifactPaletteSchema = z.object({
+  text: z.string(),
+  control: z.string(),
+  border: z.string(),
+  accent: z.string(),
+  focus: z.string(),
+});
+export type ArtifactPalette = z.infer<typeof artifactPaletteSchema>;
 
 export function artifactProposal(state: Record<string, unknown>, names: readonly string[]): string {
   return names

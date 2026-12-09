@@ -16,6 +16,8 @@ import { useFetchQueries } from "@/data/query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
   InteractiveDocumentSchema,
+  getMultiSelectionFields,
+  readMultiSelection,
   validateInteractiveSource,
   type InteractiveDocument,
   type InteractiveState,
@@ -26,7 +28,7 @@ import { describeToolCall } from "@/tool-calls/detail-level/grouping";
 import { useInteractiveConversation } from "./context";
 import { interactiveToolDocumentId } from "./tool-result";
 import { library } from "./library";
-import { InteractiveFields } from "./fields";
+import { InteractiveFields, type FieldChange } from "./fields";
 import { artifactProposal } from "./artifact";
 import { styles } from "./styles";
 import { sendConversationAction } from "./send";
@@ -43,13 +45,7 @@ class RenderBoundary extends Component<
     return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
-export function InteractiveResponseCard({
-  items,
-  maxHeight,
-}: {
-  items: ToolCallItem[];
-  maxHeight: number;
-}) {
+export function InteractiveResponseCard({ items }: { items: ToolCallItem[] }) {
   const context = useInteractiveConversation();
   const { t } = useTranslation();
   const [selectedId, setSelectedId] = useState<string>();
@@ -101,7 +97,8 @@ export function InteractiveResponseCard({
       ? Math.max(320, ...artifactNames.map((name) => activeWidths![name]!))
       : undefined;
   const multiple = proposals.length > 1;
-  if (!context?.supported) return <Text style={styles.error}>{t("interactive.updateHost")}</Text>;
+  if (!context?.supported)
+    return <Text style={[styles.centered, styles.error]}>{t("interactive.updateHost")}</Text>;
 
   return (
     <View
@@ -109,7 +106,6 @@ export function InteractiveResponseCard({
         styles.card,
         wide || (hasArtifact && artifactWidth === undefined) ? styles.wide : undefined,
         !wide && artifactWidth !== undefined ? styles.artifactCard(artifactWidth) : undefined,
-        { maxHeight: maxHeight || undefined },
       ]}
       testID="interactive-response-rail"
     >
@@ -134,23 +130,15 @@ export function InteractiveResponseCard({
         </ScrollView>
       ) : null}
       {proposals.map(({ id, documentId, status }, index) => (
-        <ScrollView
-          key={id}
-          style={[styles.pageScroll, index !== activeIndex && styles.hidden]}
-          contentContainerStyle={styles.pageContent}
-          keyboardShouldPersistTaps="handled"
-          nestedScrollEnabled
-          testID="interactive-response"
-        >
+        <View key={id} style={index !== activeIndex && styles.hidden} testID="interactive-response">
           <Proposal
             documentId={documentId}
             status={status}
             query={queries[index]!}
-            artifactHeight={maxHeight > 0 ? Math.round(maxHeight * 0.78) : undefined}
             showTitle={!multiple}
             reportWidth={reportWidth}
           />
-        </ScrollView>
+        </View>
       ))}
     </View>
   );
@@ -188,14 +176,12 @@ function Proposal({
   documentId,
   status,
   query,
-  artifactHeight,
   showTitle,
   reportWidth,
 }: {
   documentId: string | null;
   status: ReturnType<typeof describeToolCall>["status"];
   query: UseQueryResult<InteractiveDocument, Error>;
-  artifactHeight?: number;
   showTitle: boolean;
   reportWidth: (documentId: string, name: string, pixels: number) => void;
 }) {
@@ -205,16 +191,16 @@ function Proposal({
     void refetch();
   }, [refetch]);
   if (status === "running" || status === "executing")
-    return <Text style={styles.muted}>{t("interactive.generating")}</Text>;
+    return <Text style={[styles.pageContent, styles.muted]}>{t("interactive.generating")}</Text>;
   if (status !== "completed" || !documentId)
     return (
-      <Text accessibilityRole="alert" style={styles.error}>
+      <Text accessibilityRole="alert" style={[styles.pageContent, styles.error]}>
         {t("interactive.generationError")}
       </Text>
     );
   if (query.isError)
     return (
-      <View>
+      <View style={[styles.content, styles.pageContent]}>
         <Text accessibilityRole="alert" style={styles.error}>
           {String(query.error.message)}
         </Text>
@@ -223,13 +209,13 @@ function Proposal({
         </Button>
       </View>
     );
-  if (!query.data) return <Text style={styles.muted}>{t("interactive.loading")}</Text>;
+  if (!query.data)
+    return <Text style={[styles.pageContent, styles.muted]}>{t("interactive.loading")}</Text>;
   return (
     <DocumentView
       key={`${documentId}:${query.dataUpdatedAt}`}
       document={query.data}
       reload={reload}
-      artifactHeight={artifactHeight}
       showTitle={showTitle}
       reportWidth={reportWidth}
     />
@@ -238,13 +224,11 @@ function Proposal({
 function DocumentView({
   document,
   reload,
-  artifactHeight,
   showTitle,
   reportWidth,
 }: {
   document: InteractiveDocument;
   reload: () => unknown;
-  artifactHeight?: number;
   showTitle: boolean;
   reportWidth: (documentId: string, name: string, pixels: number) => void;
 }) {
@@ -252,6 +236,10 @@ function DocumentView({
   const { t } = useTranslation();
   const [state, setState] = useState(document.state);
   const artifactNames = useMemo(() => getArtifactNames(document.source), [document.source]);
+  const multiSelections = useMemo(
+    () => getMultiSelectionFields(validateInteractiveSource(document.source)),
+    [document.source],
+  );
   const latestState = useRef(document.state);
   const blocked = useRef(false);
   const [error, setError] = useState("");
@@ -299,9 +287,13 @@ function DocumentView({
     };
   }, []);
   const change = useCallback(
-    (name: string, value: string | number) => {
+    (name: string, value: FieldChange) => {
       if (blocked.current || context.readOnly || status !== "idle" || request.current) return;
-      const next: InteractiveState = { ...latestState.current, [name]: value };
+      const current = latestState.current;
+      const next: InteractiveState = {
+        ...current,
+        [name]: typeof value === "function" ? value(current[name]) : value,
+      };
       latestState.current = next;
       setState(next);
       writer.write(next);
@@ -319,13 +311,24 @@ function DocumentView({
       if (failure) throw failure.reason;
       await writer.flush();
       if (blocked.current) throw new Error(t("interactive.reloadConflict"));
+      const submittedState = latestState.current;
+      const customProposal = artifactProposal(submittedState, artifactNames);
+      const choices = multiSelections.map(({ name, label, options }) => {
+        const selected = new Set(readMultiSelection(submittedState[name]));
+        const labels = options.filter(({ id }) => selected.has(id)).map((option) => option.label);
+        return `${label}: ${JSON.stringify(labels)}`;
+      });
+      const basicFields = Object.entries(submittedState)
+        .filter(([name]) => !multiSelections.some((field) => field.name === name))
+        .map(([key, value]) => `${key}: ${String(value)}`);
       request.current ??= {
         id: crypto.randomUUID(),
-        text:
-          artifactProposal(latestState.current, artifactNames) ||
-          `${document.title} — ${document.summary}\n${Object.entries(latestState.current)
-            .map(([key, value]) => `${key}: ${String(value)}`)
-            .join("\n")}`,
+        text: [
+          ...(customProposal
+            ? [customProposal]
+            : [`${document.title} — ${document.summary}`, ...basicFields]),
+          ...choices,
+        ].join("\n"),
         interactiveReference: { documentId: document.id, revision: writer.revision },
       };
       setStatus(await sendConversationAction(context, request.current));
@@ -335,7 +338,7 @@ function DocumentView({
       sending.current = false;
       setPending(false);
     }
-  }, [context, document, t, writer, artifactNames]);
+  }, [context, document, t, writer, artifactNames, multiSelections]);
   const retry = useCallback(() => {
     if (blocked.current) reload();
     else void send();
@@ -349,21 +352,10 @@ function DocumentView({
       state,
       change,
       registerRuntime,
-      artifactHeight,
       reportArtifactWidth,
       disabled: context.readOnly || pending || status !== "idle" || Boolean(error),
     }),
-    [
-      state,
-      change,
-      registerRuntime,
-      artifactHeight,
-      reportArtifactWidth,
-      context.readOnly,
-      pending,
-      status,
-      error,
-    ],
+    [state, change, registerRuntime, reportArtifactWidth, context.readOnly, pending, status, error],
   );
   const fallback = useMemo(
     () => (
@@ -376,42 +368,47 @@ function DocumentView({
   const proposal = artifactProposal(state, artifactNames);
   const label = status === "idle" ? "interactive.send" : (`interactive.${status}` as const);
   return (
-    <View style={styles.content}>
-      {showTitle ? <Text style={styles.title}>{document.title}</Text> : null}
-      <Text style={styles.muted}>{document.summary}</Text>
-      <RenderBoundary fallback={fallback}>
-        <InteractiveFields.Provider value={fields}>
-          <InteractiveRenderer source={document.source} library={library} />
-        </InteractiveFields.Provider>
-      </RenderBoundary>
-      {proposal ? <Text style={styles.text}>{proposal}</Text> : null}
-      <View style={styles.row}>
-        {!context.readOnly ? (
+    <>
+      <View style={[styles.pageContent, styles.content]} testID="interactive-response-content">
+        {showTitle ? <Text style={styles.title}>{document.title}</Text> : null}
+        {document.summary ? <Text style={styles.muted}>{document.summary}</Text> : null}
+        <RenderBoundary fallback={fallback}>
+          <InteractiveFields.Provider value={fields}>
+            <InteractiveRenderer source={document.source} library={library} />
+          </InteractiveFields.Provider>
+        </RenderBoundary>
+        {proposal ? <Text style={styles.text}>{proposal}</Text> : null}
+        {error ? (
+          <View style={styles.content}>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+            <View style={styles.row}>
+              <Button size="sm" variant="ghost" onPress={reload}>
+                {t("interactive.reload")}
+              </Button>
+              {!blocked.current ? (
+                <Button size="sm" onPress={retry}>
+                  {t("interactive.retry")}
+                </Button>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+      </View>
+      {!context.readOnly ? (
+        <View style={styles.footer}>
           <Button
             size="sm"
+            variant={status === "idle" ? "default" : "secondary"}
             onPress={send}
             loading={pending}
             disabled={status !== "idle" || !context.client}
           >
             {t(label)}
           </Button>
-        ) : null}
-      </View>
-      {error ? (
-        <View>
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-          <Button size="sm" variant="ghost" onPress={reload}>
-            {t("interactive.reload")}
-          </Button>
-          {!blocked.current ? (
-            <Button size="sm" onPress={retry}>
-              {t("interactive.retry")}
-            </Button>
-          ) : null}
         </View>
       ) : null}
-    </View>
+    </>
   );
 }

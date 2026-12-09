@@ -5,16 +5,19 @@ import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { useArtifact, type ArtifactCommand } from "./use-artifact";
 import { styles } from "./styles";
-export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifactProps) {
+export function HtmlArtifact({ html, name, colorScheme = "light", palette }: HtmlArtifactProps) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const post = useCallback(
     (command: ArtifactCommand) => frame.current?.contentWindow?.postMessage(command, "*"),
     [],
   );
-  const runtime = useArtifact({ html, name, post, colorScheme });
+  const runtime = useArtifact({ html, name, post, colorScheme, palette });
   const { receive, height } = runtime;
-  const frameStyle = useMemo(() => ({ width: "100%", height, border: 0 }), [height]);
+  const frameStyle = useMemo(
+    () => ({ width: "100%", height, border: 0, colorScheme }),
+    [height, colorScheme],
+  );
   useEffect(() => {
     function message(event: MessageEvent<unknown>) {
       if (event.source === frame.current?.contentWindow) receive(event.data);
@@ -44,9 +47,13 @@ export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifact
           style={frameStyle}
         />
       ) : null}
-      <Button size="sm" variant="ghost" onPress={runtime.reload}>
-        {t("interactive.reload")}
-      </Button>
+      {runtime.status === "error" ? (
+        <View style={styles.row}>
+          <Button size="sm" variant="ghost" onPress={runtime.reload}>
+            {t("interactive.reload")}
+          </Button>
+        </View>
+      ) : null}
     </View>
   );
 }

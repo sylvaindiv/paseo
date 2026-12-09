@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { openProjectTodoStore } from "./project-todos.js";
@@ -11,6 +12,8 @@ import {
   type SequenceRun,
 } from "../shared/sequence.js";
 import { registerSequenceTracking } from "./sequence-tracking.js";
+import { registerProjectContext } from "./project-context.js";
+import { projectContextEdit, projectContextLink } from "../shared/project-context.js";
 import { agentPrompt } from "../shared/agent-prompt.js";
 
 let directory: string;
@@ -26,6 +29,64 @@ beforeEach(async () => {
 afterEach(async () => {
   store.close();
   await rm(directory, { recursive: true, force: true });
+});
+
+test("project context writes require a grant for the current link", async () => {
+  const db = new DatabaseSync(path.join(directory, "projets-context.sqlite3"));
+  db.exec(`
+    CREATE TABLE project_context_links (project_id TEXT PRIMARY KEY, library TEXT NOT NULL, things_project_id TEXT NOT NULL);
+    INSERT INTO project_context_links VALUES ('paseo', 'library', 'first');
+  `);
+  db.close();
+  const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
+  const server = {
+    handle(rpc: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) {
+      handlers.set(rpc.name, handler);
+    },
+  } as unknown as PluginServerContext;
+  const context = {
+    paseo: { projects: { list: async () => ({ projects: [{ projectId: "paseo" }] }) } },
+  };
+  const atlas = { library: "library", thingsProjectId: "first" };
+  const boreal = { library: "library", thingsProjectId: "second" };
+  const stop = registerProjectContext(
+    server,
+    {
+      readProjects: async () => ({
+        projectCatalog: {
+          library: "library",
+          projects: [
+            { id: "first", title: "First" },
+            { id: "second", title: "Second" },
+          ],
+        },
+      }),
+      editProject: async ({ id }) => ({ projectEdit: { id } }),
+    },
+    directory,
+  );
+  const link = handlers.get(projectContextLink.name)!;
+  const edit = handlers.get(projectContextEdit.name)!;
+  const grant = (target: typeof atlas, canWrite: boolean) =>
+    link({ action: "permission", projectId: "paseo", link: { ...target, canWrite } }, context);
+  const write = () => edit({ projectId: "paseo", operation: { action: "writeNote" } }, context);
+  try {
+    expect(await link({ action: "read", projectId: "paseo" }, context)).toEqual({
+      ...atlas,
+      canWrite: false,
+    });
+    expect(await write()).toHaveProperty("error");
+    await grant(atlas, true);
+    expect(await write()).toEqual({ projectEdit: { id: "first" } });
+    await grant(atlas, false);
+    expect(await write()).toHaveProperty("error");
+    await grant(atlas, true);
+    await link({ action: "write", projectId: "paseo", link: boreal }, context);
+    await expect(grant(atlas, true)).rejects.toThrow(/le lien/i);
+    expect(await write()).toHaveProperty("error");
+  } finally {
+    stop();
+  }
 });
 
 test("each project has its own list with durable titles and subtasks", () => {

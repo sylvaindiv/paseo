@@ -95,3 +95,62 @@ describe("analyse du mail", () => {
     },
   );
 });
+
+it("analyse la fin d’un mail long et regroupe les passages avec leurs extraits", async () => {
+  const threadId = "12b1d518-f336-4634-9a4e-2e44f7539f9e";
+  const form = {
+    title: "Corriger le formulaire",
+    notes: "",
+    subtasks: ["Rétablir l’envoi", "Rendre le téléphone facultatif"],
+    deadline: null,
+    projectId: "absent",
+    evidence: "Le formulaire ne s’envoie plus. Le téléphone doit être facultatif.",
+  };
+  const brochure = {
+    ...form,
+    title: "Remplacer la brochure",
+    subtasks: [],
+    deadline: "2026-12-15",
+    evidence: "Remplace la brochure PDF.",
+  };
+  const response = (tasks: unknown[]) => ({
+    status: "idle",
+    lastMessage: JSON.stringify({ summary: "Résumé", answer: "Conseil", tasks }),
+  });
+  const run = vi
+    .fn<(prompt: string) => Promise<unknown>>()
+    .mockResolvedValueOnce(response([form]))
+    .mockResolvedValueOnce(response([brochure]))
+    .mockResolvedValueOnce(response([{ ...brochure, evidence: "Extrait inventé." }]))
+    .mockResolvedValueOnce(response([form, brochure]));
+  const agent = {
+    refresh: async () => ({ agent: { labels: { "projets.coach": threadId } } }),
+    run,
+    hibernate: vi.fn(async () => {}),
+  };
+  const handle = vi.fn();
+  registerMailTriage({ handle } as never, vi.fn() as never);
+  const [, handler] = handle.mock.calls[0];
+  const body =
+    form.evidence + "\n" + " ".repeat(16100) + brochure.evidence + "\ncamille@example.test";
+  const input = analyzeMail.input.parse({
+    threadId,
+    sender: "Camille",
+    subject: "Corrections",
+    body,
+    multiple: true,
+    today: "2026-12-09",
+    guidance: "",
+    projects: [],
+  });
+  await expect(handler(input, { paseo: { agents: { ref: () => agent } } })).resolves.toMatchObject({
+    tasks: [
+      { ...form, projectId: null },
+      { ...brochure, projectId: null },
+    ],
+  });
+  expect(run.mock.calls[0][0]).not.toContain(brochure.evidence);
+  expect(run.mock.calls[1][0]).toContain(brochure.evidence);
+  expect(run.mock.calls[2][0]).toContain("Fusionne les doublons");
+  expect(run.mock.calls[3][0]).toContain("Reformule");
+});

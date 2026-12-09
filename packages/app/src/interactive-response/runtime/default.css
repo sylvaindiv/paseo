@@ -1,0 +1,70 @@
+:where(:root) {
+  --paseo-text: #25272d;
+  --paseo-control: #f7f8fa;
+  --paseo-border: #8a8e99;
+  --paseo-accent: #495c8c;
+  --paseo-focus: var(--paseo-accent);
+}
+
+:where(:root[data-paseo-theme="dark"]) {
+  --paseo-text: #eeeef0;
+  --paseo-control: #28282d;
+  --paseo-border: #777780;
+  --paseo-accent: #adbcea;
+}
+
+:where(*) {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+:where(html) {
+  overflow-y: hidden;
+}
+
+:where(body) {
+  margin: 8px;
+  color: var(--paseo-text);
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+:where(p) {
+  margin: 0 0 0.75em;
+}
+
+:where(label) {
+  cursor: pointer;
+}
+
+:where(button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  min-height: 32px;
+  padding: 4px 10px;
+  font: inherit;
+  color: inherit;
+  background-color: var(--paseo-control);
+  border: 1px solid var(--paseo-border);
+  border-radius: 6px;
+}
+
+:where(button) {
+  cursor: pointer;
+}
+
+:where(input:is([type="checkbox"], [type="radio"], [type="range"]), progress) {
+  accent-color: var(--paseo-accent);
+}
+
+:where(input:is([type="checkbox"], [type="radio"])) {
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+}
+
+:where(button, input, select, textarea):where(:focus-visible) {
+  outline: 2px solid var(--paseo-focus);
+  outline-offset: 2px;
+}

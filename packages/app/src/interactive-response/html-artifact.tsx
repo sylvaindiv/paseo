@@ -10,7 +10,7 @@ const ORIGINS = ["about:blank"];
 function allowNavigation(request: { url: string }) {
   return request.url === "about:blank";
 }
-export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifactProps) {
+export function HtmlArtifact({ html, name, colorScheme = "light", palette }: HtmlArtifactProps) {
   const { t } = useTranslation();
   const frame = useRef<WebView>(null);
   const post = useCallback((command: ArtifactCommand) => {
@@ -18,7 +18,7 @@ export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifact
       `window.__PASEO_ARTIFACT_RECEIVE__?.(${JSON.stringify(command)});true;`,
     );
   }, []);
-  const runtime = useArtifact({ html, name, post, colorScheme });
+  const runtime = useArtifact({ html, name, post, colorScheme, palette });
   const source = useMemo(() => ({ html: runtime.source }), [runtime.source]);
   const { receive, fail, height } = runtime;
   const frameStyle = useMemo(() => ({ height }), [height]);
@@ -49,6 +49,7 @@ export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifact
           ref={frame}
           source={source}
           style={frameStyle}
+          scrollEnabled={false}
           javaScriptEnabled
           domStorageEnabled={false}
           allowFileAccess={false}
@@ -64,9 +65,13 @@ export function HtmlArtifact({ html, name, colorScheme = "light" }: HtmlArtifact
           setSupportMultipleWindows={false}
         />
       ) : null}
-      <Button size="sm" variant="ghost" onPress={runtime.reload}>
-        {t("interactive.reload")}
-      </Button>
+      {runtime.status === "error" ? (
+        <View style={styles.row}>
+          <Button size="sm" variant="ghost" onPress={runtime.reload}>
+            {t("interactive.reload")}
+          </Button>
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { InteractiveFields } from "./fields";
-import { artifactMessage } from "./artifact";
+import { artifactMessage, type ArtifactPalette } from "./artifact";
 import { artifactDocument } from "./runtime/document";
 import { useArtifactActive } from "./visibility";
 
@@ -11,7 +11,7 @@ export interface ArtifactCommand {
   command:
     | { type: "disabled"; disabled: boolean }
     | { type: "flush"; id: number }
-    | { type: "theme"; colorScheme: "light" | "dark" };
+    | { type: "theme"; colorScheme: "light" | "dark"; palette?: ArtifactPalette };
 }
 interface PendingFlush {
   promise: Promise<void>;
@@ -25,8 +25,9 @@ interface ArtifactOptions {
   name: string;
   post: (command: ArtifactCommand) => void;
   colorScheme: "light" | "dark";
+  palette?: ArtifactPalette;
 }
-export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) {
+export function useArtifact({ html, name, post, colorScheme, palette }: ArtifactOptions) {
   const active = useArtifactActive();
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -36,9 +37,10 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
   const fields = useContext(InteractiveFields);
   const { registerRuntime } = fields;
   const { t } = useTranslation();
-  const latest = useRef({ fields, post, colorScheme });
-  latest.current = { fields, post, colorScheme };
+  const latest = useRef({ fields, post, colorScheme, palette });
+  latest.current = { fields, post, colorScheme, palette };
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [measuredHeight, setMeasuredHeight] = useState<number>();
   const [revision, setRevision] = useState(0);
   const [sessionId] = useState(() => crypto.randomUUID());
   const session = `${sessionId}:${revision}`;
@@ -67,6 +69,7 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
       initial: typeof value === "string" ? value : undefined,
       disabled: fields.disabled,
       colorScheme,
+      palette,
     });
   }
   const fail = useCallback(() => {
@@ -100,12 +103,18 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
           });
           latest.current.post({
             session,
-            command: { type: "theme", colorScheme: latest.current.colorScheme },
+            command: {
+              type: "theme",
+              colorScheme: latest.current.colorScheme,
+              palette: latest.current.palette,
+            },
           });
           if (pending.current)
             latest.current.post({ session, command: { type: "flush", id: pending.current.id } });
         } else if (message.type === "width") {
           latest.current.fields.reportArtifactWidth?.(name, message.pixels);
+        } else if (message.type === "height") {
+          setMeasuredHeight(message.pixels);
         } else if (message.type === "error") fail();
         else if (message.type === "state") latest.current.fields.change(name, message.value);
         else if (pending.current?.id === message.id) {
@@ -123,8 +132,8 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
     latest.current.post({ session, command: { type: "disabled", disabled: fields.disabled } });
   }, [session, fields.disabled]);
   useEffect(() => {
-    latest.current.post({ session, command: { type: "theme", colorScheme } });
-  }, [session, colorScheme]);
+    latest.current.post({ session, command: { type: "theme", colorScheme, palette } });
+  }, [session, colorScheme, palette]);
   const flush = useCallback(() => {
     if (failed.current) return Promise.reject(new Error(t("interactive.renderError")));
     if (pending.current) return pending.current.promise;
@@ -191,7 +200,7 @@ export function useArtifact({ html, name, post, colorScheme }: ArtifactOptions) 
   }, [active, flush, reload]);
   return {
     source: source.current,
-    height: fields.artifactHeight ?? 360,
+    height: measuredHeight ?? 360,
     status,
     revision,
     receive,

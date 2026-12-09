@@ -11,6 +11,8 @@ import {
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { deriveWorkspaceIconBucket } from "@/hooks/sidebar-workspaces-view-model";
+import { useSessionStore } from "@/stores/session-store";
 import {
   hasSidebarWorkspaceTrailing,
   type SidebarWorkspaceTrailing,
@@ -126,6 +128,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     settings: { workspaceTitleSource },
   } = useAppSettings();
   const workspaceLabel = resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
+  const iconBucket = useSessionStore((state) =>
+    deriveWorkspaceIconBucket(workspace, state.sessions[workspace.serverId]?.agents),
+  );
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
@@ -148,14 +153,14 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             emoji={leadingProjectIcon?.emoji}
             displayName={leadingProjectName}
             projectViewKey={workspace.projectViewKey}
-            statusBucket={workspace.statusBucket}
+            statusBucket={iconBucket}
             backdrop={backdrop}
             loading={isLoading}
             testID={`sidebar-row-project-icon-${workspace.workspaceKey}`}
           />
         ) : (
           <WorkspaceStatusIndicator
-            bucket={workspace.statusBucket}
+            bucket={iconBucket}
             workspaceKind={workspace.workspaceKind}
             loading={isLoading}
             reserveIdleSpace={reserveIdleStatusIndicatorSpace}

@@ -23,6 +23,7 @@ interface E2EDaemonClientConfig {
   clientId: string;
   clientType: "cli";
   appVersion?: string;
+  capabilities?: Record<string, unknown>;
   webSocketFactory?: NodeWebSocketFactory;
 }
 
@@ -34,6 +35,7 @@ export interface ConnectDaemonClientOptions {
   clientIdPrefix: string;
   appVersion?: string;
   port?: number;
+  capabilities?: Record<string, unknown>;
 }
 
 /**
@@ -50,6 +52,7 @@ export async function connectDaemonClient<ClientInstance extends { connect(): Pr
     clientId: `${options.clientIdPrefix}-${randomUUID()}`,
     clientType: "cli",
     appVersion: options.appVersion ?? loadAppVersion(),
+    capabilities: options.capabilities,
     webSocketFactory: createNodeWebSocketFactory(),
   });
   await client.connect();

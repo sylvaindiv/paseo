@@ -1,17 +1,15 @@
 import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
-import { gotoWorkspace, clickNewTerminal } from "../support/helpers/launcher";
+import { clickNewTerminal } from "../support/helpers/launcher";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
+import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { getServerId } from "../support/helpers/server-id";
 import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
-// Model B sidebar shape: every project — git or non-git, single- or
-// multi-workspace — renders as the same expandable parent, the deepest sidebar
-// level is the workspace row, and tabs/agents/terminals NEVER appear in the
-// sidebar. These specs prove all three invariants end to end.
+// In project grouping, every project is expandable and the selected desktop
+// workspace also shows its conversations that need attention or are working.
 
 function workspaceRow(page: Page, workspaceId: string) {
   return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
@@ -23,6 +21,10 @@ function projectRow(page: Page, projectKey: string) {
 
 function projectNewWorktreeIcon(page: Page, projectKey: string) {
   return page.getByTestId(`sidebar-project-new-worktree-${projectEquivalenceViewKey(projectKey)}`);
+}
+
+function readTestIds(elements: Element[]): Array<string | null> {
+  return elements.map((element) => element.getAttribute("data-testid"));
 }
 
 async function seedSecondWorkspace(seeded: SeededWorkspace, title: string): Promise<string> {
@@ -86,33 +88,92 @@ test.describe("Model B sidebar shape", () => {
     }
   });
 
-  test("no tab, agent, or terminal ever renders as a sidebar row", async ({ page }) => {
-    const mock = await seedMockAgentWorkspace({
-      repoPrefix: "model-b-leaf-",
-      title: "Leaf workspace",
-    });
+  test("the active workspace shows only conversations to follow", async ({ page }) => {
+    const seeded = await seedWorkspace({ repoPrefix: "model-b-conversations-" });
 
     try {
-      // Open the workspace and materialize both an agent tab and a terminal tab.
-      await gotoWorkspace(page, mock.workspaceId);
-      await expect(
-        page.getByTestId(`workspace-tab-agent_${mock.agentId}`).filter({ visible: true }),
-      ).toBeVisible();
+      const { client, repoPath, workspaceId } = seeded;
+      const seedAgent = async (title: string, model = "e2e-fast-stream") => {
+        const agent = await client.createAgent({
+          provider: "mock",
+          cwd: repoPath,
+          workspaceId,
+          title,
+          modeId: "load-test",
+          model,
+        });
+        await client.waitForAgentUpsert(agent.id, (snapshot) => snapshot.status === "idle", 30_000);
+        return agent.id;
+      };
+      const idle = await seedAgent("Inactive conversation");
+      const running = await seedAgent("Conversation in progress", "one-minute-stream");
+      const unread = await seedAgent("Finished conversation");
+      const permission = await seedAgent("Conversation awaiting approval", "ten-second-stream");
+      const otherWorkspaceId = await seedSecondWorkspace(seeded, "Other workspace");
 
+      await openAgentRoute(page, { workspaceId, agentId: idle });
+      await waitForSidebarHydration(page);
+      await expect(
+        page.getByTestId(`workspace-tab-agent_${idle}`).filter({ visible: true }),
+      ).toBeVisible();
       await clickNewTerminal(page);
       await expect(
         page.locator('[data-testid^="workspace-tab-terminal_"]').filter({ visible: true }).first(),
-      ).toBeVisible({ timeout: 30_000 });
+      ).toBeVisible();
 
-      // The deepest level inside the sidebar is the workspace row: no tab,
-      // agent, or terminal element appears as a sidebar descendant.
-      const sidebar = page.getByTestId("sidebar-sessions").filter({ visible: true }).first();
-      await expect(workspaceRow(page, mock.workspaceId).first()).toBeVisible({ timeout: 30_000 });
+      await client.sendAgentMessage(unread, "Finish this response.");
+      await client.waitForFinish(unread, 20_000);
+      await client.sendAgentMessage(permission, "Emit synthetic plan approval.");
+      expect((await client.waitForFinish(permission, 15_000)).status).toBe("permission");
+      await client.sendAgentMessage(running, "Stay busy.");
+
+      const sidebar = page.getByTestId("sidebar-project-workspace-list-scroll");
+      const list = sidebar.getByTestId(
+        `sidebar-workspace-conversations-${getServerId()}:${workspaceId}`,
+      );
+      const row = (agentId: string) => list.getByTestId(`sidebar-agent-row-${agentId}`);
+      const tab = (agentId: string) =>
+        page.getByTestId(`workspace-tab-agent_${agentId}`).filter({ visible: true });
+
+      await expect(workspaceRow(page, workspaceId)).toContainText(seeded.workspaceName);
+      await expect(list.getByRole("button")).toHaveCount(3);
+      await expect(row(running)).toBeVisible();
+      await expect(row(unread)).toBeVisible();
+      await expect(row(permission)).toBeVisible();
+      await expect(row(idle)).toHaveCount(0);
+      const tabIds = await page
+        .locator('[data-testid^="workspace-tab-agent_"]:visible')
+        .evaluateAll(readTestIds);
+      const conversationsInTabOrder = tabIds
+        .filter((id) => id !== `workspace-tab-agent_${idle}`)
+        .map((id) => id?.replace("workspace-tab-agent_", "sidebar-agent-row-"));
+      await expect
+        .poll(() => list.getByRole("button").evaluateAll(readTestIds))
+        .toEqual(conversationsInTabOrder);
       await expect(sidebar.locator('[data-testid^="workspace-tab-"]')).toHaveCount(0);
-      await expect(sidebar.locator('[data-testid^="sidebar-agent-row-"]')).toHaveCount(0);
       await expect(sidebar.locator('[data-testid^="sidebar-terminal-row-"]')).toHaveCount(0);
+
+      await row(permission).click();
+      await expect(tab(permission)).toHaveAttribute("aria-selected", "true");
+      await expect(row(permission)).toHaveAttribute("aria-selected", "true");
+
+      await row(unread).click();
+      await expect(tab(unread)).toHaveAttribute("aria-selected", "true");
+      await expect(row(unread)).toHaveCount(0);
+      await expect(row(permission)).toBeVisible();
+
+      await client.setWorkspacePinned(workspaceId, true);
+      await expect(
+        sidebar
+          .getByTestId("sidebar-pinned-section")
+          .getByTestId(`sidebar-agent-row-${permission}`),
+      ).toBeVisible();
+
+      await workspaceRow(page, otherWorkspaceId).click();
+      await expect(page).toHaveURL(new RegExp(`/workspace/${otherWorkspaceId}$`));
+      await expect(sidebar.locator('[data-testid^="sidebar-agent-row-"]')).toHaveCount(0);
     } finally {
-      await mock.cleanup();
+      await seeded.cleanup();
     }
   });
 
@@ -135,7 +196,7 @@ test.describe("Model B sidebar shape", () => {
       // Switch to status grouping.
       await selectSidebarStatusGrouping(page);
 
-      const sidebar = page.getByTestId("sidebar-sessions").filter({ visible: true }).first();
+      const sidebar = page.getByTestId("sidebar-status-list-scroll");
 
       // The idle workspace lands in the Done bucket; the busy mock-agent workspace
       // lands in the Working bucket. Each workspace is bucketed independently.
@@ -159,6 +220,7 @@ test.describe("Model B sidebar shape", () => {
       // Only workspace rows are shown — no tab/agent/terminal leaves leak into
       // the status view.
       await expect(sidebar.locator('[data-testid^="workspace-tab-"]')).toHaveCount(0);
+      await expect(sidebar.locator('[data-testid^="sidebar-agent-row-"]')).toHaveCount(0);
 
       // Status mode drops the project grouping, so each row leads its subtitle
       // with the project's icon to keep projects distinguishable.

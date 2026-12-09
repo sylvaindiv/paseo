@@ -27,7 +27,6 @@ import {
   Text,
   Pressable,
   Platform,
-  type LayoutChangeEvent,
   type PressableStateCallbackType,
   type StyleProp,
   type ViewStyle,
@@ -419,10 +418,6 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const toolCallDetailLevel = useSettings((settings) => settings.toolCallDetailLevel);
     const chatOutlineEnabled = useSettings((settings) => settings.chatOutlineEnabled);
     const contentMaxWidth = useSettings(resolveContentMaxWidth);
-    const [conversationHeight, setConversationHeight] = useState(0);
-    const handleConversationLayout = useCallback((event: LayoutChangeEvent) => {
-      setConversationHeight(event.nativeEvent.layout.height);
-    }, []);
     const viewportRef = useRef<StreamViewportHandle | null>(null);
     const pendingClientMessageIds = useMemo(
       () => new Set(pendingMessageSubmissions.map((submission) => submission.clientMessageId)),
@@ -1059,7 +1054,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     ]);
 
     const interactiveLoading = useMemo(
-      () => <Text style={interactiveStyles.muted}>{t("interactive.generating")}</Text>,
+      () => (
+        <Text style={[interactiveStyles.centered, interactiveStyles.muted]}>
+          {t("interactive.generating")}
+        </Text>
+      ),
       [t],
     );
     const renderSingleToolCallItem = useCallback(
@@ -1224,7 +1223,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           const proposals = interactiveGroups.byHostId.get(item.id);
           content = proposals ? (
             <Suspense fallback={interactiveLoading}>
-              <InteractiveResponseCard items={proposals} maxHeight={conversationHeight * 0.7} />
+              <InteractiveResponseCard items={proposals} />
             </Suspense>
           ) : null;
         } else if (header) {
@@ -1247,7 +1246,6 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         });
       },
       [
-        conversationHeight,
         handleForkAssistantTurn,
         interactiveGroups,
         interactiveLoading,
@@ -1483,10 +1481,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         visibleMessageIds={visibleMessageIds}
       >
         <ToolCallSheetProvider>
-          <AssistantSelectionCopySurface
-            style={stylesheet.container}
-            onLayout={handleConversationLayout}
-          >
+          <AssistantSelectionCopySurface style={stylesheet.container}>
             <MessageOuterSpacingProvider disableOuterSpacing>
               {streamRenderStrategy.render({
                 agentId,
@@ -2051,6 +2046,7 @@ const stylesheet = StyleSheet.create((theme) => ({
   },
   interactiveRail: {
     width: "100%",
+    paddingHorizontal: theme.spacing[3],
   },
   listContentContainer: {
     paddingVertical: 0,

@@ -4,6 +4,10 @@ import { AgentBrowserError, agentBrowserDashboardsForHome } from "./agent-browse
 import type { DesktopToolsBroker } from "./desktop-tools/broker.js";
 import { selectResponseContext } from "./response-context.js";
 import { interactiveResponsesForHome } from "./interactive-responses.js";
+import {
+  getMultiSelectionFields,
+  validateInteractiveSource,
+} from "@getpaseo/protocol/interactive-response";
 import { workspaceTodosForHome } from "./workspace-todos.js";
 import { searchTimeline } from "./agent/chat-search/index.js";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
@@ -8670,6 +8674,7 @@ export class Session {
       { type: "conversation.ui.get.request" | "conversation.ui.state.update.request" }
     >,
   ): Promise<void> {
+    const supportsMultiSelection = this.supports(CLIENT_CAPS.interactiveMultiSelection);
     const type =
       msg.type === "conversation.ui.get.request"
         ? "conversation.ui.get.response"
@@ -8682,6 +8687,14 @@ export class Session {
         msg.type === "conversation.ui.get.request"
           ? await store.get(resolved.agentId, msg.documentId)
           : await store.update(resolved.agentId, msg.documentId, msg.revision, msg.state);
+      // COMPAT(interactiveMultiSelection): added after v0.11.1, remove once the supported client floor renders MultiSelection.
+      if (
+        msg.type === "conversation.ui.get.request" &&
+        !supportsMultiSelection &&
+        getMultiSelectionFields(validateInteractiveSource(document.source)).length
+      ) {
+        throw new Error("Update Paseo to view this interactive response.");
+      }
       this.emit({ type, payload: { requestId: msg.requestId, document, error: null } });
     } catch (error) {
       this.emit({

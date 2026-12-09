@@ -17,12 +17,10 @@ export function getArtifactNames(source: string): string[] {
   return names;
 }
 
-const WIDE_COMPONENTS = new Set(["Comparison", "Mermaid"]);
-
 export function usesWideLayout(source: string): boolean {
   function visit(node: Root): boolean {
     return (
-      WIDE_COMPONENTS.has(node.typeName) ||
+      node.typeName === "Mermaid" ||
       (Array.isArray(node.props.children) &&
         node.props.children.some((child) => visit(child as Root)))
     );

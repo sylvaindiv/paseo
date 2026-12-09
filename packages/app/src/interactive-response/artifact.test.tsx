@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import React, { createElement, useMemo } from "react";
 import { artifactProgram, artifactState, artifactMessage, artifactProposal } from "./artifact";
-import { InteractiveFields } from "./fields";
+import { InteractiveFields, type FieldChange } from "./fields";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import { useArtifact, type ArtifactCommand } from "./use-artifact";
 
@@ -85,8 +85,8 @@ it.each([false, true])(
     const fields = {
       state,
       disabled: false,
-      change: (name: string, value: string | number) => {
-        state[name] = String(value);
+      change: (name: string, value: FieldChange) => {
+        state[name] = String(typeof value === "function" ? value(state[name]) : value);
       },
       registerRuntime: (flush: () => Promise<void>) => {
         registeredFlush = flush;
@@ -115,6 +115,10 @@ it.each([false, true])(
     try {
       const session = commands.at(-1)!.session;
       act(() => result.current.receive({ session, message: { type: "ready" } }));
+      act(() => result.current.receive({ session, message: { type: "height", pixels: 80 } }));
+      expect(result.current.height).toBe(80);
+      act(() => result.current.receive({ session, message: { type: "height", pixels: 800 } }));
+      expect(result.current.height).toBe(800);
       active = false;
       rerender();
       expect(result.current.mounted).toBe(true);
@@ -237,7 +241,6 @@ it("waits for pending visual state when another visual fails and blocks sending"
       items: [
         { id: "tool" } as React.ComponentProps<typeof InteractiveResponseCard>["items"][number],
       ],
-      maxHeight: 420,
     }),
   );
   try {

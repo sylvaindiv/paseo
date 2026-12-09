@@ -11,6 +11,7 @@ import {
   computeSidebarOrderUpdates,
   createSidebarWorkspaceEntry,
   deriveProjectStatusBucket,
+  deriveWorkspaceIconBucket,
   deriveSidebarLoadingState,
   shouldShowSidebarHostLabels,
   type ProjectStatusSession,
@@ -745,6 +746,25 @@ function projectWorkspace(id: string, status: WorkspaceDescriptor["status"]): Wo
     status,
   });
 }
+
+describe("deriveWorkspaceIconBucket", () => {
+  it("shows a reply request first, then a completed conversation, then running work", () => {
+    const workspaceId = "ws";
+    const row = { workspaceId, statusBucket: "running" } as const;
+    const running = agent({ id: "running", workspaceId, status: "running" });
+    const idle = agent({ id: "idle", workspaceId, status: "idle" });
+    const finished = { ...idle, id: "finished", lastUserMessageAt: new Date(1) };
+    const unread = { ...finished, requiresAttention: true, attentionReason: "finished" } as const;
+    const waiting = { ...unread, id: "waiting", attentionReason: "permission" } as const;
+    const icon = (...agents: Agent[]) =>
+      deriveWorkspaceIconBucket(row, new Map(agents.map((entry) => [entry.id, entry])));
+
+    expect(icon(running, idle, { ...finished, archivedAt: new Date(2) })).toBe("running");
+    expect(icon(finished, running)).toBe("done");
+    expect(icon(running, unread)).toBe("attention");
+    expect(icon(running, unread, waiting)).toBe("needs_input");
+  });
+});
 
 describe("deriveProjectStatusBucket", () => {
   it("is done when the project has no workspaces", () => {

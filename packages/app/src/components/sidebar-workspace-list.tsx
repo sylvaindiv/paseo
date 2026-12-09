@@ -46,7 +46,10 @@ import {
   Plus,
   Trash2,
 } from "lucide-react-native";
-import { CompactWorkspaceTabs } from "@/components/sidebar/compact-workspace-tabs";
+import {
+  CompactWorkspaceTabs,
+  SidebarWorkspaceConversations,
+} from "@/components/sidebar/sidebar-workspace-tabs";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
@@ -1513,6 +1516,9 @@ function WorkspaceRowItem({
           onWorkspacePress={onWorkspacePress}
         />
       ) : null}
+      {platformIsWeb && !isCompact && selected && workspaceEntry ? (
+        <SidebarWorkspaceConversations workspace={workspace} inProjectCard={!leadingProjectName} />
+      ) : null}
     </>
   );
 }
@@ -2824,7 +2830,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   projectWorkspaceRow: {
     marginHorizontal: theme.spacing[1.5],
-    paddingLeft: theme.spacing[2] - theme.spacing[1.5],
+    // The status slot is 4px taller than it is wide and centers the mark.
+    paddingLeft: theme.spacing[2] + theme.spacing[0.5],
     paddingRight: theme.spacing[3] - theme.spacing[1.5],
     borderRadius: theme.borderRadius.md,
   },

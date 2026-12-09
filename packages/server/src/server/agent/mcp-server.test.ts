@@ -723,6 +723,13 @@ function createPaseoWorktreeForMcpTest(options: {
     upsert: async (record) => {
       projects.set(record.projectId, record);
     },
+    update: async (projectId, updater) => {
+      const current = projects.get(projectId);
+      if (!current) return null;
+      const updated = updater(current);
+      projects.set(projectId, updated);
+      return updated;
+    },
     archive: async (projectId, archivedAt) => {
       const project = projects.get(projectId);
       if (project) projects.set(projectId, { ...project, archivedAt });
@@ -913,6 +920,84 @@ describe("shared workspace todos tools", () => {
       await topLevel.close();
     }
   });
+});
+
+it("scopes Things context reads and edits to the caller's worktree project", async () => {
+  const timestamp = "2026-10-09T00:00:00.000Z";
+  const project = createPersistedProjectRecord({
+    projectId: "project-1",
+    rootPath: REPO_CWD,
+    kind: "git",
+    displayName: "Project",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: BROWSER_WORKSPACE_ID,
+    projectId: project.projectId,
+    cwd: `${REPO_CWD}/worktrees/feature`,
+    kind: "worktree",
+    displayName: "Feature",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const readProjectContext = vi.fn(async () => ({ status: "available", tasks: [] }));
+  const editProjectContext = vi.fn(async () => ({ projectEdit: { id: "task-1" } }));
+  const dependencies = {
+    agentManager: new BoundaryAgentManagerFake() as AgentManager,
+    agentStorage: new BoundaryAgentStorageFake() as AgentStorage,
+    providerSnapshotManager:
+      new BoundaryProviderSnapshotManagerFake() as unknown as ProviderSnapshotManager,
+    workspaceRegistry: {
+      get: async (id: string) => (id === workspace.workspaceId ? workspace : null),
+      list: async () => [workspace],
+      upsert: async () => undefined,
+    },
+    projectRegistry: {
+      get: async (id: string) => (id === project.projectId ? project : null),
+      list: async () => [project],
+    },
+    readProjectContext,
+    editProjectContext,
+    logger: createTestLogger(),
+  };
+  const server = await createAgentMcpServer({ ...dependencies, callerAgentId: "agent-1" });
+  const client = await connectInMemoryMcpClient(server);
+  try {
+    const result = await client.callTool({
+      name: "read_project_context",
+      arguments: { projectId: "another-project", includeTasks: true, offset: 50 },
+    });
+    expect(result.structuredContent).toEqual({ status: "available", tasks: [] });
+    expect(readProjectContext).toHaveBeenCalledExactlyOnceWith(project.projectId, {
+      includeTasks: true,
+      offset: 50,
+    });
+    const operation = { action: "completeTask", taskId: "task-1", version: "version-1" };
+    const edited = await client.callTool({ name: "edit_project_context", arguments: operation });
+    expect(edited.structuredContent).toEqual({ projectEdit: { id: "task-1" } });
+    expect(editProjectContext).toHaveBeenCalledExactlyOnceWith(project.projectId, operation);
+
+    workspace.archivedAt = timestamp;
+    const archived = await client.callTool({ name: "read_project_context", arguments: {} });
+    expect(archived.structuredContent).toEqual({ status: "unlinked" });
+    expect(readProjectContext).toHaveBeenCalledTimes(1);
+    await client.callTool({ name: "edit_project_context", arguments: operation });
+    expect(editProjectContext).toHaveBeenCalledTimes(1);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+  const unscopedServer = await createAgentMcpServer(dependencies);
+  const unscopedClient = await connectInMemoryMcpClient(unscopedServer);
+  try {
+    const names = (await unscopedClient.listTools()).tools.map(({ name }) => name);
+    expect(names).not.toContain("read_project_context");
+    expect(names).not.toContain("edit_project_context");
+  } finally {
+    await unscopedClient.close();
+    await unscopedServer.close();
+  }
 });
 
 describe("browser MCP tools", () => {

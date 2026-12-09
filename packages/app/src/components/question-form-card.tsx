@@ -1,3 +1,4 @@
+import { ChoiceRow } from "@/components/ui/choice-row";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useState, useCallback, useMemo, useRef, type RefObject } from "react";
 import { View, Text, Pressable, type PressableStateCallbackType } from "react-native";
@@ -63,79 +64,19 @@ function QuestionOptionRow({
   isResponding,
   onToggle,
 }: QuestionOptionRowProps) {
-  const { theme } = useUnistyles();
-
   const handlePress = useCallback(() => {
     onToggle(qIndex, optIndex, multiSelect);
   }, [onToggle, qIndex, optIndex, multiSelect]);
 
-  const pressableStyle = useCallback(
-    ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
-      styles.optionItem,
-      (Boolean(hovered) || isSelected) && {
-        backgroundColor: theme.colors.surface2,
-      },
-      pressed && styles.optionItemPressed,
-    ],
-    [isSelected, theme.colors.surface2],
-  );
-
-  const optionLabelStyle = useMemo(
-    () => [
-      styles.optionLabel,
-      { color: isSelected ? theme.colors.foreground : theme.colors.foregroundMuted },
-    ],
-    [isSelected, theme.colors.foreground, theme.colors.foregroundMuted],
-  );
-  const optionDescriptionStyle = useMemo(
-    () => [styles.optionDescription, { color: theme.colors.foregroundMuted }],
-    [theme.colors.foregroundMuted],
-  );
-  const accessibilityState = useMemo(() => ({ checked: isSelected }), [isSelected]);
-
-  // Static left-side control: square for multi-select, circle for single-select.
-  // Always rendered so toggling only swaps fill/border — the row never reflows.
-  const controlStyle = useMemo(
-    () => [
-      styles.selectionControl,
-      multiSelect ? styles.selectionControlCheckbox : styles.selectionControlRadio,
-      {
-        borderColor: isSelected ? theme.colors.accent : theme.colors.foregroundExtraMuted,
-        backgroundColor: isSelected && multiSelect ? theme.colors.accent : "transparent",
-      },
-    ],
-    [isSelected, multiSelect, theme.colors.accent, theme.colors.foregroundExtraMuted],
-  );
-  const radioDotStyle = useMemo(
-    () => [styles.selectionRadioDot, { backgroundColor: theme.colors.accent }],
-    [theme.colors.accent],
-  );
-
   return (
-    <Pressable
-      style={pressableStyle}
-      onPress={handlePress}
+    <ChoiceRow
+      label={option.label}
+      description={option.description}
+      checked={isSelected}
+      multiple={multiSelect}
       disabled={isResponding}
-      accessibilityRole={multiSelect ? "checkbox" : "radio"}
-      accessibilityLabel={option.label}
-      accessibilityState={accessibilityState}
-      aria-checked={isSelected}
-    >
-      <View style={styles.optionItemContent}>
-        <View style={controlStyle}>
-          {isSelected && multiSelect ? (
-            <Check size={12} color={theme.colors.accentForeground} />
-          ) : null}
-          {isSelected && !multiSelect ? <View style={radioDotStyle} /> : null}
-        </View>
-        <View style={styles.optionTextBlock}>
-          <Text style={optionLabelStyle}>{option.label}</Text>
-          {option.description ? (
-            <Text style={optionDescriptionStyle}>{option.description}</Text>
-          ) : null}
-        </View>
-      </View>
-    </Pressable>
+      onPress={handlePress}
+    />
   );
 }
 
@@ -686,54 +627,7 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
   },
-  optionItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
-    borderRadius: theme.borderRadius.md,
-  },
-  optionItemPressed: {
-    opacity: 0.9,
-  },
-  optionItemContent: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: theme.spacing[2],
-  },
-  optionTextBlock: {
-    flex: 1,
-    gap: theme.spacing[1],
-  },
-  optionLabel: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
-    lineHeight: 22,
-  },
-  optionDescription: {
-    fontSize: theme.fontSize.base,
-    lineHeight: 20,
-  },
-  selectionControl: {
-    width: 18,
-    height: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: theme.borderWidth[1],
-    marginTop: 2, // optical-align 18px control to the 22px label first line
-  },
-  selectionControlCheckbox: {
-    borderRadius: theme.borderRadius.base,
-  },
-  selectionControlRadio: {
-    borderRadius: 999,
-  },
-  selectionRadioDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
+  optionItemPressed: { opacity: 0.9 },
   otherInput: {
     borderWidth: 1,
     borderRadius: theme.borderRadius.lg,

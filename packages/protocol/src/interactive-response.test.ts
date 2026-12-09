@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { validateInteractiveSource, validateInteractiveState } from "./interactive-response.js";
+import {
+  getMultiSelectionFields,
+  interactiveInstructions,
+  validateInteractiveSource,
+  validateInteractiveState,
+} from "./interactive-response.js";
 
 describe("interactive responses", () => {
   it("validates the shared catalog and selected values", () => {
@@ -24,6 +29,34 @@ describe("interactive responses", () => {
     ]) {
       expect(() => validateInteractiveSource(source)).toThrow();
     }
+  });
+
+  it("accepts independent multi-selections and keeps state compatible with scalar fields", () => {
+    const source =
+      'root = Layout([Form([MultiSelection("items", "Features", [{id:"today",label:"Today",description:"Add the queue"},{id:"focus",label:"Focus"}])])])';
+    const fields = getMultiSelectionFields(validateInteractiveSource(source));
+    expect(fields[0]?.options[0]?.description).toBe("Add the queue");
+    for (const value of ['["today","focus"]', '["focus"]', "[]"]) {
+      expect(validateInteractiveState(source, { items: value })).toEqual({ items: value });
+    }
+    expect(validateInteractiveState(source, {})).toEqual({});
+    for (const value of [["today"], '["unknown"]', '["today","today"]', "today"]) {
+      expect(() => validateInteractiveState(source, { items: value })).toThrow();
+    }
+    expect(() => validateInteractiveSource(source.replace('id:"focus"', 'id:"today"'))).toThrow(
+      "Duplicate multi-selection option",
+    );
+    expect(
+      getMultiSelectionFields(
+        validateInteractiveSource('root = Layout([HtmlArtifact("<p>MultiSelection(fake)</p>")])'),
+      ),
+    ).toEqual([]);
+  });
+
+  it("publishes valid built-in examples for the agent", () => {
+    const examples = [...interactiveInstructions.matchAll(/^\w+ example: (root = .*?)$/gm)];
+    expect(examples).toHaveLength(3);
+    for (const [, source] of examples) expect(validateInteractiveSource(source!)).toBeDefined();
   });
 });
 

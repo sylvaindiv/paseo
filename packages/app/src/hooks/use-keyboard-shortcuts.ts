@@ -48,13 +48,24 @@ import {
 } from "@/stores/navigation-active-workspace-store";
 import { dispatchTopWebOverlayKeyDown } from "@/lib/overlay-root";
 
-function shouldSkipTabInCapture(event: KeyboardEvent, focusScope: KeyboardFocusScope): boolean {
+function shouldSkipControlKeyInCapture(
+  event: KeyboardEvent,
+  focusScope: KeyboardFocusScope,
+): boolean {
+  const unmodified = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+  if (event.key === " ") {
+    return (
+      unmodified &&
+      event.target instanceof Element &&
+      Boolean(event.target.closest('[role="checkbox"], [role="radio"]'))
+    );
+  }
   if (event.key !== "Tab") return false;
   const isComposerInput =
     event.target instanceof HTMLTextAreaElement && event.target.hasAttribute("data-composer-input");
   if (focusScope === "message-input" && !isComposerInput) return true;
   // The composer handles plain Tab after giving autocomplete priority.
-  return !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+  return unmodified;
 }
 
 export function useKeyboardShortcuts({
@@ -417,7 +428,7 @@ export function useKeyboardShortcuts({
             ?.getAttribute("data-paseo-shortcut-context")
         : null;
     if (pluginContext && matchesPluginContextKey(pluginContext, event)) return;
-    if (shouldSkipTabInCapture(event, focusScope)) return;
+    if (shouldSkipControlKeyInCapture(event, focusScope)) return;
     resolveAndPerformShortcut({
       event,
       focusScope,

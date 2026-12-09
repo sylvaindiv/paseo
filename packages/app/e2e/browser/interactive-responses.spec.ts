@@ -1,8 +1,13 @@
 import type { Locator } from "@playwright/test";
 import {
   interactiveExamples,
+  interactiveFieldsAndChartExample,
   longChartLabel,
   originalDescription,
+  scheduledPosts,
+  scheduledPostsExample,
+  thingsLocalChoices,
+  thingsLocalInteractiveExample,
   updatedDescription,
 } from "../support/helpers/interactive-examples";
 import { scrollTimelineToOldestLoadedEdge } from "../support/helpers/timeline-pagination";
@@ -266,13 +271,14 @@ test("HTML visuals size the rail to their content and grow only when needed", as
   page,
 }, info) => {
   const layouts = [
-    { title: "Compact preview", width: 570 },
-    { title: "Wide preview", width: 2400 },
-  ].map(({ title, width }) => ({
+    { title: "Compact preview", width: 570, height: "0" },
+    { title: "Wide preview", width: 2400, height: "900px" },
+    { title: "Viewport preview", width: 570, height: "100vh" },
+  ].map(({ title, width, height }) => ({
     title,
     summary: "Preview the layout before choosing.",
     source: `root = HtmlArtifact(${JSON.stringify(
-      `<section style="max-width:${width}px;margin:auto;background:#ede9e0"><div style="width:${width}px;padding:20px"><h2>${title}</h2><button id="choose">Choose</button></div></section>`,
+      `<section style="max-width:${width}px;margin:auto"><div style="width:${width}px;min-height:${height};padding:20px"><h2>${title}</h2><label><input id="include" type="checkbox">Include details</label><p><button id="choose" style="border-radius:11px">Choose</button></p></div></section>`,
     )})`,
   }));
   const session = await seedMockAgentWorkspace({
@@ -292,16 +298,30 @@ test("HTML visuals size the rail to their content and grow only when needed", as
     await expect(
       frame.contentFrame().getByRole("heading", { name: "Compact preview" }),
     ).toBeVisible();
-    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(628, 0);
+    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(620, 0);
+    await expect.poll(async () => (await frame.boundingBox())?.height).toBeLessThan(250);
+    await expectRailSize(rail, chat, false);
+    const visual = frame.contentFrame();
+    await expect(visual.getByRole("checkbox")).toHaveCSS("width", "16px");
+    await expect(visual.getByRole("button", { name: "Choose" })).toHaveCSS("border-radius", "11px");
+    await expect(card.getByRole("button", { name: "Reload" })).toHaveCount(0);
     await rail.screenshot({ path: info.outputPath("html-preview-compact.png") });
     await wide.click();
     await expect(frame.contentFrame().getByRole("heading", { name: "Wide preview" })).toBeVisible();
     await expectRailSize(rail, chat);
+    await expect.poll(async () => (await frame.boundingBox())?.height).toBeGreaterThanOrEqual(900);
+    await expectNoVerticalScroll(rail);
     await rail.screenshot({ path: info.outputPath("html-preview-wide.png") });
+    await rail.getByRole("button", { name: "Viewport preview", exact: true }).click();
+    await expect(
+      frame.contentFrame().getByRole("heading", { name: "Viewport preview" }),
+    ).toBeVisible();
+    await expect.poll(async () => (await frame.boundingBox())?.height).toBeLessThan(430);
     await compact.click();
-    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(628, 0);
+    await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(620, 0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expectRailSize(rail, chat);
+    await rail.scrollIntoViewIfNeeded();
     await expect(frame.contentFrame().getByRole("button", { name: "Choose" })).toBeInViewport();
     await rail.screenshot({ path: info.outputPath("html-preview-mobile.png") });
   } finally {
@@ -458,11 +478,16 @@ for (const width of [1450, 390]) {
         ["sent", rail.getByRole("button", { name: "Sent", exact: true })],
       ] as const) {
         await expect(action).toBeVisible();
-        const [panel, viewport, option1, option2, button] = await Promise.all(
-          [rail, chat, first, second, action].map((locator) => locator.boundingBox()),
-        );
+        const [panel, viewport, option1, option2, button] = await Promise.all([
+          rail.boundingBox(),
+          conversationViewport(chat),
+          first.boundingBox(),
+          second.boundingBox(),
+          action.boundingBox(),
+        ]);
         expect(panel!.x).toBeGreaterThanOrEqual(viewport!.x - 1);
         expect(panel!.x + panel!.width).toBeLessThanOrEqual(viewport!.x + viewport!.width + 1);
+        expect(Math.abs(centerX(panel!) - centerX(viewport!))).toBeLessThanOrEqual(2);
         expect(panel!.y + panel!.height - button!.y - button!.height).toBeCloseTo(17, 0);
         if (width > 390) {
           expect(option1!.y).toBeCloseTo(option2!.y, 0);
@@ -481,24 +506,263 @@ for (const width of [1450, 390]) {
   });
 }
 
-async function expectRailSize(rail: Locator, chat: Locator, fullWidth = true) {
+function centerX(box: { x: number; width: number }) {
+  return box.x + box.width / 2;
+}
+
+function conversationViewport(chat: Locator) {
+  return chat.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return {
+      x: bounds.x + element.clientLeft,
+      width: element.clientWidth,
+      height: element.clientHeight,
+    };
+  });
+}
+
+async function expectRailSize(
+  rail: Locator,
+  chat: Locator,
+  fullWidth: boolean | "adaptive" = true,
+) {
   await expect
     .poll(async () => {
-      const [panel, viewport] = await Promise.all([rail.boundingBox(), chat.boundingBox()]);
-      if (!panel || !viewport) return null;
-      return {
-        fullWidth:
-          Math.abs(panel.width - viewport.width) <= 2 && Math.abs(panel.x - viewport.x) <= 2,
-        height: panel.height <= viewport.height * 0.7 + 2,
-      };
+      const [panel, viewport] = await Promise.all([rail.boundingBox(), conversationViewport(chat)]);
+      if (!panel) return false;
+      const availableWidth = viewport.width - 24;
+      const fillsWidth = Math.abs(panel.width - availableWidth) <= 2;
+      return (
+        Math.abs(centerX(panel) - centerX(viewport)) <= 2 &&
+        panel.width <= availableWidth + 2 &&
+        (fullWidth === "adaptive" || fillsWidth === fullWidth)
+      );
     })
-    .toEqual({ fullWidth, height: true });
+    .toBe(true);
 }
+
+async function expectNoVerticalScroll(rail: Locator) {
+  const content = rail.getByTestId("interactive-response-content").filter({ visible: true });
+  await expect
+    .poll(() =>
+      content.evaluate(
+        (el) =>
+          el.scrollHeight <= el.clientHeight + 1 &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          !["auto", "scroll"].includes(getComputedStyle(el).overflowY),
+      ),
+    )
+    .toBe(true);
+}
+
+test("Things Local multiple choices fit the chat, persist and send only on confirmation", async ({
+  page,
+}, info) => {
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "interactive-things-local-",
+    title: thingsLocalInteractiveExample.title,
+    initialPrompt: `Render synthetic interactive response: ${JSON.stringify([
+      thingsLocalInteractiveExample,
+      {
+        title: "Question courte",
+        summary: "Choisir un jour.",
+        source: 'root = Layout([Selection("day","Jour",["Lundi","Mardi"])])',
+      },
+    ])}`,
+  });
+  const client = await connectDaemonClient<DaemonClient>({
+    clientIdPrefix: "interactive-things-local",
+  });
+  const oldClient = await connectDaemonClient<DaemonClient>({
+    clientIdPrefix: "interactive-previous-app",
+    capabilities: { interactive_multi_selection: false },
+  });
+  try {
+    await client.waitForFinish(session.agentId, 15000);
+    const timeline = await client.fetchAgentTimeline(session.agentId, { limit: 50 });
+    const documentIds = timeline.entries.flatMap(({ item }) => {
+      if (item.type !== "tool_call" || item.detail.type !== "unknown") return [];
+      const id = extractInteractiveDocumentId(item.detail.output);
+      return id ? [id] : [];
+    });
+    expect(documentIds).toHaveLength(2);
+    for (const id of documentIds) {
+      const current = await client.getInteractiveResponse(session.agentId, id);
+      const old = await oldClient.getInteractiveResponse(session.agentId, id);
+      expect(current.document).not.toBeNull();
+      if (current.document!.title === thingsLocalInteractiveExample.title) {
+        expect(old.document).toBeNull();
+        expect(old.error).toContain("Update Paseo");
+      } else {
+        expect(old.document).toEqual(current.document);
+      }
+    }
+
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await openAgentRoute(page, session);
+    const chat = page.getByTestId("agent-chat-scroll");
+    const rail = page.getByTestId("interactive-response-rail");
+    const panel = rail.getByTestId("interactive-response").filter({ visible: true });
+    const formTab = rail.getByRole("button", {
+      name: thingsLocalInteractiveExample.title,
+      exact: true,
+    });
+    const shortTab = rail.getByRole("button", { name: "Question courte", exact: true });
+    const today = panel.getByRole("checkbox", { name: "Aujourd’hui", exact: true });
+    const week = panel.getByRole("checkbox", { name: "Cette semaine", exact: true });
+    const send = panel.getByRole("button", { name: "Send to agent", exact: true });
+
+    await expect(send).toBeEnabled();
+    await today.focus();
+    await expect(today).toBeFocused();
+    await today.press("Space");
+    await panel.getByText(thingsLocalChoices[1]!.description, { exact: true }).click();
+    await expect(today).toHaveAttribute("aria-checked", "true");
+    await expect(week).toHaveAttribute("aria-checked", "true");
+    await week.press("Space");
+    await expect(week).toHaveAttribute("aria-checked", "false");
+    await shortTab.click();
+    await formTab.click();
+    await expect(today).toHaveAttribute("aria-checked", "true");
+
+    await page.getByTestId("workspace-todos-toggle").filter({ visible: true }).click();
+    await expect(page.getByTestId("workspace-todos-panel").filter({ visible: true })).toBeVisible();
+    await expectRailSize(rail, chat, "adaptive");
+    await page.getByTestId("workspace-todos-close").click();
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [1450, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectRailSize(rail, chat, width === 390);
+        await expectNoVerticalScroll(rail);
+        await expect
+          .poll(async () => {
+            const [a, b] = await Promise.all([today.boundingBox(), week.boundingBox()]);
+            if (!a || !b) return false;
+            return width === 390
+              ? Math.abs(a.x - b.x) <= 1 && b.y > a.y
+              : Math.abs(a.y - b.y) <= 1 && b.x > a.x;
+          })
+          .toBe(true);
+        const description = panel.getByText(thingsLocalChoices[0]!.description, { exact: true });
+        expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        if (width === 390) await send.scrollIntoViewIfNeeded();
+        else await rail.scrollIntoViewIfNeeded();
+        await expect(panel.getByRole("checkbox", { name: "🧠 Projets" })).toBeInViewport();
+        await expect(send).toBeInViewport();
+        await rail.screenshot({ path: info.outputPath(`things-local-${theme}-${width}.png`) });
+      }
+    }
+
+    await page.reload();
+    await formTab.click();
+    await expect(today).toHaveAttribute("aria-checked", "true");
+    await expect(week).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText("Selection received:", { exact: false })).toHaveCount(0);
+    await send.click();
+    await expect(panel.getByRole("button", { name: "Sent", exact: true })).toBeDisabled();
+    const sent = await client.fetchAgentTimeline(session.agentId, { limit: 50 });
+    const messages = sent.entries.filter(
+      ({ item }) =>
+        item.type === "user_message" && JSON.stringify(item).includes("À ajouter sur iPhone:"),
+    );
+    expect(messages).toHaveLength(1);
+    expect(JSON.stringify(messages[0])).toContain("Aujourd’hui");
+    expect(JSON.stringify(messages[0])).not.toContain("Cette semaine");
+  } finally {
+    await oldClient.close();
+    await client.close();
+    await session.cleanup();
+  }
+});
+
+test("long post comparisons stay centered and group each pair by its scheduled time", async ({
+  page,
+}, info) => {
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "interactive-post-comparison-",
+    title: scheduledPostsExample.title,
+    initialPrompt: `Render synthetic interactive response: ${JSON.stringify(scheduledPostsExample)}`,
+  });
+  try {
+    await page.setViewportSize({ width: 2048, height: 980 });
+    await openAgentRoute(page, session);
+    const rail = page.getByTestId("interactive-response-rail");
+    const chat = page.getByTestId("agent-chat-scroll");
+    const entries = rail.getByTestId("interactive-comparison-entry");
+    await expect(entries).toHaveCount(2);
+    const first = entries.first();
+    const old = first.getByText("Déjà programmé", { exact: true });
+    const proposed = first.getByText("Proposé", { exact: true });
+    const link = first.getByText(scheduledPosts[0]![2]!.split("\n")[1]!, { exact: true });
+    for (const width of [2048, 390]) {
+      await page.setViewportSize({ width, height: 980 });
+      await expectRailSize(rail, chat, width === 390);
+      await expectNoVerticalScroll(rail);
+      expect((await rail.boundingBox())!.width).toBeLessThan(800);
+      await expect
+        .poll(async () => {
+          const [left, right] = await Promise.all([old.boundingBox(), proposed.boundingBox()]);
+          return width === 390 ? right!.y > left!.y : Math.abs(left!.y - right!.y) < 1;
+        })
+        .toBe(true);
+      await expect(first.getByText(scheduledPosts[0]![0]!, { exact: true })).toBeVisible();
+      expect(await link.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+        true,
+      );
+      await rail.screenshot({ path: info.outputPath(`scheduled-posts-${width}.png`) });
+    }
+  } finally {
+    await session.cleanup();
+  }
+});
+
+test("fields and chart points use available width without a nested scroll area", async ({
+  page,
+}, info) => {
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "interactive-responsive-fields-",
+    title: interactiveFieldsAndChartExample.title,
+    initialPrompt: `Render synthetic interactive response: ${JSON.stringify(interactiveFieldsAndChartExample)}`,
+  });
+  try {
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await openAgentRoute(page, session);
+    const rail = page.getByTestId("interactive-response-rail");
+    const pairs = [
+      [rail.getByRole("textbox", { name: "Lundi" }), rail.getByRole("textbox", { name: "Mardi" })],
+      [
+        rail.getByRole("button", { name: "Lundi: 12" }),
+        rail.getByRole("button", { name: "Mardi: 18" }),
+      ],
+    ];
+    await rail.getByRole("textbox", { name: "Lundi" }).fill("Confirmer");
+    for (const width of [1450, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoVerticalScroll(rail);
+      for (const [first, second] of pairs) {
+        await expect
+          .poll(async () => {
+            const [a, b] = await Promise.all([first!.boundingBox(), second!.boundingBox()]);
+            if (!a || !b) return false;
+            return width === 390
+              ? Math.abs(a.x - b.x) <= 1 && b.y > a.y
+              : Math.abs(a.y - b.y) <= 1 && b.x > a.x;
+          })
+          .toBe(true);
+      }
+      await expect(rail.getByRole("textbox", { name: "Lundi" })).toHaveValue("Confirmer");
+      await rail.screenshot({ path: info.outputPath(`fields-and-chart-${width}.png`) });
+    }
+  } finally {
+    await session.cleanup();
+  }
+});
 
 test("proposal tabs resize the card and preserve independent choices", async ({ page }, info) => {
   const html = `<script>
 let count=paseo.getState()?.count??1;
-function draw(){paseo.render('<div style="width:570px"><button id="add">Atlas '+count+'</button></div>')}
+function draw(){paseo.render('<div style="width:570px;min-height:320px"><button id="add">Atlas '+count+'</button></div>')}
 draw();paseo.on('add','click',()=>{count++;paseo.setState({count});draw()});
 </script>`;
   const proposals = [
@@ -575,17 +839,19 @@ draw();paseo.on('add','click',()=>{count++;paseo.setState({count});draw()});
     await expectRailSize(rail, chat, false);
     await boreal.click();
     await expect(boreal).toHaveAttribute("aria-pressed", "true");
-    await expect(rail.getByRole("textbox", { name: "Note Boreal" })).toBeInViewport();
     await expect
       .poll(async () => {
         const [panel, viewport] = await Promise.all([rail.boundingBox(), chat.boundingBox()]);
-        return Math.abs(panel!.height - viewport!.height * 0.7);
+        return panel!.height - viewport!.height;
       })
-      .toBeLessThanOrEqual(2);
+      .toBeGreaterThan(0);
+    await expectNoVerticalScroll(rail);
+    const borealNote = rail.getByRole("textbox", { name: "Note Boreal" });
+    await borealNote.scrollIntoViewIfNeeded();
+    await expect(borealNote).toBeInViewport();
     await rail.getByRole("button", { name: "Send to agent" }).scrollIntoViewIfNeeded();
     await expect(rail.getByRole("button", { name: "Send to agent" })).toBeInViewport();
-    await rail.scrollIntoViewIfNeeded();
-    await rail.screenshot({ path: info.outputPath("interactive-proposal-long.png") });
+    await page.screenshot({ path: info.outputPath("interactive-proposal-long.png") });
 
     await page.getByTestId("workspace-todos-close").click();
     await page.setViewportSize({ width: 390, height: 844 });

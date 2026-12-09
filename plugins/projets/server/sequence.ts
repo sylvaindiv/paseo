@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { CoachTaskProposal } from "../shared/coach.js";
+import { thingsProjectRead, type projectContextEdit } from "../shared/project-context.js";
 import { sequenceAction, type SequenceRequest } from "../shared/sequence.js";
 
 export function registerSequence(server: PluginServerContext) {
@@ -26,7 +27,7 @@ export function registerSequence(server: PluginServerContext) {
       "-o",
       binary,
     ];
-    await run("/usr/bin/xcrun", args, undefined, 90_000);
+    await run("/usr/bin/xcrun", args, undefined, 180_000);
     return binary;
   }
 
@@ -50,10 +51,9 @@ export function registerSequence(server: PluginServerContext) {
     });
   }
 
-  async function send(
-    input: SequenceRequest | { action: "coachTask"; id: string; proposal: CoachTaskProposal },
-  ) {
-    if (process.platform !== "darwin") return { error: "Things Local est disponible sur Mac." };
+  async function send<Output>(input: object, parse: (value: unknown) => Output) {
+    if (process.platform !== "darwin")
+      return parse({ error: "Things Local est disponible sur Mac." });
     try {
       executable ??= build().catch((error) => {
         executable = undefined;
@@ -61,26 +61,48 @@ export function registerSequence(server: PluginServerContext) {
       });
       const binary = await executable;
       const result = await run(binary, [], JSON.stringify(input), 20_000);
-      return sequenceAction.output.parse(JSON.parse(result));
+      return parse(JSON.parse(result));
     } catch {
-      return { error: "Bibliothèque Things Local inaccessible." };
+      return parse({ error: "Bibliothèque Things Local inaccessible." });
     }
   }
 
-  let reading: ReturnType<typeof send> | undefined;
+  function sendSequence(
+    input: SequenceRequest | { action: "coachTask"; id: string; proposal: CoachTaskProposal },
+  ) {
+    return send(input, sequenceAction.output.parse);
+  }
+
+  let reading: ReturnType<typeof sendSequence> | undefined;
   server.handle(sequenceAction, (input) => {
-    if (input.action !== "read") return send(input);
+    if (input.action !== "read") return sendSequence(input);
     if (reading) return reading;
-    const next = send(input).finally(() => {
+    const next = sendSequence(input).finally(() => {
       reading = undefined;
     });
     reading = next;
     return next;
   });
   return {
-    read: () => send({ action: "read" }),
+    read: () => sendSequence({ action: "read" }),
     applyCoachTask: (id: string, proposal: CoachTaskProposal) =>
-      send({ action: "coachTask", id, proposal }),
+      sendSequence({ action: "coachTask", id, proposal }),
+    readProjects: (
+      input:
+        | { action: "projectCatalog" }
+        | {
+            action: "projectContext";
+            id: string;
+            library: string;
+            includeTasks?: boolean;
+            offset?: number;
+          },
+    ) => send(input, thingsProjectRead.parse),
+    editProject: (input: {
+      id: string;
+      library: string;
+      operation: ReturnType<typeof projectContextEdit.input.parse>["operation"];
+    }) => send({ action: "projectEdit", ...input }, thingsProjectRead.parse),
     stop: async () => {
       lifetime.abort();
       await executable?.catch(() => {});

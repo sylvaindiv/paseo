@@ -5,9 +5,15 @@ import { InteractiveSlider } from "./slider";
 import { useContext, useCallback } from "react";
 import { Text, View } from "react-native";
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
-import { interactiveComponentSchemas } from "@getpaseo/protocol/interactive-response";
+import {
+  interactiveComponentSchemas,
+  readMultiSelection,
+} from "@getpaseo/protocol/interactive-response";
+import type { z } from "zod";
 import { EditingTextInput } from "@/components/ui/text-input";
 import { Button } from "@/components/ui/button";
+import { ChoiceRow } from "@/components/ui/choice-row";
+import { AdaptiveColumns } from "./adaptive-columns";
 import { MermaidFence } from "@/components/markdown/fence/mermaid";
 import { Comparison } from "./comparison";
 import { ThemedChart, chartColors } from "./chart";
@@ -16,7 +22,16 @@ import { HtmlArtifact } from "./html-artifact";
 
 import { InteractiveFields } from "./fields";
 const ThemedHtmlArtifact = withUnistyles(HtmlArtifact);
-const artifactColors = (theme: Theme) => ({ colorScheme: theme.colorScheme });
+const artifactColors = (theme: Theme) => ({
+  colorScheme: theme.colorScheme,
+  palette: {
+    text: theme.colors.foreground,
+    control: theme.colors.surface2,
+    border: theme.colors.foregroundMuted,
+    accent: theme.colors.accent,
+    focus: theme.colors.ring,
+  },
+});
 const SELECTED = { selected: true };
 const UNSELECTED = { selected: false };
 function SelectionOption({ name, option }: { name: string; option: string }) {
@@ -36,6 +51,62 @@ function SelectionOption({ name, option }: { name: string; option: string }) {
     >
       {option}
     </Button>
+  );
+}
+type MultiSelectionProps = z.infer<typeof interactiveComponentSchemas.MultiSelection>;
+
+function MultiSelectionOption({
+  name,
+  option,
+  checked,
+}: {
+  name: string;
+  option: MultiSelectionProps["options"][number];
+  checked: boolean;
+}) {
+  const { change, disabled } = useContext(InteractiveFields);
+  const toggle = useCallback(() => {
+    change(name, (previous) => {
+      const current = readMultiSelection(previous);
+      return JSON.stringify(
+        current.includes(option.id)
+          ? current.filter((id) => id !== option.id)
+          : [...current, option.id],
+      );
+    });
+  }, [change, name, option.id]);
+  return (
+    <ChoiceRow
+      label={option.label}
+      description={option.description}
+      checked={checked}
+      disabled={disabled}
+      multiple
+      onPress={toggle}
+    />
+  );
+}
+
+function MultiSelectionField({ name, label, options }: MultiSelectionProps) {
+  const { state } = useContext(InteractiveFields);
+  const selected = new Set(readMultiSelection(state[name]));
+  const dense = options.length >= 6;
+  return (
+    <View style={[styles.multiSelection, dense && styles.columnsWidth]}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.choices} role="group" accessibilityLabel={label}>
+        <AdaptiveColumns enabled={dense}>
+          {options.map((option) => (
+            <MultiSelectionOption
+              key={option.id}
+              name={name}
+              option={option}
+              checked={selected.has(option.id)}
+            />
+          ))}
+        </AdaptiveColumns>
+      </View>
+    </View>
   );
 }
 function Field({
@@ -99,6 +170,7 @@ function Field({
   );
 }
 const EMPTY_TEXT_STYLE = {};
+const compactFieldTypes = new Set(["Input", "Selection", "Slider"]);
 export const library = createLibrary({
   root: "Layout",
   components: [
@@ -114,11 +186,24 @@ export const library = createLibrary({
         description: name,
         props: interactiveComponentSchemas[name],
         component: ({ props, renderNode }) => (
-          <View style={styles.content}>
+          <AdaptiveColumns
+            style={styles.content}
+            enabled={
+              props.children.length >= 4 &&
+              props.children.every(
+                (child) =>
+                  child !== null &&
+                  typeof child === "object" &&
+                  "typeName" in child &&
+                  typeof child.typeName === "string" &&
+                  compactFieldTypes.has(child.typeName),
+              )
+            }
+          >
             {props.children.map((child, i) => (
               <View key={i}>{renderNode(child)}</View>
             ))}
-          </View>
+          </AdaptiveColumns>
         ),
       }),
     ),
@@ -133,6 +218,12 @@ export const library = createLibrary({
       description: "Selection",
       props: interactiveComponentSchemas.Selection,
       component: ({ props }) => <Field {...props} />,
+    }),
+    defineComponent({
+      name: "MultiSelection",
+      description: "MultiSelection",
+      props: interactiveComponentSchemas.MultiSelection,
+      component: ({ props }) => <MultiSelectionField {...props} />,
     }),
     defineComponent({
       name: "Input",

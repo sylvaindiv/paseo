@@ -304,31 +304,51 @@ function collectProjectStatusBuckets(
       if (!includeAgents || status !== "done") buckets.push(status);
     }
     if (includeAgents && session.agents) {
-      buckets.push(...collectProjectAgentBuckets(session.agents, new Set(workspaceIds)));
+      const byWorkspace = getConversationBucketsByWorkspace(session.agents);
+      for (const workspaceId of workspaceIds) {
+        buckets.push(...(byWorkspace.get(workspaceId) ?? []));
+      }
     }
   }
   return buckets;
 }
 
-function collectProjectAgentBuckets(
-  agents: ReadonlyMap<string, Agent>,
-  workspaceIds: ReadonlySet<string>,
-) {
-  const buckets: SidebarStateBucket[] = [];
+const conversationBucketsCache = new WeakMap<
+  ReadonlyMap<string, Agent>,
+  Map<string, Set<SidebarStateBucket>>
+>();
+
+function getConversationBucketsByWorkspace(agents: ReadonlyMap<string, Agent>) {
+  const cached = conversationBucketsCache.get(agents);
+  if (cached) return cached;
+
+  const byWorkspace = new Map<string, Set<SidebarStateBucket>>();
   for (const agent of agents.values()) {
-    if (
-      !agent.workspaceId ||
-      !workspaceIds.has(agent.workspaceId) ||
-      agent.archivedAt ||
-      isCoachAgent(agent)
-    )
-      continue;
+    if (!agent.workspaceId || agent.archivedAt || isCoachAgent(agent)) continue;
     const parent = agent.parentAgentId ? agents.get(agent.parentAgentId) : undefined;
     if (!isWorkspaceRootAgent(agent, parent)) continue;
     const status = getWorkspaceAgentStatusBucket(agent);
-    if (status !== "done" || agent.lastUserMessageAt) buckets.push(status);
+    if (status === "done" && !agent.lastUserMessageAt) continue;
+    const buckets = byWorkspace.get(agent.workspaceId) ?? new Set<SidebarStateBucket>();
+    buckets.add(status);
+    byWorkspace.set(agent.workspaceId, buckets);
   }
-  return buckets;
+  conversationBucketsCache.set(agents, byWorkspace);
+  return byWorkspace;
+}
+
+export function deriveWorkspaceIconBucket(
+  workspace: Pick<SidebarWorkspaceEntry, "workspaceId" | "statusBucket">,
+  agents: ReadonlyMap<string, Agent> | undefined,
+): SidebarStateBucket {
+  const { workspaceId, statusBucket } = workspace;
+  if (!agents || statusBucket === "needs_input") return statusBucket;
+  const conversations = getConversationBucketsByWorkspace(agents).get(workspaceId);
+  if (!conversations) return statusBucket;
+  if (conversations.has("needs_input")) return "needs_input";
+  if (statusBucket === "failed") return statusBucket;
+  const buckets = statusBucket === "done" ? conversations : [statusBucket, ...conversations];
+  return aggregateCompactProjectStatusBuckets(buckets) ?? statusBucket;
 }
 
 export function buildSidebarWorkspacePlacementModel(input: {

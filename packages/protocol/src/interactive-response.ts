@@ -17,6 +17,12 @@ import {
 
 const shortText = z.string().max(10000);
 const fieldId = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
+const multiSelectionOption = z.object({
+  id: fieldId,
+  label: shortText.min(1),
+  description: shortText.optional(),
+});
+const selectionIds = z.array(fieldId).max(50);
 const points = z
   .array(z.object({ label: shortText, value: z.number().finite() }))
   .min(1)
@@ -32,6 +38,17 @@ export const interactiveComponentSchemas = {
     name: fieldId,
     label: shortText,
     options: z.array(shortText).min(1).max(50),
+  }),
+  MultiSelection: z.object({
+    name: fieldId,
+    label: shortText.min(1),
+    options: z
+      .array(multiSelectionOption)
+      .min(1)
+      .max(50)
+      .refine((options) => new Set(options.map(({ id }) => id)).size === options.length, {
+        message: "Duplicate multi-selection option",
+      }),
   }),
   Form: z.object({ children: z.array(z.unknown()).max(100) }),
   Input: z.object({ name: fieldId, label: shortText }),
@@ -55,6 +72,11 @@ export const interactiveLibrary = createLibrary({
 export const interactiveInstructions =
   generateSystemPrompt(interactiveLibrary.toSpec()) +
   `
+Use Paseo components for forms, comparisons and charts. Keep labels short and add descriptions only when they help someone choose. Use the document title and summary for context without repeating them in the content. Use HtmlArtifact only for designs that need custom visuals or interactions.
+When comparing versions of long texts, use three columns: a short item label, the current text and the proposed text. Put URLs on their own line.
+Form example: root = Layout([Form([MultiSelection("features", "Features to add", [{id:"calendar",label:"Calendar",description:"View upcoming events"},{id:"focus",label:"Focus mode"}])])])
+Comparison example: root = Layout([Comparison(["Option", "Cost"], [["Basic", "€10"], ["Plus", "€20"]])])
+Chart example: root = Layout([BarChart([{label:"Monday",value:12},{label:"Tuesday",value:18}], "Bookings")])
 Use plain text for simple answers. When comparison, decisions or explanation benefit from an interface, call render_interactive_response with a title, textual summary and complete OpenUI source. Use only the listed components and static literals/references; do not use Query, Mutation, actions, reactive expressions or external resources. Field names must be unique. Each proposal creates a new document. HtmlArtifact documents must be self-contained. Inline classic scripts run in an isolated JavaScript interpreter, never in the browser. There is no document, window, fetch, storage, navigation, imports or external library loading. Use the frozen paseo API: getState() returns restored JSON or null; setState(json) persists JSON; propose(text) prepares a message shown outside the visual for explicit user sending; render(html) replaces the visual with filtered HTML/CSS/SVG; on(id, "click"|"input"|"change", callback) receives {id,type,value,checked}. Give controls unique ids. Use setTimeout/clearTimeout or requestAnimationFrame/cancelAnimationFrame for bounded animation (at most 16 timers, minimum 32ms); there is no setInterval. Scripts have finite CPU/memory limits. Keep state under 64KB including the proposed text (at most 10000 characters). The optional second argument of HtmlArtifact is a quoted name (default "artifact"), 1–64 characters, starting with a letter and followed by letters, digits, underscores or hyphens. Hyphens are stored as underscores. Names must be unique after this conversion. Provide a name for each HtmlArtifact when using more than one. Render self-contained markup with style tags and inline styles, never event-handler attributes. Initialize from getState() and re-render on events. Example script: let n=paseo.getState()?.n??0; function draw(){paseo.render('<button id="add">'+n+'</button>')} draw(); paseo.on('add','click',()=>{n++;paseo.setState({n});paseo.propose('Choose '+n);draw()}); Paseo owns sending choices to the agent; changing fields never sends a message. Existing tool restrictions still apply.`;
 const parser = createParser(interactiveLibrary.toJSONSchema());
 
@@ -100,6 +122,23 @@ export function validateInteractiveSource(source: string): ElementNode {
   return result.root;
 }
 
+export function getMultiSelectionFields(root: ElementNode) {
+  const fields: z.infer<typeof interactiveComponentSchemas.MultiSelection>[] = [];
+  function visit(node: ElementNode) {
+    if (node.typeName === "MultiSelection")
+      fields.push(interactiveComponentSchemas.MultiSelection.parse(node.props));
+    if (Array.isArray(node.props.children))
+      for (const child of node.props.children) visit(child as ElementNode);
+  }
+  visit(root);
+  return fields;
+}
+
+export function readMultiSelection(value: InteractiveState[string] | undefined): string[] {
+  if (value === undefined) return [];
+  return selectionIds.parse(JSON.parse(z.string().parse(value)));
+}
+
 export function validateInteractiveState(source: string, state: unknown): InteractiveState {
   const parsed = InteractiveStateSchema.parse(state);
   if (JSON.stringify(parsed).length > 65536) throw new Error("Interactive state too large");
@@ -120,6 +159,13 @@ export function validateInteractiveState(source: string, state: unknown): Intera
       (typeof value !== "string" || !(field.props.options as string[]).includes(value))
     )
       throw new Error("Invalid selection");
+    if (field.typeName === "MultiSelection") {
+      const { options } = interactiveComponentSchemas.MultiSelection.parse(field.props);
+      const ids = readMultiSelection(value);
+      const known = new Set(options.map(({ id }) => id));
+      if (new Set(ids).size !== ids.length || ids.some((id) => !known.has(id)))
+        throw new Error("Invalid multi-selection");
+    }
     if (field.typeName === "Input" && typeof value !== "string") throw new Error("Invalid input");
     if (
       field.typeName === "Slider" &&
