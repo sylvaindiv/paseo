@@ -31,7 +31,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test("project context writes require a grant for the current link", async () => {
+test("new project links allow writes and keep explicit permissions on the same link", async () => {
   const db = new DatabaseSync(path.join(directory, "projets-context.sqlite3"));
   db.exec(`
     CREATE TABLE project_context_links (project_id TEXT PRIMARY KEY, library TEXT NOT NULL, things_project_id TEXT NOT NULL);
@@ -69,6 +69,8 @@ test("project context writes require a grant for the current link", async () => 
   const edit = handlers.get(projectContextEdit.name)!;
   const grant = (target: typeof atlas, canWrite: boolean) =>
     link({ action: "permission", projectId: "paseo", link: { ...target, canWrite } }, context);
+  const setLink = (target: typeof atlas | null) =>
+    link({ action: "write", projectId: "paseo", link: target }, context);
   const write = () => edit({ projectId: "paseo", operation: { action: "writeNote" } }, context);
   try {
     expect(await link({ action: "read", projectId: "paseo" }, context)).toEqual({
@@ -79,11 +81,13 @@ test("project context writes require a grant for the current link", async () => 
     await grant(atlas, true);
     expect(await write()).toEqual({ projectEdit: { id: "first" } });
     await grant(atlas, false);
+    expect(await setLink(atlas)).toEqual({ ...atlas, canWrite: false });
     expect(await write()).toHaveProperty("error");
-    await grant(atlas, true);
-    await link({ action: "write", projectId: "paseo", link: boreal }, context);
+    expect(await setLink(boreal)).toEqual({ ...boreal, canWrite: true });
     await expect(grant(atlas, true)).rejects.toThrow(/le lien/i);
-    expect(await write()).toHaveProperty("error");
+    expect(await write()).toEqual({ projectEdit: { id: "second" } });
+    await setLink(null);
+    expect(await setLink(atlas)).toEqual({ ...atlas, canWrite: true });
   } finally {
     stop();
   }

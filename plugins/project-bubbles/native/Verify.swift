@@ -83,15 +83,16 @@ func verifyBubbles(in directory: URL) throws {
         if entered { tracker.mouseEntered(with: event) } else { tracker.mouseExited(with: event) }
     }
 
-    func findGrip(in view: NSView) -> RailGrip.GripView? {
-        if let grip = view as? RailGrip.GripView { return grip }
-        return view.subviews.lazy.compactMap(findGrip(in:)).first
+    func findGrip(in view: NSView, onBubble: Bool = false) -> RailGrip.GripView? {
+        if let grip = view as? RailGrip.GripView, (grip.onClick != nil) == onBubble { return grip }
+        return view.subviews.lazy.compactMap { findGrip(in: $0, onBubble: onBubble) }.first
     }
 
-    func dragRail(by delta: CGPoint) {
-        let grip = findGrip(in: display.content)!
+    func interactWithRail(by delta: CGPoint, onBubble: Bool = false) {
+        let grip = findGrip(in: display.content, onBubble: onBubble)!
         let panel = display.panel
         let start = panel.convertPoint(toScreen: grip.convert(NSPoint(x: grip.bounds.midX, y: grip.bounds.midY), to: nil))
+        precondition(display.content.hitTest(panel.convertPoint(fromScreen: start)) === grip)
         let end = CGPoint(x: start.x + delta.x, y: start.y + delta.y)
         func event(_ type: NSEvent.EventType, at point: CGPoint) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point), modifierFlags: [],
@@ -510,7 +511,11 @@ func verifyBubbles(in directory: URL) throws {
     let dock = display.panel.frame
     let trackers = hoverViews(in: display.content)
     precondition(abs(trackers[0].bounds.width - (38 * 1.3 + 6)) < 1)
-    dragRail(by: CGPoint(x: -400, y: 180))
+    let projectClicks = openedProjects.count
+    interactWithRail(by: CGPoint(x: 1, y: 0), onBubble: true)
+    precondition(openedProjects.count == projectClicks + 1 && display.panel.frame == dock)
+    interactWithRail(by: CGPoint(x: -400, y: 180), onBubble: true)
+    precondition(openedProjects.count == projectClicks + 1)
     let custom = display.panel.frame
     precondition(abs(custom.minX - (dock.minX - 400)) < 1)
     precondition(abs(custom.maxY - (dock.maxY + 180)) < 1)
@@ -532,7 +537,7 @@ func verifyBubbles(in directory: URL) throws {
     precondition(screen.contains(display.panel.frame) && display.panel.frame.maxY == custom.maxY)
     model.apply(original)
     settle()
-    dragRail(by: CGPoint(x: dock.minX - custom.minX - 20, y: dock.minY - custom.minY + 25))
+    interactWithRail(by: CGPoint(x: dock.minX - custom.minX - 20, y: dock.minY - custom.minY + 25))
     precondition(model.railPosition?.docked == true && display.panel.frame == dock)
     let snapped = BubbleModel(preferences: preferences) { _ in }
     precondition(snapped.railPosition == model.railPosition)
@@ -540,7 +545,7 @@ func verifyBubbles(in directory: URL) throws {
     settle()
     precondition(display.panel.frame.height < dock.height && display.panel.frame.minY == dock.minY)
     precondition(BubbleTint.allCases.count == 24)
-    print("Side: native grip drag, top and bottom alignment, snap and reload, 24 colors")
+    print("Side: native bubble click and drag, grip drag, top and bottom alignment, snap and reload, 24 colors")
 
     model.apply(Snapshot(projects: many, online: true, partial: false))
     model.showSideProject("0", offset: 2_000)

@@ -201,6 +201,7 @@ export interface PluginClientContext extends PluginCommandCapabilities, PluginCl
   /** Play a base64-encoded audio file on this client; resolves when playback ends. */
   playAudio(source: { base64: string; mimeType: string }): Promise<void>;
   addSettingsScreen(contribution: PluginSettingsScreenContribution): PluginCleanup;
+  addProjectSettingsSection?(contribution: PluginProjectSettingsSectionContribution): PluginCleanup;
   addScreen(contribution: PluginScreenContribution): PluginCleanup;
   addSidebarHeaderItem(contribution: PluginSidebarItemContribution): PluginCleanup;
   addSidebarFooterItem(contribution: PluginSidebarItemContribution): PluginCleanup;
@@ -240,6 +241,15 @@ export interface PluginSettingsScreenContribution {
   title: string;
   icon: string;
   Component: ComponentType<PluginSurfaceProps>;
+}
+
+export interface PluginProjectSettingsSectionProps extends PluginSurfaceProps {
+  projectId: string;
+}
+
+export interface PluginProjectSettingsSectionContribution {
+  id: string;
+  Component: ComponentType<PluginProjectSettingsSectionProps>;
 }
 
 /** The screen header's title: fixed, or derived from the params the screen was opened with. */

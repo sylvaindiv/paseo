@@ -29,6 +29,7 @@ function installation(invoked: string[]): InstalledPlugin {
     queryClient: new QueryClient(),
     cleanup: () => undefined,
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],

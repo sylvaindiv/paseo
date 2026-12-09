@@ -37,6 +37,7 @@ import { useProjects } from "@/hooks/use-projects";
 import type { ProjectEditFormSnapshot } from "@/projects/edit-form";
 import { useProjectIcons } from "@/projects/icons";
 import { createProjectIconTarget } from "@/projects/icon-target";
+import { PluginProjectSettingsSections } from "@/plugins/settings/project-sections";
 import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useHostFeature } from "@/runtime/host-features";
 import { useToast } from "@/contexts/toast-context";
@@ -295,6 +296,12 @@ function ProjectSettingsBody({
           </Pressable>
         </View>
       </View>
+
+      <PluginProjectSettingsSections
+        serverId={selectedHost.serverId}
+        serverName={selectedHost.serverName}
+        projectId={selectedHost.projectId}
+      />
 
       <ProjectEditSheet
         // A new instance per open seeds the form from the project as it stands now.

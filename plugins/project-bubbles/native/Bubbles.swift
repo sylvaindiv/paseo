@@ -128,6 +128,11 @@ struct BubbleView: View {
                                     .accessibilityLabel("\(project.name), \(waiting(project)) en attente")
                                     .accessibilityValue(project.isRunning ? "Agent en cours" : "")
                                     .accessibilityHint("Ouvrir la dernière conversation")
+                                    .overlay {
+                                        if let onRailDrag {
+                                            RailGrip(onDrag: onRailDrag, onClick: { model.openProject(project) })
+                                        }
+                                    }
                                     .background {
                                         HoverRegion { inside in
                                             model.sideBubbleHover(project.id, inside: inside, offset: offset)
@@ -552,17 +557,20 @@ private struct RailGripLabel: View {
 
 struct RailGrip: NSViewRepresentable {
     let onDrag: (RailDrag, CGPoint) -> Void
-    let onHover: (Bool) -> Void
+    var onHover: (Bool) -> Void = { _ in }
+    var onClick: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> GripView { GripView() }
     func updateNSView(_ view: GripView, context: Context) {
         view.onDrag = onDrag
         view.onHover = onHover
+        view.onClick = onClick
     }
 
     final class GripView: NSView {
         var onDrag: (RailDrag, CGPoint) -> Void = { _, _ in }
         var onHover: (Bool) -> Void = { _ in }
+        var onClick: (() -> Void)?
         private var start: CGPoint?
         private var dragging = false
 
@@ -600,6 +608,8 @@ struct RailGrip: NSViewRepresentable {
             }
             if dragging, let point = window?.convertPoint(toScreen: event.locationInWindow) {
                 onDrag(.finish, point)
+            } else if start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) {
+                onClick?()
             }
         }
     }

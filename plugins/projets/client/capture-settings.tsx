@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { Text } from "react-native";
 import { captureSettings, captureProfile } from "../shared/task-capture.js";
-import { ProjectContextSettings } from "./project-context-settings.js";
 
 export function CaptureSettings({ host }: PluginSurfaceProps) {
   const setting = useSettings(captureSettings);
@@ -27,28 +26,25 @@ export function CaptureSettings({ host }: PluginSurfaceProps) {
     [setting],
   );
   return (
-    <>
-      <SettingsSection title="Ajout de tâches">
-        <SettingsCard>
-          {setting.status === "ready" && profiles.data ? (
-            <SettingsSelect
-              label="Profil par défaut"
-              options={profiles.data}
-              value={setting.values.profileId}
-              onValueChange={change}
-              disabled={setting.saving}
-              error={setting.saveError}
-            />
-          ) : (
-            <Text>
-              {setting.status === "loading" || profiles.isLoading
-                ? "Chargement…"
-                : "Profils indisponibles."}
-            </Text>
-          )}
-        </SettingsCard>
-      </SettingsSection>
-      <ProjectContextSettings key={host.id} host={host} />
-    </>
+    <SettingsSection title="Ajout de tâches">
+      <SettingsCard>
+        {setting.status === "ready" && profiles.data ? (
+          <SettingsSelect
+            label="Profil par défaut"
+            options={profiles.data}
+            value={setting.values.profileId}
+            onValueChange={change}
+            disabled={setting.saving}
+            error={setting.saveError}
+          />
+        ) : (
+          <Text>
+            {setting.status === "loading" || profiles.isLoading
+              ? "Chargement…"
+              : "Profils indisponibles."}
+          </Text>
+        )}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

@@ -160,6 +160,7 @@ describe("evaluatePluginClientBundle", () => {
         globalThis.__pluginRemovals = [
           plugin.addScreen({ id: "main", title: "Main", Component }),
           plugin.addSettingsScreen({ id: "display", title: "Display", icon: "Settings", Component }),
+          plugin.addProjectSettingsSection({ id: "context", Component }),
           plugin.addSidebarHeaderItem({ id: "main", title: "Main", Component }),
           plugin.addSidebarFooterItem({ id: "status", title: "Status", Component }),
           plugin.addWorkspacePanel({ id: "panel", title: "Panel", icon: "Blocks", context: "workspace", Component }),
@@ -191,6 +192,7 @@ describe("evaluatePluginClientBundle", () => {
       [
         plugin.surfaces,
         plugin.settingsScreens,
+        plugin.projectSettingsSections,
         plugin.sidebarItems.header,
         plugin.sidebarItems.footer,
         plugin.workspacePanels,
@@ -211,6 +213,7 @@ describe("evaluatePluginClientBundle", () => {
       [
         plugin.surfaces,
         plugin.settingsScreens,
+        plugin.projectSettingsSections,
         plugin.sidebarItems.header,
         plugin.sidebarItems.footer,
         plugin.workspacePanels,

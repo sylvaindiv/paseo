@@ -3,11 +3,16 @@ import {
   type PluginClientContext,
   type PluginScreenProps,
   type PluginSidebarItemProps,
+  type PluginSurfaceProps,
 } from "@getpaseo/plugin/client";
 import { Text } from "react-native";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { TaskCapture } from "./client/task-capture.js";
 import { CaptureSettings } from "./client/capture-settings.js";
+import {
+  LegacyProjectContextSettings,
+  ProjectContextSettings,
+} from "./client/project-context-settings.js";
 import { useCallback, useMemo, useState } from "react";
 import { SequenceBoard } from "./client/sequence-board.js";
 import { BoardWindow, BoardWindowButton } from "./client/board-window.js";
@@ -21,6 +26,17 @@ const rowStyle = `
 @media (hover:none),(pointer:coarse){.projectsCaptureRow .projectRowActions button{opacity:1}}
 `;
 const rocketStyle = { fontSize: 16, lineHeight: 20 } as const;
+
+// COMPAT(projectSettingsSection): added in v0.11.1, remove after 2027-03-09.
+function LegacyCaptureSettings(props: PluginSurfaceProps) {
+  return (
+    <>
+      <CaptureSettings {...props} />
+      <LegacyProjectContextSettings key={props.host.id} host={props.host} />
+    </>
+  );
+}
+
 function ProjectsIcon() {
   return (
     <Text accessible={false} style={rocketStyle}>
@@ -87,11 +103,15 @@ export default function contribute(client: PluginClientContext) {
       return <TaskCapture hostId={host.id} close={desktopCapture.close} capture={desktopCapture} />;
     },
   });
+  const removeProjectSettings = client.addProjectSettingsSection?.({
+    id: "things-local",
+    Component: ProjectContextSettings,
+  });
   const removeSettings = client.addSettingsScreen({
     id: "capture",
     title: "Projets",
     icon: "PanelsTopLeft",
-    Component: CaptureSettings,
+    Component: removeProjectSettings ? CaptureSettings : LegacyCaptureSettings,
   });
   const removeRow = client.addSidebarFooterItem({
     id: "main",
@@ -102,6 +122,7 @@ export default function contribute(client: PluginClientContext) {
   return () => {
     for (const remove of removeShortcuts) remove?.();
     removeCapture();
+    removeProjectSettings?.();
     removeSettings();
     removeRow();
     removeScreen();

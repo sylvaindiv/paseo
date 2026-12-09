@@ -24,6 +24,7 @@ function installed(
     paseo: {} as InstalledPlugin["paseo"],
     invoke: async () => undefined,
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [{ id: "surface", title: "Surface", Component: () => null }],
     sidebarItems: {
       header: [{ id: contributionId, title: "Example", Component: () => null }],

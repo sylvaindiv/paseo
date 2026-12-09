@@ -115,6 +115,7 @@ export function runPluginClientBundle(
   const collector: Omit<EvaluatedPlugin, "id" | "cleanup"> = {
     surfaces: [],
     settingsScreens: [],
+    projectSettingsSections: [],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],
     workspacePanels: [],
@@ -130,6 +131,7 @@ export function runPluginClientBundle(
   };
   const surfaceIds = new Set<string>();
   const settingsScreenIds = new Set<string>();
+  const projectSettingsSectionIds = new Set<string>();
   const sidebarItemIds: Record<PluginSidebarSection, Set<string>> = {
     header: new Set(),
     footer: new Set(),
@@ -275,6 +277,19 @@ export function runPluginClientBundle(
       settingsScreenIds.add(screenId);
       return register(collector.settingsScreens, { ...contribution, id: screenId }, () =>
         settingsScreenIds.delete(screenId),
+      );
+    },
+    addProjectSettingsSection(contribution) {
+      const sectionId = requireId(contribution.id, "project settings section id");
+      if (projectSettingsSectionIds.has(sectionId)) {
+        throw new Error(`Duplicate project settings section: ${sectionId}`);
+      }
+      if (!isComponentType(contribution.Component)) {
+        throw new Error(`Project settings section ${sectionId} is not a component`);
+      }
+      projectSettingsSectionIds.add(sectionId);
+      return register(collector.projectSettingsSections, { ...contribution, id: sectionId }, () =>
+        projectSettingsSectionIds.delete(sectionId),
       );
     },
     addScreen(contribution: PluginScreenContribution) {
@@ -588,6 +603,7 @@ export function runPluginClientBundle(
     cleanup,
     surfaces: collector.surfaces,
     settingsScreens: collector.settingsScreens,
+    projectSettingsSections: collector.projectSettingsSections,
     sidebarItems: collector.sidebarItems,
     legacySidebarItems: collector.legacySidebarItems,
     workspacePanels: collector.workspacePanels as EvaluatedPlugin["workspacePanels"],

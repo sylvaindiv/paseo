@@ -75,6 +75,7 @@ function plugin(onAgentSelect: AgentCommandItem["onSelect"]): InstalledPlugin {
     queryClient: new QueryClient(),
     cleanup: () => {},
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [{ id: "main", title: "Main", Component: () => null }],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],

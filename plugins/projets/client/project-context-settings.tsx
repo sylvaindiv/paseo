@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { projectContextCatalog, projectContextLink } from "../shared/project-context.js";
 
-export function ProjectContextSettings({ host }: Pick<PluginSurfaceProps, "host">) {
+export function LegacyProjectContextSettings({ host }: Pick<PluginSurfaceProps, "host">) {
   const [projectId, setProjectId] = useState("");
   const projects = useQuery({
     queryKey: ["projets", "context-paseo-projects", host.id],
@@ -50,6 +50,19 @@ export function ProjectContextSettings({ host }: Pick<PluginSurfaceProps, "host"
         ) : null}
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+export function ProjectContextSettings({
+  host,
+  projectId,
+}: Pick<PluginSurfaceProps, "host"> & {
+  projectId: string;
+}) {
+  return (
+    <SettingsCard testID="projets-agent-context">
+      <ThingsProjectLink hostId={host.id} projectId={projectId} />
+    </SettingsCard>
   );
 }
 

@@ -15,6 +15,7 @@ function installation(): InstalledPlugin {
     invoke: async () => undefined,
     cleanup: () => undefined,
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],

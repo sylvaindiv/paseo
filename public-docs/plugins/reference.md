@@ -1509,6 +1509,11 @@ scrolling, and the centered settings column. Compact windows push a full-screen 
 windows keep the settings sidebar. Render content inside that frame using React Native components.
 A disabled or removed plugin leaves an unavailable screen with working Back navigation.
 
+Use `client.addProjectSettingsSection?.({ id, Component })` to render controls inside a project's
+settings. `Component` receives `PluginProjectSettingsSectionProps`, which adds the open `projectId`
+to `PluginSurfaceProps`. The app renders sections from the project's host only. The optional
+registration method lets plugins support apps that predate project settings sections.
+
 ### Named UI components
 
 Import settings components from `@getpaseo/plugin/client/ui`. They work with your own state and RPCs;

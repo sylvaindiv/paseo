@@ -24,6 +24,8 @@ export type {
   PluginWorkspaceTodosViewContribution,
   PluginWorkspaceTodosViewProps,
   PluginSettingsScreenContribution,
+  PluginProjectSettingsSectionContribution,
+  PluginProjectSettingsSectionProps,
   PluginSurfaceContribution,
   PluginScreenContribution,
   PluginScreenTitle,

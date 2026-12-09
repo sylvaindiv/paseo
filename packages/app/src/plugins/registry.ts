@@ -91,6 +91,7 @@ export class PluginRegistry {
           cleanup: () => undefined,
           surfaces: [],
           settingsScreens: [],
+          projectSettingsSections: [],
           sidebarItems: { header: [], footer: [] },
           legacySidebarItems: [],
           workspacePanels: [],

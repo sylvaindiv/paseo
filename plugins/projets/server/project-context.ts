@@ -93,9 +93,9 @@ export function registerProjectContext(
     }
     db()
       .prepare(`
-      INSERT INTO project_context_links(project_id, library, things_project_id) VALUES(?, ?, ?)
+      INSERT INTO project_context_links(project_id, library, things_project_id, can_write) VALUES(?, ?, ?, 1)
       ON CONFLICT(project_id) DO UPDATE SET
-        can_write=CASE WHEN library=excluded.library AND things_project_id=excluded.things_project_id THEN can_write ELSE 0 END,
+        can_write=CASE WHEN library=excluded.library AND things_project_id=excluded.things_project_id THEN can_write ELSE excluded.can_write END,
         library=excluded.library, things_project_id=excluded.things_project_id
     `)
       .run(input.projectId, library, thingsProjectId);

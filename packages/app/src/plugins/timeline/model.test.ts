@@ -17,6 +17,7 @@ function plugin(input: {
     invoke: async () => undefined,
     cleanup: () => {},
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],

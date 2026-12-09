@@ -54,6 +54,7 @@ function installed(serverId: string, themes: PluginThemeContribution[]): Install
     paseo: {} as InstalledPlugin["paseo"],
     invoke: async () => undefined,
     settingsScreens: [],
+    projectSettingsSections: [],
     surfaces: [],
     sidebarItems: { header: [], footer: [] },
     legacySidebarItems: [],
