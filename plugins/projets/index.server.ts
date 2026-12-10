@@ -7,9 +7,11 @@ import { registerTaskCapture } from "./server/task-capture.js";
 import { registerSequence } from "./server/sequence.js";
 
 import { registerSequenceTracking } from "./server/sequence-tracking.js";
+import { registerWhiteboard } from "./server/whiteboard.js";
 
 export default function contribute(server: PluginServerContext) {
   const sequence = registerSequence(server);
+  registerWhiteboard(server);
   const stopProjectContext = registerProjectContext(server, sequence);
   const stopTracking = registerSequenceTracking(server);
   const capture = registerTaskCapture(server);

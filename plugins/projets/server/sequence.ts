@@ -95,6 +95,7 @@ export function registerSequence(server: PluginServerContext) {
             id: string;
             library: string;
             includeTasks?: boolean;
+            includeCompletedTaskIds?: boolean;
             offset?: number;
           },
     ) => send(input, thingsProjectRead.parse),

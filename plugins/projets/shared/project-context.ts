@@ -11,6 +11,7 @@ const catalog = z.object({
 
 export const projectContextOptions = z.object({
   includeTasks: z.boolean().optional(),
+  includeCompletedTaskIds: z.boolean().optional(),
   offset: z.number().int().nonnegative().optional(),
 });
 
@@ -34,6 +35,7 @@ const context = z.object({
       }),
     )
     .optional(),
+  completedTaskIds: z.array(id).optional(),
   nextOffset: z.number().int().nonnegative().optional(),
 });
 

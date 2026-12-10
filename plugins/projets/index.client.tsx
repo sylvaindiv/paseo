@@ -16,6 +16,7 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import { SequenceBoard } from "./client/sequence-board.js";
 import { BoardWindow, BoardWindowButton } from "./client/board-window.js";
+import { registerWhiteboardPanel } from "./client/whiteboard/panel.js";
 
 const rowStyle = `
 .projectRowActions { display:flex; align-items:center; }
@@ -83,6 +84,7 @@ function ProjectsRow({ currentScreen, openScreen, host, layout }: PluginSidebarI
 }
 
 export default function contribute(client: PluginClientContext) {
+  const removeWhiteboard = registerWhiteboardPanel(client);
   const removeShortcuts = projectKeyboardShortcuts.map((shortcut) =>
     client.addKeyboardShortcut?.(shortcut),
   );
@@ -120,6 +122,7 @@ export default function contribute(client: PluginClientContext) {
     Component: ProjectsRow,
   });
   return () => {
+    removeWhiteboard();
     for (const remove of removeShortcuts) remove?.();
     removeCapture();
     removeProjectSettings?.();
