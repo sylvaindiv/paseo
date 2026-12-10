@@ -258,7 +258,7 @@ async function waitForCapturedLog(
       relayEndpoint: endpoint,
       relayUseTls: false,
     });
-    const service = createServer((req, res) => res.end(`mini:${req.url}`));
+    const service = createServer((req, res) => res.end(`${req.headers.host}${req.url}`));
     const hmr = new WebSocketServer({ server: service });
     hmr.on("connection", echoPreviewFrame);
     const clients: DaemonClient[] = [];
@@ -294,9 +294,10 @@ async function waitForCapturedLog(
       expect(workspace.workspace).toBeTruthy();
       const previewId = randomUUID();
       const socketId = randomUUID();
+      const authority = `apercus.localhost:${address.port}`;
       const open = {
         kind: "open",
-        origin: `http://localhost:${address.port}`,
+        origin: `http://${authority}`,
         workspaceId: workspace.workspace!.id,
       } as const;
       const get = { kind: "http" as const, method: "GET", path: "/app?a=1", headers: [], body: "" };
@@ -318,7 +319,7 @@ async function waitForCapturedLog(
       expect(await exchange(first, get)).toMatchObject({
         kind: "http",
         status: 200,
-        body: Buffer.from("mini:/app?a=1").toString("base64"),
+        body: Buffer.from(`${authority}/app?a=1`).toString("base64"),
       });
       expect(
         await exchange(first, {

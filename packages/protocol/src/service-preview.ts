@@ -4,7 +4,8 @@ export function parseServicePreviewUrl(value: string): URL | null {
     url?.protocol !== "http:" ||
     url.username ||
     url.password ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+      !url.hostname.endsWith(".localhost"))
   )
     return null;
   return url;

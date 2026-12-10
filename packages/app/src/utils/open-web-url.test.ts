@@ -44,6 +44,18 @@ describe("workspace web link routing", () => {
       ...(preview ? { servicePreview: preview } : {}),
     });
   });
+  it("preserves the service hostname, port and path for a remote workspace", async () => {
+    window.location.pathname = "/h/mini/workspace/work";
+    const origin = "http://apercus--whatsapp-padel-cc5443ec.localhost:6767";
+    const url = `${origin}/accueil-joueurs/#code`;
+    await openWebUrl(url);
+    expect(openWorkspaceBrowser).toHaveBeenCalledWith({
+      workspaceKey: "mini:work",
+      url,
+      intent: "reveal",
+      servicePreview: { serverId: "mini", workspaceId: "work", origin },
+    });
+  });
   it("routes an address entered without a scheme using the browser pane's workspace", async () => {
     window.location.pathname = "/h/macbook/workspace/another-workspace";
     const url = normalizeBrowserUrl("localhost:54566/");
