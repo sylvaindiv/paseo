@@ -7,7 +7,11 @@ import { installDaemonWebSocketGate } from "../../app/e2e/support/helpers/daemon
 import { expectAppRoute } from "../../app/e2e/support/helpers/route-assertions";
 import { seedWorkspace } from "../../app/e2e/support/helpers/seed-client";
 import { openAgentRoute, seedMockAgentWorkspace } from "../../app/e2e/support/helpers/mock-agent";
-import { scrollAgentChatToBottom } from "../../app/e2e/support/helpers/agent-bottom-anchor";
+import {
+  scrollAgentChatToBottom,
+  scrollChatAwayFromBottom,
+  waitForScrollableChat,
+} from "../../app/e2e/support/helpers/agent-bottom-anchor";
 import { getServerId } from "../../app/e2e/support/helpers/server-id";
 import { waitForWorkspaceTabsVisible } from "../../app/e2e/support/helpers/workspace-tabs";
 import {
@@ -159,6 +163,67 @@ function inspectChatDragExclusions(scroll: Element) {
     exclusions: exclusions.length,
   };
 }
+
+test("focusing a control beyond the right edge keeps the workspace aligned", async ({ page }) => {
+  const agent = await seedMockAgentWorkspace({
+    repoPrefix: "desktop-viewport-focus-",
+    title: "Scrollable conversation",
+    initialPrompt: "Show a long response",
+    featureValues: {
+      mockAssistantResponse: Array.from(
+        { length: 60 },
+        (_, index) => `Paragraph ${index}: scroll through the transcript.`,
+      ).join("\n\n"),
+    },
+  });
+
+  try {
+    await agent.client.waitForFinish(agent.agentId, 15_000);
+    await installDesktopRuntime(page, {
+      serverId: getServerId(),
+      daemonListen: `127.0.0.1:${getE2EDaemonPort()}`,
+    });
+    await openAgentRoute(page, agent);
+    await expect(page.getByTestId("agent-chat-scroll")).toBeVisible();
+
+    const geometry = await page
+      .locator("#root > div")
+      .first()
+      .evaluate((shell) => {
+        const button = document.createElement("button");
+        button.style.cssText =
+          "position:absolute;left:100%;top:0;width:12px;height:12px;padding:0;border:0;opacity:0";
+        shell.append(button);
+        try {
+          const viewportWidth = window.innerWidth;
+          const buttonRight = button.getBoundingClientRect().right;
+          button.focus();
+          const { left, right } = shell.getBoundingClientRect();
+          return {
+            buttonRight,
+            focused: document.activeElement === button,
+            left,
+            right,
+            viewportWidth,
+          };
+        } finally {
+          button.remove();
+        }
+      });
+    expect(geometry.buttonRight).toBe(geometry.viewportWidth + 12);
+    expect(geometry.focused).toBe(true);
+    expect({ left: geometry.left, right: geometry.right }).toEqual({
+      left: 0,
+      right: geometry.viewportWidth,
+    });
+
+    await waitForScrollableChat(page, { minScrollableDistance: 300 });
+    await scrollAgentChatToBottom(page);
+    await scrollChatAwayFromBottom(page, { deltaY: -500, minDistanceFromBottom: 100 });
+  } finally {
+    await agent.cleanup();
+  }
+});
 
 test("scrolled chat does not exclude the workspace titlebar from dragging", async ({
   page,
