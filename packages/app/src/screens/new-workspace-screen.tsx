@@ -2036,6 +2036,7 @@ export function NewWorkspaceScreen({
     routeProjectContextViewKey,
     lastActiveProject,
     allowAllProjects: supportsWorkspaceMultiplicity,
+    visibleProjectsFirst: Boolean(agentLauncher),
   });
   const workspaceTarget = useNewWorkspaceTarget({
     serverId: selectedServerId,
@@ -2203,16 +2204,29 @@ export function NewWorkspaceScreen({
     [chatDraft],
   );
 
+  const setPickerExpanded = agentLauncher?.setPickerExpanded;
+  const handleProjectPickerOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setProjectPickerOpen(nextOpen);
+      setPickerExpanded?.(nextOpen);
+    },
+    [setPickerExpanded],
+  );
   const handleSelectProjectOption = useCallback(
     (id: string) => {
       // selectProjectOption enforces selectability (worktree-only when
       // multiplicity is off, any project when it's on); don't re-gate here on
       // canCreateWorktree or non-git projects become unselectable.
       selectProjectOption(id);
-      setProjectPickerOpen(false);
+      handleProjectPickerOpenChange(false);
       clearPickerSelectionForTargetChange(selectedProjectOptionId, id);
     },
-    [clearPickerSelectionForTargetChange, selectProjectOption, selectedProjectOptionId],
+    [
+      clearPickerSelectionForTargetChange,
+      handleProjectPickerOpenChange,
+      selectProjectOption,
+      selectedProjectOptionId,
+    ],
   );
 
   const handleSelectWorkspaceHost = useCallback(
@@ -2224,17 +2238,18 @@ export function NewWorkspaceScreen({
   );
 
   const handleAddProject = useCallback(() => {
-    setProjectPickerOpen(false);
+    handleProjectPickerOpenChange(false);
     openAddProjectPicker(selectedServerId);
-  }, [openAddProjectPicker, selectedServerId]);
+  }, [handleProjectPickerOpenChange, openAddProjectPicker, selectedServerId]);
 
   const openPicker = useCallback(() => {
     setPickerOpen(true);
   }, []);
 
-  const openProjectPicker = useCallback(() => {
-    setProjectPickerOpen(true);
-  }, []);
+  const openProjectPicker = useCallback(
+    () => handleProjectPickerOpenChange(true),
+    [handleProjectPickerOpenChange],
+  );
 
   // Cmd/Ctrl+P opens the project picker with its search focused so the user can
   // switch projects from the keyboard. Registered only while this screen is
@@ -2252,7 +2267,6 @@ export function NewWorkspaceScreen({
     handle: handleProjectPick,
   });
 
-  const setPickerExpanded = agentLauncher?.setPickerExpanded;
   const handleIsolationPickerOpenChange = useCallback(
     (nextOpen: boolean) => {
       setIsolationPickerOpen(nextOpen);
@@ -2310,10 +2324,6 @@ export function NewWorkspaceScreen({
     if (!nextOpen) {
       setPickerSearchQuery("");
     }
-  }, []);
-
-  const handleProjectPickerOpenChange = useCallback((nextOpen: boolean) => {
-    setProjectPickerOpen(nextOpen);
   }, []);
 
   const ensureWorkspace = useCallback(

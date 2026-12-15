@@ -7,6 +7,7 @@ import {
   resolveInitialWorkspaceProject,
   type HostProjectListItem,
 } from "@/projects/host-projects";
+import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import {
   createManualProjectSelectionContextKey,
   createProjectSelectionContextKey,
@@ -27,6 +28,7 @@ interface NewWorkspaceProjectPickerInput {
   routeProjectContextViewKey: string | null;
   lastActiveProject: HostProjectListItem | null;
   allowAllProjects: boolean;
+  visibleProjectsFirst?: boolean;
 }
 
 interface NewWorkspaceProjectPickerState {
@@ -88,7 +90,9 @@ export function useNewWorkspaceProjectPicker({
   routeProjectContextViewKey,
   lastActiveProject,
   allowAllProjects,
+  visibleProjectsFirst = false,
 }: NewWorkspaceProjectPickerInput): NewWorkspaceProjectPickerState {
+  const hiddenProjectKeys = useSidebarViewStore((state) => state.hiddenProjectKeys);
   const selectableProjects = useMemo(
     () =>
       filterWorkspaceProjectsForHost({ projects, serverId: selectedServerId, allowAllProjects }),
@@ -159,10 +163,15 @@ export function useNewWorkspaceProjectPicker({
 
   const activeSelection = reconcileProjectSelection(projectSelection, selectionContext);
   const selectedProject = resolveProjectSelection(activeSelection, selectionContext);
-  const { options: projectPickerOptions, projectByOptionId } = useMemo(
-    () => computeProjectOptionData(selectableProjects),
-    [selectableProjects],
-  );
+  const { options: projectPickerOptions, projectByOptionId } = useMemo(() => {
+    if (!visibleProjectsFirst || hiddenProjectKeys.length === 0) {
+      return computeProjectOptionData(selectableProjects);
+    }
+    const hidden = new Set(hiddenProjectKeys);
+    const visibleProjects = selectableProjects.filter((project) => !hidden.has(project.viewKey));
+    const hiddenProjects = selectableProjects.filter((project) => hidden.has(project.viewKey));
+    return computeProjectOptionData([...visibleProjects, ...hiddenProjects]);
+  }, [hiddenProjectKeys, selectableProjects, visibleProjectsFirst]);
   const handleSelectProjectOption = useCallback(
     (id: string) => {
       const project = projectByOptionId.get(id);
