@@ -104,6 +104,16 @@ export function registerSequence(server: PluginServerContext) {
       library: string;
       operation: ReturnType<typeof projectContextEdit.input.parse>["operation"];
     }) => send({ action: "projectEdit", ...input }, thingsProjectRead.parse),
+    recordDecision: (id: string, library: string, requestId: string, content: string) =>
+      send(
+        {
+          action: "projectDecision",
+          id,
+          library,
+          operation: { action: "record", requestId, content },
+        },
+        thingsProjectRead.parse,
+      ),
     stop: async () => {
       lifetime.abort();
       await executable?.catch(() => {});

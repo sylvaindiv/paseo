@@ -1542,6 +1542,7 @@ export const ru: TranslationResources = {
     isolation: {
       local: "Локально",
       worktree: "Новый worktree",
+      newWorktree: "Новый",
       label: "Изоляция",
     },
     fields: {

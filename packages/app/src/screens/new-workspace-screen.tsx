@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
@@ -17,6 +17,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Folder, FolderPlus, GitBranch, GitPullRequest } from "lucide-react-native";
 import { Composer } from "@/composer";
 import { ComposerDock } from "@/composer/dock";
+import type { ComposerTextSource } from "@/composer/text-source";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import {
   resolveComposerAttachmentSubmitFormat,
@@ -41,7 +42,11 @@ import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { resolveTerminalProfiles } from "@getpaseo/protocol/terminal-profiles";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { LaunchControl } from "@/new-workspace-launch/launch-control";
-import { resolveLaunchTarget, type LaunchTarget } from "@/new-workspace-launch/target";
+import {
+  CHAT_LAUNCH_TARGET,
+  resolveLaunchTarget,
+  type LaunchTarget,
+} from "@/new-workspace-launch/target";
 import { useTerminalComposerState } from "@/new-workspace-launch/composer-state";
 import { runCreateTerminalWorkspace } from "./new-workspace-terminal";
 import {
@@ -127,6 +132,7 @@ import {
 } from "./new-workspace-initial-context";
 import { buildNewWorkspaceProjectIconTargets } from "./new-workspace/project-icon-targets";
 import { useNewWorkspaceProjectPicker } from "./new-workspace/project-picker";
+import { useLauncherWorktrees } from "./new-workspace/launcher-worktrees";
 import { ImportSessionButton } from "./new-workspace/import-session-button";
 import { useImportSession } from "@/hooks/use-import-session";
 import {
@@ -199,13 +205,26 @@ interface NewWorkspaceScreenProps {
   projectId?: string;
   displayName?: string;
   draftId?: string;
+  agentLauncher?: {
+    textSource: ComposerTextSource;
+    editText: (text: string) => void;
+    onFocusInput: (focus: () => void) => void;
+    setPickerExpanded: (open: boolean) => void;
+    onSent: () => Promise<void>;
+    simulate: boolean;
+  };
 }
 
 // A terminal launch sends argv, not a message: there is nothing to attach and
 // no draft to persist, so the composer's attachment and draft seams are inert.
 const NO_TERMINAL_ATTACHMENTS: UserComposerAttachment[] = [];
+const EMPTY_LAUNCHER_TEXT = { key: "agent-launcher", text: "" };
+const LAUNCHER_FEATURE_DEFAULTS = { plan_mode: true, fast_mode: false, service_tier: "default" };
 function noopChangeAttachments() {}
 function noopClearDraft() {}
+function launcherStaysInBackground() {
+  return false;
+}
 
 const PROJECT_ICON_FALLBACK_FONT_SIZE = 10;
 const ThemedChevronDown = withUnistyles(ChevronDown);
@@ -454,7 +473,7 @@ function IsolationOptionItem({
   const leadingSlot = useMemo(
     () => (
       <View style={styles.rowIconBox}>
-        {optionId === "worktree" ? (
+        {optionId !== "local" ? (
           <GitBranch size={iconSize} color={iconColor} />
         ) : (
           <Folder size={iconSize} color={iconColor} />
@@ -760,6 +779,76 @@ function isolationLabel(t: TFunction, isolation: "local" | "worktree"): string {
   return isolation === "worktree"
     ? t("newWorkspace.isolation.worktree")
     : t("newWorkspace.isolation.local");
+}
+
+function useNewWorkspaceTarget({
+  serverId,
+  project,
+  sourceDirectory,
+  workspace,
+  supportsMultiplicity,
+  agentLauncher,
+  t,
+}: {
+  serverId: string;
+  project: HostProjectListItem | null;
+  sourceDirectory: string | null;
+  workspace: WorkspaceDescriptor | null;
+  supportsMultiplicity: boolean;
+  agentLauncher: boolean;
+  t: TFunction;
+}) {
+  const { selected, worktrees, select } = useLauncherWorktrees(
+    agentLauncher ? serverId : null,
+    project,
+  );
+  const { effectiveIsolation, setIsolation, showIsolationPicker, showRefPicker } =
+    useWorkspaceIsolation({
+      supportsMultiplicity,
+      placement: getHostProjectPlacement(project, serverId),
+      targetKey: JSON.stringify([serverId, sourceDirectory]),
+    });
+  const localLabel = isolationLabel(t, "local");
+  const newLabel = agentLauncher
+    ? t("newWorkspace.isolation.newWorktree")
+    : isolationLabel(t, "worktree");
+  const options = useMemo<ComboboxOptionType[]>(() => {
+    const creationOptions = [
+      { id: "local", label: localLabel },
+      { id: "worktree", label: newLabel },
+    ];
+    return [
+      ...creationOptions.filter(
+        (option) => showIsolationPicker || option.id === effectiveIsolation,
+      ),
+      ...worktrees.map((entry) => ({ id: entry.id, label: entry.title ?? entry.name })),
+    ];
+  }, [effectiveIsolation, localLabel, newLabel, showIsolationPicker, worktrees]);
+  const selectOption = useCallback(
+    (id: string) => {
+      select(id);
+      if (id === "local" || id === "worktree") setIsolation(id);
+    },
+    [select, setIsolation],
+  );
+  const selectedOptionId = selected?.id ?? effectiveIsolation;
+  const workspaceDirectory = (selected ?? workspace)?.workspaceDirectory ?? null;
+
+  return {
+    effectiveIsolation,
+    existingWorkspace: selected,
+    picker: {
+      effectiveIsolation: selected ? ("worktree" as const) : effectiveIsolation,
+      options,
+      selectedOptionId,
+      triggerLabel: options.find((option) => option.id === selectedOptionId)?.label ?? localLabel,
+      showIsolationPicker: showIsolationPicker || worktrees.length > 0,
+    },
+    showRefPicker: showRefPicker && !selected,
+    selectOption,
+    workspaceDirectory,
+    cwd: workspaceDirectory ?? sourceDirectory,
+  };
 }
 
 function normalizeBranchDetails(
@@ -1102,6 +1191,69 @@ async function createWorkspaceChatAgent(input: CreateChatAgentInput): Promise<Su
   return outcome;
 }
 
+type LauncherSubmitInput = Omit<
+  CreateChatAgentInput,
+  "payload" | "isStillOnCreateScreen" | "clearDraft" | "labels"
+> & {
+  launcher: NewWorkspaceScreenProps["agentLauncher"];
+  workspace: WorkspaceDescriptor | undefined;
+  targetKey: string;
+  setPendingAction: (action: "chat" | null) => void;
+  labels: CreateChatAgentInput["labels"] & { updateHost: string };
+};
+
+function useLauncherSubmit({
+  launcher,
+  workspace,
+  targetKey,
+  setPendingAction,
+  ensureWorkspace,
+  ...launch
+}: LauncherSubmitInput) {
+  const supported = useHostFeature(launch.serverId, "creationLifecycle");
+  const pending = useRef(false);
+  const attemptedTarget = useRef<string | null>(null);
+
+  return async (payload: MessagePayload) => {
+    if (!launcher || pending.current) return;
+    pending.current = true;
+    setPendingAction("chat");
+    try {
+      if (!launcher.simulate) {
+        if (!supported) throw new Error(launch.labels.updateHost);
+        if (attemptedTarget.current !== null && attemptedTarget.current !== targetKey) {
+          throw new Error(
+            "Rétablissez le projet et le worktree du premier lancement pour réessayer.",
+          );
+        }
+        attemptedTarget.current = targetKey;
+        await runCreateChatAgent({
+          ...launch,
+          payload,
+          ensureWorkspace: async (request) => {
+            if (!workspace) return ensureWorkspace(request);
+            const { agent } = request;
+            if (!agent?.config) throw new Error(launch.labels.selectModel);
+            const started = await launch.resolveClient().createAgent({
+              ...agent,
+              config: { ...agent.config, cwd: workspace.workspaceDirectory },
+              workspaceId: workspace.id,
+              idempotencyKey: launch.draftId,
+            });
+            return { workspace, agent: started };
+          },
+          clearDraft: noopClearDraft,
+          isStillOnCreateScreen: launcherStaysInBackground,
+        });
+      }
+      await launcher.onSent();
+    } finally {
+      pending.current = false;
+      setPendingAction(null);
+    }
+  };
+}
+
 function buildComposerConfig(input: {
   serverId: string;
   workspaceDirectory: string | null;
@@ -1109,6 +1261,7 @@ function buildComposerConfig(input: {
   defaultAgentProfileId?: string | null;
   defaultAgentProfilePreferencesLoading?: boolean;
   initialSetup?: WorkspaceDraftTabSetup | null;
+  agentLauncher?: boolean;
 }): Parameters<typeof useAgentInputDraft>[0]["composer"] {
   const {
     serverId,
@@ -1117,13 +1270,16 @@ function buildComposerConfig(input: {
     defaultAgentProfileId,
     defaultAgentProfilePreferencesLoading,
     initialSetup,
+    agentLauncher,
   } = input;
   const workingDir = workspaceDirectory || sourceDirectory || undefined;
   return {
     initialServerId: serverId || null,
     initialValues: buildComposerInitialValues({ initialSetup }),
     initialFeatureValues: initialSetup?.featureValues,
-    defaultAgentProfileId,
+    defaultFeatureValues: agentLauncher ? LAUNCHER_FEATURE_DEFAULTS : undefined,
+    fullAccessOnly: agentLauncher,
+    defaultAgentProfileId: agentLauncher ? null : defaultAgentProfileId,
     defaultAgentProfilePreferencesLoading,
     isVisible: true,
     lockedWorkingDir: workingDir,
@@ -1475,6 +1631,7 @@ interface FormPickerControl {
 interface NewWorkspaceFormStackInput {
   isCompact: boolean;
   isPending: boolean;
+  agentLauncher: boolean;
   project: FormPickerControl & {
     options: ComboboxOptionType[];
     triggerLabel: string;
@@ -1492,6 +1649,8 @@ interface NewWorkspaceFormStackInput {
   };
   isolation: FormPickerControl & {
     effectiveIsolation: "local" | "worktree";
+    triggerLabel: string;
+    selectedOptionId: string;
     options: ComboboxOptionType[];
     onSelect: (id: string) => void;
     renderOption: RefPickerRenderOption;
@@ -1519,31 +1678,40 @@ interface NewWorkspaceFormStackInput {
   };
 }
 
+function getWorkspacePickerPlacement(agentLauncher: boolean) {
+  return agentLauncher ? "top-start" : "bottom-start";
+}
+
+function getWorkspaceFormStackStyle(agentLauncher: boolean) {
+  return agentLauncher ? styles.launcherToolbar : [chatStyles.rail, styles.formStackDesktop];
+}
+
 function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactElement {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
-  const { isCompact, isPending, project, host, isolation, base, launch } = input;
+  const { isCompact, isPending, agentLauncher, project, host, isolation, base, launch } = input;
 
   const selectedHostLabel =
     host.allHosts.find((h) => h.serverId === host.selectedServerId)?.label ?? "Host";
   const showHostControl = host.allHosts.length > 1;
-  const isolationTriggerLabel = isolationLabel(t, isolation.effectiveIsolation);
   const addProjectAction = useMemo(
-    () => <AddProjectPickerAction onPress={project.onAddProject} />,
-    [project.onAddProject],
+    () => (agentLauncher ? null : <AddProjectPickerAction onPress={project.onAddProject} />),
+    [agentLauncher, project.onAddProject],
   );
 
   const badgePressableStyle = useCallback(
     ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.badge,
+      agentLauncher && styles.launcherBadge,
       Boolean(hovered) && !isPending && styles.badgeHovered,
       pressed && !isPending && styles.badgePressed,
       isPending && styles.badgeDisabled,
     ],
-    [isPending],
+    [isPending, agentLauncher],
   );
 
   const desktopControlStyle = isCompact ? undefined : styles.desktopControl;
+  const desktopPlacement = getWorkspacePickerPlacement(agentLauncher);
 
   const projectControl = (
     <View style={desktopControlStyle}>
@@ -1572,7 +1740,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
         title="Project"
         open={project.openState}
         onOpenChange={project.onOpenChange}
-        desktopPlacement="bottom-start"
+        desktopPlacement={desktopPlacement}
         desktopMinWidth={360}
         anchorRef={project.anchorRef}
         emptyText="No projects available."
@@ -1593,7 +1761,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
         anchorRef={host.anchorRef}
         searchable={false}
         title="Host"
-        desktopPlacement="bottom-start"
+        desktopPlacement={desktopPlacement}
         desktopMinWidth={200}
         hostOptionTestID={newWorkspaceHostOptionTestID}
       >
@@ -1633,20 +1801,21 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
         disabled={isPending}
         badgePressableStyle={badgePressableStyle}
         isolation={isolation.effectiveIsolation}
-        label={isolationTriggerLabel}
+        label={isolation.triggerLabel}
         tooltipLabel={t("newWorkspace.tooltips.isolation")}
         iconColor={theme.colors.foregroundMuted}
         iconSize={theme.iconSize.sm}
       />
       <Combobox
         options={isolation.options}
-        value={isolation.effectiveIsolation}
+        value={isolation.selectedOptionId}
         onSelect={isolation.onSelect}
         title={t("newWorkspace.isolation.label")}
         open={isolation.openState}
         onOpenChange={isolation.onOpenChange}
-        desktopPlacement="bottom-start"
+        desktopPlacement={desktopPlacement}
         anchorRef={isolation.anchorRef}
+        searchable={isolation.options.length > 6}
         renderOption={isolation.renderOption}
       />
     </View>
@@ -1676,7 +1845,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
         open={base.openState}
         onOpenChange={base.onOpenChange}
         onSearchQueryChange={base.setSearchQuery}
-        desktopPlacement="bottom-start"
+        desktopPlacement={desktopPlacement}
         anchorRef={base.anchorRef}
         emptyText={base.emptyText}
         renderOption={base.renderOption}
@@ -1684,7 +1853,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
     </View>
   ) : null;
 
-  const launchControl = (
+  const launchControl = agentLauncher ? null : (
     <LaunchControl
       serverId={launch.serverId}
       target={launch.target}
@@ -1702,7 +1871,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
       {hostControl ? <FormRow>{hostControl}</FormRow> : null}
       {isolationControl ? <FormRow>{isolationControl}</FormRow> : null}
       {baseControl ? <FormRow>{baseControl}</FormRow> : null}
-      <FormRow>{launchControl}</FormRow>
+      {launchControl ? <FormRow>{launchControl}</FormRow> : null}
       {/* Keep fixed stack height without separating the visible controls. */}
       {isolationControl ? null : <View style={styles.baseSpacer} pointerEvents="none" />}
       {baseControl ? null : <View style={styles.baseSpacer} pointerEvents="none" />}
@@ -1710,7 +1879,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
   ) : (
     <View
       testID="new-workspace-ref-picker-row"
-      style={[chatStyles.rail, styles.formStackDesktop]}
+      style={getWorkspaceFormStackStyle(agentLauncher)}
       pointerEvents="box-none"
     >
       {projectControl}
@@ -1729,6 +1898,7 @@ export function NewWorkspaceScreen({
   projectId,
   displayName: displayNameProp,
   draftId,
+  agentLauncher,
 }: NewWorkspaceScreenProps) {
   const queryClient = useQueryClient();
   const { theme } = useUnistyles();
@@ -1805,12 +1975,20 @@ export function NewWorkspaceScreen({
   const [manualLaunchTarget, setManualLaunchTarget] = useState<LaunchTarget | null>(null);
   const launchTarget = useMemo(
     () =>
-      resolveLaunchTarget(
-        manualLaunchTarget ?? formPreferences.launchTarget,
-        terminalProfiles,
-        supportsWorkspaceIntent,
-      ),
-    [manualLaunchTarget, formPreferences.launchTarget, terminalProfiles, supportsWorkspaceIntent],
+      agentLauncher
+        ? CHAT_LAUNCH_TARGET
+        : resolveLaunchTarget(
+            manualLaunchTarget ?? formPreferences.launchTarget,
+            terminalProfiles,
+            supportsWorkspaceIntent,
+          ),
+    [
+      agentLauncher,
+      manualLaunchTarget,
+      formPreferences.launchTarget,
+      terminalProfiles,
+      supportsWorkspaceIntent,
+    ],
   );
   const [terminalPromptText, setTerminalPromptText] = useState("");
   const {
@@ -1859,6 +2037,16 @@ export function NewWorkspaceScreen({
     lastActiveProject,
     allowAllProjects: supportsWorkspaceMultiplicity,
   });
+  const workspaceTarget = useNewWorkspaceTarget({
+    serverId: selectedServerId,
+    project: selectedProject,
+    sourceDirectory: selectedSourceDirectory,
+    workspace,
+    supportsMultiplicity: supportsWorkspaceMultiplicity,
+    agentLauncher: Boolean(agentLauncher),
+    t,
+  });
+  const { effectiveIsolation, selectOption } = workspaceTarget;
   const projectIconTargets = useMemo(
     () => buildNewWorkspaceProjectIconTargets(projects, selectedServerId),
     [projects, selectedServerId],
@@ -1878,7 +2066,7 @@ export function NewWorkspaceScreen({
     draftKey,
     composer: buildComposerConfig({
       serverId: selectedServerId,
-      workspaceDirectory: workspace?.workspaceDirectory ?? null,
+      workspaceDirectory: workspaceTarget.workspaceDirectory,
       sourceDirectory: selectedSourceDirectory,
       ...getDefaultAgentProfileConfig({
         preferences: formPreferences,
@@ -1886,6 +2074,7 @@ export function NewWorkspaceScreen({
         isLoading: isFormPreferencesLoading,
       }),
       initialSetup: forkDraftSetup?.setup,
+      agentLauncher: Boolean(agentLauncher),
     }),
   });
   const composerState = chatDraft.composerState;
@@ -1918,14 +2107,7 @@ export function NewWorkspaceScreen({
   const hasSelectedSourceDirectory = selectedSourceDirectory !== null;
   const pickerQueryEnabled = pickerOpen && clientReady && hasSelectedSourceDirectory;
 
-  const placement = getHostProjectPlacement(selectedProject, selectedServerId);
   const isPending = isNewWorkspacePending({ pendingAction, isDraftHandoffActive });
-  const { effectiveIsolation, setIsolation, showIsolationPicker, showRefPicker } =
-    useWorkspaceIsolation({
-      supportsMultiplicity: supportsWorkspaceMultiplicity,
-      placement,
-      targetKey: JSON.stringify([selectedServerId, selectedSourceDirectory]),
-    });
 
   const branchSuggestionsQuery = useQuery({
     queryKey: [
@@ -2070,28 +2252,25 @@ export function NewWorkspaceScreen({
     handle: handleProjectPick,
   });
 
-  const openIsolationPicker = useCallback(() => {
-    setIsolationPickerOpen(true);
-  }, []);
-
-  const handleIsolationPickerOpenChange = useCallback((nextOpen: boolean) => {
-    setIsolationPickerOpen(nextOpen);
-  }, []);
-
-  const isolationOptions = useMemo<ComboboxOptionType[]>(
-    () => [
-      { id: "local", label: isolationLabel(t, "local") },
-      { id: "worktree", label: isolationLabel(t, "worktree") },
-    ],
-    [t],
+  const setPickerExpanded = agentLauncher?.setPickerExpanded;
+  const handleIsolationPickerOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setIsolationPickerOpen(nextOpen);
+      setPickerExpanded?.(nextOpen);
+    },
+    [setPickerExpanded],
+  );
+  const openIsolationPicker = useCallback(
+    () => handleIsolationPickerOpenChange(true),
+    [handleIsolationPickerOpenChange],
   );
 
   const handleSelectIsolationOption = useCallback(
     (id: string) => {
-      setIsolation(id === "worktree" ? "worktree" : "local");
-      setIsolationPickerOpen(false);
+      selectOption(id);
+      handleIsolationPickerOpenChange(false);
     },
-    [setIsolation],
+    [handleIsolationPickerOpenChange, selectOption],
   );
 
   const renderIsolationOption = useCallback(
@@ -2311,6 +2490,31 @@ export function NewWorkspaceScreen({
     ],
   );
 
+  const handleLauncherSubmit = useLauncherSubmit({
+    launcher: agentLauncher,
+    workspace: workspaceTarget.existingWorkspace,
+    targetKey: JSON.stringify([
+      selectedServerId,
+      workspaceTarget.cwd,
+      effectiveIsolation,
+      selectedOptionId,
+    ]),
+    setPendingAction,
+    ensureWorkspace,
+    composerState,
+    serverId: selectedServerId,
+    draftKey,
+    draftId: creationIdentity.draftId,
+    draftContextScopeKey,
+    supportsForgeSearch,
+    resolveClient: withConnectedClient,
+    labels: {
+      composerStateRequired: t("newWorkspace.errors.composerStateRequired"),
+      selectModel: t("newWorkspace.errors.selectModel"),
+      updateHost: t("agentList.actions.forkUnavailable"),
+    },
+  });
+
   const handleSubmitTerminalLaunch = useCallback(async () => {
     try {
       setErrorMessage(null);
@@ -2439,6 +2643,7 @@ export function NewWorkspaceScreen({
   const formStack = useNewWorkspaceFormStack({
     isCompact,
     isPending,
+    agentLauncher: Boolean(agentLauncher),
     project: {
       anchorRef: projectPickerAnchorRef,
       open: openProjectPicker,
@@ -2463,15 +2668,13 @@ export function NewWorkspaceScreen({
       open: openHostPicker,
     },
     isolation: {
+      ...workspaceTarget.picker,
       anchorRef: isolationPickerAnchorRef,
       open: openIsolationPicker,
-      effectiveIsolation,
-      options: isolationOptions,
       onSelect: handleSelectIsolationOption,
       openState: isolationPickerOpen,
       onOpenChange: handleIsolationPickerOpenChange,
       renderOption: renderIsolationOption,
-      showIsolationPicker,
     },
     base: {
       anchorRef: pickerAnchorRef,
@@ -2487,7 +2690,7 @@ export function NewWorkspaceScreen({
       setSearchQuery: setPickerSearchQuery,
       emptyText: pickerEmptyText,
       renderOption: renderPickerOption,
-      showRefPicker,
+      showRefPicker: workspaceTarget.showRefPicker,
     },
     launch: {
       supportsWorkspaceIntent,
@@ -2501,6 +2704,21 @@ export function NewWorkspaceScreen({
 
   const screenHeaderLeft = useMemo(() => <SidebarMenuToggle />, []);
   const importSession = useImportSession({ serverId: selectedServerId });
+
+  if (agentLauncher) {
+    return (
+      <AgentLauncherForm
+        formStack={formStack}
+        agentId={draftKey}
+        serverId={selectedServerId}
+        cwd={workspaceTarget.cwd}
+        agentControls={agentControlsWithDisabled}
+        isSubmitLoading={isPending || chatDraft.isDefaultAgentProfileLoading}
+        onSubmit={handleLauncherSubmit}
+        prototype={agentLauncher}
+      />
+    );
+  }
 
   const composer = isTerminalLaunch ? (
     <Composer
@@ -2583,6 +2801,74 @@ export function NewWorkspaceScreen({
   );
 }
 
+function AgentLauncherForm({
+  formStack,
+  agentId,
+  serverId,
+  cwd,
+  agentControls,
+  isSubmitLoading,
+  onSubmit,
+  prototype,
+}: {
+  formStack: ReactElement;
+  agentId: string;
+  serverId: string;
+  cwd: string | null;
+  agentControls: React.ComponentProps<typeof Composer>["agentControls"];
+  isSubmitLoading: boolean;
+  onSubmit: (payload: MessagePayload) => Promise<void>;
+  prototype: NonNullable<NewWorkspaceScreenProps["agentLauncher"]>;
+}) {
+  const [attachments, setAttachments] = useState<UserComposerAttachment[]>([]);
+  const { height } = useWindowDimensions();
+  const [restingHeight] = useState(height);
+  const { setPickerExpanded } = prototype;
+  const controls = useMemo(
+    () =>
+      agentControls && {
+        ...agentControls,
+        modeOptions: [],
+        onModelSelectorOpen: () => setPickerExpanded(true),
+        onThinkingSelectorOpen: () => setPickerExpanded(true),
+        onDropdownClose: () => setPickerExpanded(false),
+      },
+    [agentControls, setPickerExpanded],
+  );
+  return (
+    <View style={styles.launcherWindow}>
+      <View style={styles.agentLauncher(restingHeight)} testID="agent-launcher">
+        <Composer
+          agentId={agentId}
+          serverId={serverId}
+          cwd={cwd ?? ""}
+          isPaneFocused
+          onSubmitMessage={onSubmit}
+          submitBehavior="preserve-and-lock"
+          submitButtonAccessibilityLabel={
+            prototype.simulate ? "Simuler le lancement" : "Lancer un agent"
+          }
+          submitButtonTestID="workspace-create-submit"
+          submitLabel="Lancer"
+          isSubmitLoading={isSubmitLoading}
+          textSource={prototype.textSource}
+          onChangeText={prototype.editText}
+          textReplacement={EMPTY_LAUNCHER_TEXT}
+          attachments={attachments}
+          onChangeAttachments={setAttachments}
+          clearDraft={noopClearDraft}
+          onFocusInput={prototype.onFocusInput}
+          agentControls={controls}
+          toolbarEnd={formStack}
+          hideVoiceButton
+          hideFocusHint
+          inputWrapperStyle={styles.launcherSurface}
+        />
+      </View>
+    </View>
+  );
+}
+
 function NewWorkspaceLayout({
   isCompact,
   title,
@@ -2621,6 +2907,24 @@ function NewWorkspaceLayout({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  launcherWindow: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  agentLauncher: (restingHeight: number) => ({
+    height: restingHeight,
+    justifyContent: "center",
+    paddingVertical: theme.spacing[1],
+  }),
+  launcherSurface: {
+    ...theme.shadow.lg,
+    shadowColor: "rgba(19, 25, 38, 0.25)",
+    shadowOpacity: 1,
+    backgroundColor: theme.colorScheme === "dark" ? "#302724" : "#F8EFEA",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: "#FFFFFF",
+  },
   container: {
     flex: 1,
     backgroundColor: theme.colors.surface0,
@@ -2661,6 +2965,12 @@ const styles = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[4],
     gap: theme.spacing[2],
   },
+  launcherToolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 1,
+  },
+  launcherBadge: { paddingHorizontal: theme.spacing[1] },
   desktopControl: {
     minWidth: 0,
     flexShrink: 1,

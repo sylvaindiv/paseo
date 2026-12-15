@@ -1560,6 +1560,7 @@ export const es: TranslationResources = {
     isolation: {
       local: "Local",
       worktree: "Nuevo worktree",
+      newWorktree: "Nuevo",
       label: "Aislamiento",
     },
     fields: {

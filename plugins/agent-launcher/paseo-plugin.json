@@ -1,0 +1,6 @@
+{
+  "id": "agent-launcher",
+  "name": "Lancer un agent",
+  "description": "Lancez un agent depuis n’importe quelle app sur Mac.",
+  "requirements": { "paseo": ">=0.11.1" }
+}

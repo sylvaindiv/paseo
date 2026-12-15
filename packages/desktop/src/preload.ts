@@ -34,7 +34,32 @@ interface AttachedBrowserRegistration {
   webContentsId: number;
 }
 
+const launcherWindow = process.argv.includes("--paseo-agent-launcher");
 contextBridge.exposeInMainWorld("paseoDesktop", {
+  ...(launcherWindow && {
+    agentLauncher: {
+      simulate: process.argv.includes("--paseo-agent-launcher-simulate"),
+      hide: (): Promise<void> => ipcRenderer.invoke("paseo:agent-launcher:hide"),
+      ignoreMouse: (ignore: boolean) =>
+        ipcRenderer.send("paseo:agent-launcher:ignore-mouse", ignore),
+      setPickerExpanded: (open: boolean) =>
+        ipcRenderer.send("paseo:agent-launcher:picker-expansion", open),
+      onShown: (handler: () => void) => {
+        const listener = () => handler();
+        ipcRenderer.on("paseo:agent-launcher:shown", listener);
+        return () => ipcRenderer.removeListener("paseo:agent-launcher:shown", listener);
+      },
+    },
+  }),
+  ...(process.platform === "darwin" &&
+    !launcherWindow && {
+      agentLauncherShortcut: (
+        action: "mount" | "set" | "unmount",
+        token: string,
+        combo?: string | null,
+      ): Promise<string | null> =>
+        ipcRenderer.invoke("paseo:agent-launcher:shortcut", action, token, combo),
+    }),
   localUpdate: {
     buildId: process.argv.find((arg) => arg.startsWith("--paseo-build-id="))?.slice(17) ?? "",
     ready: (id: string) => ipcRenderer.invoke("paseo:local-update:ready", id),

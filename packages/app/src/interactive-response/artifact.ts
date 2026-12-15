@@ -13,7 +13,13 @@ export function artifactState(value: unknown): ArtifactState {
 }
 const messageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
-  z.object({ type: z.literal("width"), pixels: z.number().int().min(0).max(32768) }),
+  z.object({
+    type: z.literal("width"),
+    pixels: z.number().int().min(0).max(32768),
+    viewportWidth: z.number().int().positive(),
+    availableWidth: z.number().int().positive(),
+    contentRevision: z.number().int().nonnegative(),
+  }),
   z.object({ type: z.literal("height"), pixels: z.number().int().min(0).max(32768) }),
   z.object({ type: z.literal("error") }),
   z.object({ type: z.literal("state"), value: z.string().max(65536) }),
@@ -24,6 +30,7 @@ export function artifactMessage(value: unknown) {
   if (message.type === "state") envelope.parse(JSON.parse(message.value));
   return message;
 }
+export type ArtifactWidth = Extract<ReturnType<typeof artifactMessage>, { type: "width" }>;
 
 export interface HtmlArtifactProps {
   html: string;

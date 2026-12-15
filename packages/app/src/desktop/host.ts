@@ -217,6 +217,13 @@ export interface DesktopInvokeBridge {
 }
 
 export interface DesktopHostBridge {
+  agentLauncher?: {
+    simulate: boolean;
+    hide(): Promise<void>;
+    ignoreMouse(ignore: boolean): void;
+    setPickerExpanded(open: boolean): void;
+    onShown(handler: () => void): () => void;
+  };
   localUpdate?: {
     buildId: string;
     ready(id: string): Promise<unknown>;

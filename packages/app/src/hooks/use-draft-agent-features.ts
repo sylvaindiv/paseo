@@ -21,6 +21,7 @@ export function useDraftAgentFeatures(input: {
   modelId: string | null | undefined;
   thinkingOptionId: string | null | undefined;
   initialFeatureValues?: Record<string, unknown>;
+  defaultFeatureValues?: Record<string, unknown>;
   hasPermissionModes: boolean;
 }) {
   const { t } = useTranslation();
@@ -38,13 +39,14 @@ export function useDraftAgentFeatures(input: {
       values: selection.provider === null ? selection.values : {},
     });
   }
-  const localFeatureValues = useMemo(
-    () =>
+  const { defaultFeatureValues } = input;
+  const localFeatureValues = useMemo(() => {
+    const values =
       selection.provider === null || selection.provider === normalizedProvider
         ? selection.values
-        : EMPTY_FEATURE_VALUES,
-    [selection, normalizedProvider],
-  );
+        : EMPTY_FEATURE_VALUES;
+    return defaultFeatureValues ? { ...defaultFeatureValues, ...values } : values;
+  }, [defaultFeatureValues, selection, normalizedProvider]);
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
   const { preferences, updatePreferences } = useFormPreferences();

@@ -134,6 +134,7 @@ interface ControlledAgentControlsProps {
   onSetFeature?: (featureId: string, value: unknown) => void;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
+  onThinkingSelectorOpen?: () => void;
   onRetryModelProvider?: (provider: AgentProvider) => void;
   isRetryingModelProvider?: boolean;
   modeControl?: AgentModeControlValue | null;
@@ -165,6 +166,7 @@ export interface DraftAgentControlsProps {
   onSetFeature?: (featureId: string, value: unknown) => void;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
+  onThinkingSelectorOpen?: () => void;
   onRetryModelProvider?: (provider: AgentProvider) => void;
   isRetryingModelProvider?: boolean;
   disabled?: boolean;
@@ -532,6 +534,7 @@ function ControlledAgentControls({
   onSetFeature,
   onDropdownClose,
   onModelSelectorOpen,
+  onThinkingSelectorOpen,
   onRetryModelProvider,
   isRetryingModelProvider = false,
   modeControl,
@@ -696,12 +699,17 @@ function ControlledAgentControls({
     handleOpenChange("provider")(openSelector !== "provider");
   }, [handleOpenChange, openSelector]);
 
-  const handleThinkingPress = useCallback(() => {
-    handleOpenChange("thinking")(openSelector !== "thinking");
-  }, [handleOpenChange, openSelector]);
-
   const handleProviderOpenChange = useMemo(() => handleOpenChange("provider"), [handleOpenChange]);
-  const handleThinkingOpenChange = useMemo(() => handleOpenChange("thinking"), [handleOpenChange]);
+  const handleThinkingOpenChange = useMemo(() => {
+    const changeOpen = handleOpenChange("thinking");
+    return (open: boolean) => {
+      if (open) onThinkingSelectorOpen?.();
+      changeOpen(open);
+    };
+  }, [handleOpenChange, onThinkingSelectorOpen]);
+  const handleThinkingPress = useCallback(() => {
+    handleThinkingOpenChange(openSelector !== "thinking");
+  }, [handleThinkingOpenChange, openSelector]);
 
   const handleProviderSelect = useCallback(
     (id: string) => onSelectProvider?.(id),
@@ -1971,6 +1979,7 @@ export function DraftAgentControls({
   onSetFeature,
   onDropdownClose,
   onModelSelectorOpen,
+  onThinkingSelectorOpen,
   onRetryModelProvider,
   isRetryingModelProvider = false,
   disabled = false,
@@ -2078,6 +2087,7 @@ export function DraftAgentControls({
         onSetFeature={onSetFeature}
         onDropdownClose={onDropdownClose}
         onModelSelectorOpen={onModelSelectorOpen}
+        onThinkingSelectorOpen={onThinkingSelectorOpen}
         onRetryModelProvider={onRetryModelProvider}
         isRetryingModelProvider={isRetryingModelProvider}
         disabled={disabled}

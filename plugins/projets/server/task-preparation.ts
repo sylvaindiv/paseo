@@ -65,9 +65,75 @@ export const launchTask = defineRpc({
   ]),
 });
 
+const launchWorktrees = defineRpc({
+  name: "coach.launchWorktrees",
+  input: z.object({ projectId: z.string().min(1) }),
+  output: z.object({ worktrees: z.array(destination), unavailable: z.string().optional() }),
+});
+
+const worktreeLaunchTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("newWorktree") }),
+  z.object({ kind: z.literal("existingWorktree"), workspaceId: z.string().min(1) }),
+]);
+
+const launchTaskInWorktree = defineRpc({
+  name: "coach.launchTaskInWorktree",
+  input: launchTask.input.omit({ projectFolder: true }).extend({ target: worktreeLaunchTarget }),
+  output: launchTask.output,
+});
+
 type Api = PluginHandlerContext["paseo"];
 type Launch = z.infer<typeof launchTask.input>;
+type WorktreeTarget = z.infer<typeof worktreeLaunchTarget>;
+type Project = Awaited<ReturnType<Api["projects"]["list"]>>["projects"][number];
+type Workspace = Awaited<ReturnType<Api["workspaces"]["list"]>>["entries"][number];
 class LaunchConfigurationError extends Error {}
+
+async function findProject(paseo: Api, id: string) {
+  return (await paseo.projects.list()).projects.find((project) => project.projectId === id);
+}
+
+function worktreeUnavailable(project: Project | undefined) {
+  if (!project) return "Le projet Paseo choisi est indisponible.";
+  if (project.projectKind !== "git") return "Choisis un projet Git.";
+  if (project.workspaceIsolation === "local") return "Ce projet autorise uniquement le mode Local.";
+  return undefined;
+}
+
+function isActiveWorktree(workspace: Workspace, projectId: string) {
+  return (
+    workspace.projectId === projectId &&
+    workspace.workspaceKind === "worktree" &&
+    !workspace.archivingAt &&
+    !!workspace.workspaceDirectory
+  );
+}
+
+export async function listLaunchWorktrees(paseo: Api, projectId: string) {
+  const unavailable = worktreeUnavailable(await findProject(paseo, projectId));
+  if (unavailable) return { worktrees: [], unavailable };
+
+  const worktrees: z.infer<typeof destination>[] = [];
+  let cursor: string | undefined;
+  do {
+    const { entries, pageInfo } = await paseo.workspaces.list({
+      filter: { projectId },
+      page: { limit: 200, cursor },
+    });
+    for (const workspace of entries) {
+      if (isActiveWorktree(workspace, projectId)) {
+        const branch = workspace.gitRuntime?.currentBranch;
+        worktrees.push({
+          id: workspace.id,
+          name:
+            branch && branch !== workspace.name ? `${workspace.name} · ${branch}` : workspace.name,
+        });
+      }
+    }
+    cursor = pageInfo.nextCursor ?? undefined;
+  } while (cursor);
+  return { worktrees };
+}
 
 async function configurePlanMode(
   paseo: Api,
@@ -103,38 +169,107 @@ async function configurePlanMode(
   }
 }
 
-export async function launchPreparedTask(input: Launch, paseo: Api) {
-  const root =
-    input.projectFolder ??
-    (await paseo.projects.list()).projects.find((p) => p.projectId === input.projectId)
-      ?.projectRootPath;
-  if (!root || !isAbsolute(root)) throw new Error("Le projet Paseo choisi est indisponible.");
-  let config: PaseoAgentConfig = { provider: captureProfile.provider + "/" + captureProfile.model };
-  if (input.profileId || input.planMode !== undefined) {
-    const profile = input.profileId
-      ? (await paseo.config.get()).config.agentProfiles?.find((p) => p.id === input.profileId)
-      : { ...captureProfile, modeId: undefined };
-    if (!profile) throw new LaunchConfigurationError("Ce profil Paseo n’est plus disponible.");
-    let model = profile.model?.trim();
-    if (!model) {
-      const { models } = await paseo.providers.listModels(profile.provider, { cwd: root });
-      const selectable = models?.filter((entry) => entry.isSelectable !== false);
-      model = (selectable?.find((entry) => entry.isDefault) ?? selectable?.[0])?.id;
+async function resolveLaunchDestination(input: Launch, paseo: Api, target?: WorktreeTarget) {
+  const project = input.projectFolder ? undefined : await findProject(paseo, input.projectId);
+  if (target) {
+    const unavailable = worktreeUnavailable(project);
+    if (unavailable) throw new LaunchConfigurationError(unavailable);
+  } else if (project?.workspaceIsolation === "worktree") {
+    throw new LaunchConfigurationError("Ce projet exige un worktree.");
+  }
+
+  const root = input.projectFolder ?? project?.projectRootPath;
+  if (!root || !isAbsolute(root)) {
+    throw new LaunchConfigurationError("Le projet Paseo choisi est indisponible.");
+  }
+
+  let existingWorkspace: Workspace | undefined;
+  if (target?.kind === "existingWorktree") {
+    const workspace = await paseo.workspaces.ref(target.workspaceId).refresh();
+    if (!workspace || !isActiveWorktree(workspace, input.projectId)) {
+      throw new LaunchConfigurationError("Ce worktree est indisponible. Choisis-en un autre.");
     }
-    if (!model) throw new LaunchConfigurationError("Modèle indisponible pour ce profil.");
-    config = {
-      provider: profile.provider + "/" + model,
-      thinkingOptionId: profile.thinkingOptionId,
-      modeId: profile.modeId,
-      featureValues: { ...profile.featureValues },
-    };
-    if (input.planMode !== undefined) {
-      await configurePlanMode(paseo, config, profile.provider, root, input.planMode);
+    existingWorkspace = workspace;
+  }
+  return { root, existingWorkspace };
+}
+
+async function resolveLaunchConfig(input: Launch, paseo: Api, cwd: string) {
+  if (!input.profileId && input.planMode === undefined) {
+    return { provider: captureProfile.provider + "/" + captureProfile.model };
+  }
+  const profile = input.profileId
+    ? (await paseo.config.get()).config.agentProfiles?.find((p) => p.id === input.profileId)
+    : { ...captureProfile, modeId: undefined };
+  if (!profile) throw new LaunchConfigurationError("Ce profil Paseo n’est plus disponible.");
+  let model = profile.model?.trim();
+  if (!model) {
+    const { models } = await paseo.providers.listModels(profile.provider, { cwd });
+    const selectable = models?.filter((entry) => entry.isSelectable !== false);
+    model = (selectable?.find((entry) => entry.isDefault) ?? selectable?.[0])?.id;
+  }
+  if (!model) throw new LaunchConfigurationError("Modèle indisponible pour ce profil.");
+  const config: PaseoAgentConfig = {
+    provider: profile.provider + "/" + model,
+    thinkingOptionId: profile.thinkingOptionId,
+    modeId: profile.modeId,
+    featureValues: { ...profile.featureValues },
+  };
+  if (input.planMode !== undefined) {
+    await configurePlanMode(paseo, config, profile.provider, cwd, input.planMode);
+  }
+  return config;
+}
+
+async function openLaunchWorkspace(
+  input: Launch,
+  paseo: Api,
+  target: WorktreeTarget | undefined,
+  root: string,
+  existingWorkspace: Workspace | undefined,
+  prompt: string,
+) {
+  if (target?.kind === "newWorktree") {
+    return paseo.workspaces.create({
+      source: { kind: "worktree", projectId: input.projectId, cwd: root, action: "branch-off" },
+      idempotencyKey: input.launchId,
+      title: input.title,
+      firstAgentContext: { prompt },
+    });
+  }
+  return existingWorkspace ? paseo.workspaces.ref(existingWorkspace) : paseo.workspaces.open(root);
+}
+
+export async function launchPreparedTask(input: Launch, paseo: Api, target?: WorktreeTarget) {
+  if (target) {
+    const existing = await paseo.agents.ref(input.launchId).refresh();
+    if (existing) {
+      if (existing.agent.labels?.["projets.thingsTask"] !== input.taskId) {
+        throw new LaunchConfigurationError("Ce lancement correspond à une autre tâche.");
+      }
+      return { agentId: existing.agent.id };
     }
   }
-  const workspace = await paseo.workspaces.open(root);
+
+  const { root, existingWorkspace } = await resolveLaunchDestination(input, paseo, target);
+  const config = await resolveLaunchConfig(
+    input,
+    paseo,
+    existingWorkspace?.workspaceDirectory ?? root,
+  );
   const refs = input.sources.map((s) => (s.url ? `${s.label} — ${s.url}` : s.label));
   const prompt = [input.brief, ...(refs.length ? ["Sources", ...refs] : [])].join("\n\n");
+  const workspace = await openLaunchWorkspace(
+    input,
+    paseo,
+    target,
+    root,
+    existingWorkspace,
+    prompt,
+  );
+  if (input.projectFolder && workspace.current()?.workspaceIsolation === "worktree") {
+    throw new LaunchConfigurationError("Ce projet exige un worktree.");
+  }
   // Stable even when the RPC reply is lost or two windows submit at once.
   const agent = await workspace.agents.create({
     agentId: input.launchId,
@@ -162,14 +297,21 @@ export function registerTaskPreparation(
       thinkingOptionId,
     }));
   });
-  server.handle(launchTask, async (input, { paseo }) => {
+  const runLaunch = async (input: Launch, paseo: Api, target?: WorktreeTarget) => {
     try {
-      return await launchPreparedTask(input, paseo);
+      return await launchPreparedTask(input, paseo, target);
     } catch (error) {
       if (error instanceof LaunchConfigurationError) return { configurationError: error.message };
       throw error;
     }
-  });
+  };
+  server.handle(launchTask, (input, { paseo }) => runLaunch(input, paseo));
+  server.handle(launchWorktrees, ({ projectId }, { paseo }) =>
+    listLaunchWorktrees(paseo, projectId),
+  );
+  server.handle(launchTaskInWorktree, ({ target, ...input }, { paseo }) =>
+    runLaunch(input, paseo, target),
+  );
   server.handle(prepareTask, async (input, { paseo }) => {
     const rules = [
       "Prépare exactement la tâche sélectionnée pour un agent Paseo. Réponds en français. Ne lance rien.",

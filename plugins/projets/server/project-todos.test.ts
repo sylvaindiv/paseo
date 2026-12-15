@@ -40,6 +40,8 @@ test("new project links allow writes and keep explicit permissions on the same l
   db.close();
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const server = {
+    before: () => () => {},
+    on: () => () => {},
     handle(rpc: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) {
       handlers.set(rpc.name, handler);
     },
@@ -62,6 +64,7 @@ test("new project links allow writes and keep explicit permissions on the same l
         },
       }),
       editProject: async ({ id }) => ({ projectEdit: { id } }),
+      recordDecision: async () => ({ projectEdit: { id: "decision" } }),
     },
     directory,
   );

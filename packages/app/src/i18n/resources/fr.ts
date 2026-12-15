@@ -1544,6 +1544,7 @@ export const fr: TranslationResources = {
     isolation: {
       local: "Local",
       worktree: "Nouveau worktree",
+      newWorktree: "Nouveau",
       label: "Isolation",
     },
     fields: {

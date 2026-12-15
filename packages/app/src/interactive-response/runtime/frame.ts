@@ -1,7 +1,12 @@
 import { renderArtifact } from "./render";
 /* oxlint-disable unicorn/require-post-message-target-origin -- Worker messages have no target origin; parent messages specify one. */
 import { z } from "zod";
-import { artifactMessage, artifactPaletteSchema, artifactProgram } from "../artifact";
+import {
+  artifactMessage,
+  artifactPaletteSchema,
+  artifactProgram,
+  type ArtifactWidth,
+} from "../artifact";
 
 declare const ARTIFACT_WORKER: string;
 const configSchema = z.object({
@@ -20,15 +25,25 @@ const commandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("disabled"), disabled: z.boolean() }),
   z.object({ type: z.literal("flush"), id: z.number().int().nonnegative() }),
+  z.object({
+    type: z.literal("viewport"),
+    visible: z.boolean(),
+    availableWidth: z.number().int().positive().optional(),
+  }),
 ]);
 const config = configSchema.parse(JSON.parse(document.getElementById("config")!.textContent!));
 const root = document.getElementById("visual")!;
+let themeKey: string | undefined;
 function applyTheme({ colorScheme, palette }: Pick<typeof config, "colorScheme" | "palette">) {
+  const key = JSON.stringify([colorScheme, palette]);
+  if (key === themeKey) return false;
+  themeKey = key;
   const element = document.documentElement;
   element.style.colorScheme = colorScheme;
   element.dataset.paseoTheme = colorScheme;
   for (const [name, value] of Object.entries(palette ?? {}))
     element.style.setProperty(`--paseo-${name}`, value);
+  return true;
 }
 applyTheme(config);
 let disabled = config.disabled;
@@ -53,13 +68,16 @@ function fail() {
   root.replaceChildren();
   send({ type: "error" });
 }
-let measuredWidth = -1;
+let visible = false;
+let availableWidth: number | undefined;
+let contentRevision = 0;
+let measuredWidth: ArtifactWidth | undefined;
 let measuredHeight = -1;
 let measurement = 0;
 function measureSize() {
   cancelAnimationFrame(measurement);
   measurement = requestAnimationFrame(() => {
-    if (failed) return;
+    if (failed || !ready || !visible || window.innerWidth === 0) return;
     const body = getComputedStyle(document.body);
     const verticalMargins =
       (parseFloat(body.marginTop) || 0) + (parseFloat(body.marginBottom) || 0);
@@ -72,7 +90,10 @@ function measureSize() {
       send({ type: "height", pixels: height });
     }
 
-    // Measure width independently of the current iframe width.
+    if (availableWidth === undefined) return;
+
+    // Measure intrinsic width under the currently active responsive styles.
+    const viewportWidth = window.innerWidth;
     root.style.width = "max-content";
     root.style.maxWidth = "none";
     const margins = (parseFloat(body.marginLeft) || 0) + (parseFloat(body.marginRight) || 0);
@@ -82,9 +103,15 @@ function measureSize() {
     );
     root.style.removeProperty("width");
     root.style.removeProperty("max-width");
-    if (pixels === measuredWidth) return;
-    measuredWidth = pixels;
-    send({ type: "width", pixels });
+    if (
+      measuredWidth?.pixels === pixels &&
+      measuredWidth.viewportWidth === viewportWidth &&
+      measuredWidth.availableWidth === availableWidth &&
+      measuredWidth.contentRevision === contentRevision
+    )
+      return;
+    measuredWidth = { type: "width", pixels, viewportWidth, availableWidth, contentRevision };
+    send(measuredWidth);
   });
 }
 let viewportWidth = window.innerWidth;
@@ -98,12 +125,20 @@ const resizeObserver = new ResizeObserver(() => {
   if (!heightChanged || widthChanged) measureSize();
 });
 resizeObserver.observe(root);
-root.addEventListener("load", measureSize, true);
-root.addEventListener("toggle", measureSize, true);
+function contentChanged() {
+  contentRevision++;
+  measureSize();
+}
+root.addEventListener("load", contentChanged, true);
+root.addEventListener("toggle", contentChanged, true);
+let renderedMarkup: string | undefined;
 function render(markup: string) {
   renderArtifact(root, markup);
   root.inert = disabled;
-  measureSize();
+  if (markup !== renderedMarkup) {
+    renderedMarkup = markup;
+    contentChanged();
+  } else measureSize();
 }
 const renderSchema = z.object({ type: z.literal("render"), markup: z.string().max(100000) });
 worker.addEventListener("message", (event: MessageEvent<unknown>) => {
@@ -146,7 +181,13 @@ function receive(raw: unknown) {
     disabled = command.disabled;
     root.inert = disabled;
   } else if (command.type === "theme") {
-    applyTheme(command);
+    if (applyTheme(command)) contentChanged();
+  } else if (command.type === "viewport") {
+    visible = command.visible;
+    availableWidth = command.availableWidth;
+    // The host may have discarded measurements queued while switching tabs.
+    measuredWidth = undefined;
+    measuredHeight = -1;
     measureSize();
   } else if (ready) {
     worker.postMessage(command);

@@ -1530,6 +1530,7 @@ export const en = {
     isolation: {
       local: "Local",
       worktree: "New worktree",
+      newWorktree: "New",
       label: "Isolation",
     },
     fields: {

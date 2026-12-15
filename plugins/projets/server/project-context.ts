@@ -8,6 +8,7 @@ import {
   projectContextLink,
   projectContextRead,
 } from "../shared/project-context.js";
+import { registerProjectDecisions } from "./project-decisions.js";
 import type { registerSequence } from "./sequence.js";
 
 export function registerProjectContext(
@@ -15,7 +16,8 @@ export function registerProjectContext(
   {
     readProjects,
     editProject,
-  }: Pick<ReturnType<typeof registerSequence>, "readProjects" | "editProject">,
+    recordDecision,
+  }: Pick<ReturnType<typeof registerSequence>, "readProjects" | "editProject" | "recordDecision">,
   home = process.env.PASEO_HOME ?? join(homedir(), ".paseo"),
 ) {
   let database: DatabaseSync | undefined;
@@ -130,5 +132,9 @@ export function registerProjectContext(
     return editProject({ id: link.thingsProjectId, library: link.library, operation });
   });
 
-  return () => database?.close();
+  const stopDecisions = registerProjectDecisions(server, { home, readLink, recordDecision });
+  return () => {
+    stopDecisions();
+    database?.close();
+  };
 }

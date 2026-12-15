@@ -1511,6 +1511,7 @@ export const zhCN: TranslationResources = {
     isolation: {
       local: "本地",
       worktree: "新建 worktree",
+      newWorktree: "新建",
       label: "隔离",
     },
     fields: {

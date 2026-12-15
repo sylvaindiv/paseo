@@ -930,6 +930,10 @@ interface ComposerProps {
   agentControls?: DraftAgentControlsProps;
   /** Extra styles merged onto the message input wrapper (e.g. elevated background). */
   inputWrapperStyle?: import("react-native").ViewStyle;
+  /** Content alongside the composer's send button. */
+  toolbarEnd?: React.ReactNode;
+  hideVoiceButton?: boolean;
+  hideFocusHint?: boolean;
   /** Optional panel/container layout breakpoint. Defaults to the screen breakpoint. */
   isCompactLayout?: boolean;
   /**
@@ -1125,6 +1129,9 @@ function ComposerContentImpl({
   onAttentionPromptSend,
   agentControls,
   inputWrapperStyle,
+  toolbarEnd,
+  hideVoiceButton,
+  hideFocusHint,
   isCompactLayout: isCompactLayoutOverride,
   inputMode = "chat",
   readOnly = false,
@@ -2281,6 +2288,9 @@ function ComposerContentImpl({
                   disabled={isSubmitLoading}
                   leftContent={leftContent}
                   beforeVoiceContent={beforeVoiceContent}
+                  rightContent={toolbarEnd}
+                  hideVoiceButton={hideVoiceButton}
+                  hideFocusHint={hideFocusHint}
                   activeActionContent={activeActionContent}
                   voiceServerId={serverId}
                   voiceAgentId={agentId}

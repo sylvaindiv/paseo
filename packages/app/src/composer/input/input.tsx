@@ -149,6 +149,8 @@ export interface MessageInputProps {
   beforeVoiceContent?: React.ReactNode;
   /** Auxiliary content to render on the right side after the voice button. */
   rightContent?: React.ReactNode;
+  hideVoiceButton?: boolean;
+  hideFocusHint?: boolean;
   /** Primary action to render when the agent is active and the composer has no sendable content. */
   activeActionContent?: React.ReactNode;
   voiceServerId?: string;
@@ -1135,6 +1137,8 @@ interface ResolvedMessageInputProps {
   leftContent: React.ReactNode;
   beforeVoiceContent: React.ReactNode;
   rightContent: React.ReactNode;
+  showVoiceButton: boolean;
+  focusHintAction: "focus-message-input" | null;
   activeActionContent: React.ReactNode;
   voiceServerId: string | undefined;
   voiceAgentId: string | undefined;
@@ -1148,7 +1152,7 @@ interface ResolvedMessageInputProps {
   onHeightChange: ((height: number) => void) | undefined;
   inputWrapperStyle: import("react-native").ViewStyle | undefined;
   attachmentSlot: React.ReactNode;
-  inputMode: ComposerInputMode;
+  mode: ReturnType<typeof resolveComposerInputMode>;
   readOnly: boolean;
   textReplacement: TextReplacement;
   submitLabel: string | undefined;
@@ -1156,6 +1160,7 @@ interface ResolvedMessageInputProps {
 }
 
 function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInputProps {
+  const mode = resolveComposerInputMode(props.inputMode ?? "chat");
   return {
     value: props.value,
     onChangeText: props.onChangeText,
@@ -1183,6 +1188,8 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
     leftContent: props.leftContent,
     beforeVoiceContent: props.beforeVoiceContent,
     rightContent: props.rightContent,
+    showVoiceButton: mode.showVoice && !props.hideVoiceButton,
+    focusHintAction: props.hideFocusHint ? null : "focus-message-input",
     activeActionContent: props.activeActionContent,
     voiceServerId: props.voiceServerId,
     voiceAgentId: props.voiceAgentId,
@@ -1196,7 +1203,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
     onHeightChange: props.onHeightChange,
     inputWrapperStyle: props.inputWrapperStyle,
     attachmentSlot: props.attachmentSlot,
-    inputMode: props.inputMode ?? "chat",
+    mode,
     readOnly: props.readOnly ?? false,
     textReplacement: props.textReplacement,
     submitLabel: props.submitLabel,
@@ -1263,6 +1270,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       leftContent,
       beforeVoiceContent,
       rightContent,
+      showVoiceButton,
+      focusHintAction,
       activeActionContent,
       voiceServerId,
       voiceAgentId,
@@ -1276,13 +1285,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       onHeightChange,
       inputWrapperStyle,
       attachmentSlot,
-      inputMode,
+      mode,
       readOnly,
       textReplacement,
       submitLabel,
       isPlanning,
     } = resolveMessageInputProps(props);
-    const mode = resolveComposerInputMode(inputMode);
     const { t } = useTranslation();
     const isCompact = useIsCompactFormFactor();
     const { isActiveComposer } = useComposerKeyboardScope();
@@ -1297,7 +1305,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
     const voiceMuteToggleKeys = useShortcutKeys("voice-mute-toggle");
     const dictationToggleKeys = useShortcutKeys("dictation-toggle");
-    const focusInputKeys = useShortcutKeys("focus-message-input");
+    const focusInputKeys = useShortcutKeys(focusHintAction);
     const [isInputFocused, setIsInputFocused] = useState(false);
     // Web text is DOM-owned between deferred draft publications. The action button only needs
     // this boundary, so publish empty/non-empty transitions without rerendering for every key.
@@ -1977,7 +1985,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             <View style={styles.rightButtonGroup}>
               {beforeVoiceContent}
               <VoiceButtonTooltip
-                visible={mode.showVoice}
+                visible={showVoiceButton}
                 onVoicePress={handleVoicePress}
                 isDictationStartEnabled={isDictationStartEnabled}
                 voiceButtonAccessibilityLabel={voiceButtonAccessibilityLabel}

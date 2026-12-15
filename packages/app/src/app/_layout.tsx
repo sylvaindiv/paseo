@@ -4,6 +4,7 @@ import { PortalProvider } from "@gorhom/portal";
 import { LucideProvider } from "lucide-react-native";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
+import { ThemeProvider, useTheme } from "@react-navigation/native";
 import { Stack, useNavigationContainerRef, usePathname, useRouter } from "expo-router";
 import {
   createContext,
@@ -266,8 +267,17 @@ function PushNotificationRouter() {
   return null;
 }
 
+function isAgentLauncherPath(pathname: string): boolean {
+  return pathname === "/agent-launcher" && Boolean(getDesktopHost()?.agentLauncher);
+}
+
+function useIsAuxiliaryWindow(): boolean {
+  const pathname = usePathname();
+  return pathname === "/desktop-capture" || isAgentLauncherPath(pathname);
+}
+
 function ManagedDaemonSession({ daemon }: { daemon: HostProfile }) {
-  const capture = usePathname() === "/desktop-capture";
+  const auxiliaryWindow = useIsAuxiliaryWindow();
   const client = useHostRuntimeClient(daemon.serverId);
 
   if (!client) {
@@ -279,7 +289,7 @@ function ManagedDaemonSession({ daemon }: { daemon: HostProfile }) {
       key={daemon.serverId}
       serverId={daemon.serverId}
       client={client}
-      backgroundEffects={!capture}
+      backgroundEffects={!auxiliaryWindow}
     >
       <LegacyFavoriteProfileMigrationBootstrap serverId={daemon.serverId} client={client} />
       <PluginCatalogSync serverId={daemon.serverId} client={client} />
@@ -678,15 +688,21 @@ function MobileGestureWrapper({
   );
 }
 
-function ProvidersWrapper({ children, capture }: { children: ReactNode; capture: boolean }) {
-  useDesktopSettingsEvents(!capture && hasDesktopSoundControls());
+function ProvidersWrapper({
+  children,
+  auxiliaryWindow,
+}: {
+  children: ReactNode;
+  auxiliaryWindow: boolean;
+}) {
+  useDesktopSettingsEvents(!auxiliaryWindow && hasDesktopSoundControls());
   return (
     <AppearanceProvider>
       <VoiceProvider>
-        {!capture ? <DesktopWindowControlsSync /> : null}
-        {!capture ? <OfferLinkListener /> : null}
+        {!auxiliaryWindow ? <DesktopWindowControlsSync /> : null}
+        {!auxiliaryWindow ? <OfferLinkListener /> : null}
         <HostSessionManager />
-        {!capture ? <FaviconStatusSync /> : null}
+        {!auxiliaryWindow ? <FaviconStatusSync /> : null}
         {children}
       </VoiceProvider>
     </AppearanceProvider>
@@ -889,17 +905,22 @@ const ROOT_STACK_SCREEN_OPTIONS = {
   headerShown: false,
   animation: "none" as const,
 };
+const LAUNCHER_STACK_SCREEN_OPTIONS = {
+  ...ROOT_STACK_SCREEN_OPTIONS,
+  contentStyle: { backgroundColor: "transparent" },
+};
 const ROOT_STACK_NESTED_NAVIGATOR_SCREENS = ["h/[serverId]"] as const;
 
-function RootStack() {
+function RootStack({ agentLauncher = false }: { agentLauncher?: boolean }) {
   const storeReady = useStoreReady();
   return (
     <ThemedStack
-      screenOptions={ROOT_STACK_SCREEN_OPTIONS}
+      screenOptions={agentLauncher ? LAUNCHER_STACK_SCREEN_OPTIONS : ROOT_STACK_SCREEN_OPTIONS}
       nestedNavigatorScreens={ROOT_STACK_NESTED_NAVIGATOR_SCREENS}
     >
       <Stack.Screen name="index" />
       <Stack.Screen name="desktop-capture" />
+      <Stack.Screen name="agent-launcher" />
       <Stack.Protected guard={storeReady}>
         <Stack.Screen name="welcome" />
         <Stack.Screen name="settings/index" />
@@ -930,8 +951,23 @@ function WorkspaceRouteNavigationBridge() {
   return null;
 }
 
+function LauncherPrototypeShell() {
+  const theme = useTheme();
+  const transparentTheme = useMemo(
+    () => ({ ...theme, colors: { ...theme.colors, background: "transparent" } }),
+    [theme],
+  );
+  return (
+    <ThemeProvider value={transparentTheme}>
+      <RootStack agentLauncher />
+      <FloatingPanelPortalHost />
+    </ThemeProvider>
+  );
+}
+
 function AppShell() {
   const pathname = usePathname();
+  if (isAgentLauncherPath(pathname)) return <LauncherPrototypeShell />;
   if (pathname === "/desktop-capture") return <RootStack />;
   return (
     <MobilePanelsProvider>
@@ -948,12 +984,12 @@ function AppShell() {
 }
 
 function RuntimeProviders({ children }: { children: ReactNode }) {
-  const capture = usePathname() === "/desktop-capture";
+  const auxiliaryWindow = useIsAuxiliaryWindow();
   return (
     <HostRuntimeBootstrapProvider>
-      {!capture ? <PushNotificationRouter /> : null}
+      {!auxiliaryWindow ? <PushNotificationRouter /> : null}
       <SidebarCalloutProvider>
-        <ProvidersWrapper capture={capture}>{children}</ProvidersWrapper>
+        <ProvidersWrapper auxiliaryWindow={auxiliaryWindow}>{children}</ProvidersWrapper>
       </SidebarCalloutProvider>
     </HostRuntimeBootstrapProvider>
   );
@@ -984,9 +1020,10 @@ function RootProviders({ children }: { children: ReactNode }) {
 }
 
 function RootAppTree() {
+  const agentLauncher = isAgentLauncherPath(usePathname());
   return (
     <GestureHandlerRootView style={flexStyle}>
-      <View style={layoutStyles.surfaceFill}>
+      <View style={agentLauncher ? flexStyle : layoutStyles.surfaceFill}>
         <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
           <RootProviders>
             <RuntimeProviders>

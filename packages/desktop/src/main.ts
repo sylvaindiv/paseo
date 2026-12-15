@@ -13,6 +13,7 @@ import {
   openOpenMotion,
 } from "./features/openmotion.js";
 import { registerAgentWidget } from "./features/agent-widget/index.js";
+import { registerAgentLauncher } from "./features/agent-launcher.js";
 process.emitWarning = (() => {}) as typeof process.emitWarning;
 
 import log from "electron-log/main";
@@ -150,6 +151,7 @@ const DESKTOP_WINDOW_CHROME_MODE = resolveDesktopWindowChromeMode({
 });
 const UPDATE_QUIT_DEADLINE_MS = 5_000;
 let desktopCapture: ReturnType<typeof registerDesktopCapture> = null;
+let agentLauncher: ReturnType<typeof registerAgentLauncher> = null;
 let agentWidget: ReturnType<typeof registerAgentWidget> | null = null;
 const pendingBrowserWindowOpenRequests = new PendingBrowserWindowOpenRequests();
 const agentNavigationInbox = new AgentNavigationInbox();
@@ -923,6 +925,14 @@ function ownedDesktopWindow(win: BrowserWindow): OwnedDesktopWindow<AgentDeepLin
   };
 }
 
+function isAuxiliaryDesktopWindow(win: BrowserWindow): boolean {
+  return !!(
+    agentWidget?.isWindow(win) ||
+    desktopCapture?.isWindow(win) ||
+    agentLauncher?.isWindow(win)
+  );
+}
+
 desktopWindowOwner = createDesktopWindowOwner<AgentDeepLinkTarget>({
   async create(input) {
     const win = await createWindow({
@@ -935,11 +945,11 @@ desktopWindowOwner = createDesktopWindowOwner<AgentDeepLinkTarget>({
   },
   windows: () =>
     BrowserWindow.getAllWindows()
-      .filter((win) => !agentWidget?.isWindow(win) && !desktopCapture?.isWindow(win))
+      .filter((win) => !isAuxiliaryDesktopWindow(win))
       .map(ownedDesktopWindow),
   focusedWindow: () => {
     const win = BrowserWindow.getFocusedWindow();
-    if (!win || agentWidget?.isWindow(win) || desktopCapture?.isWindow(win)) return null;
+    if (!win || isAuxiliaryDesktopWindow(win)) return null;
     return ownedDesktopWindow(win);
   },
   agentRoute: buildAgentDeepLinkRoute,
@@ -1087,6 +1097,19 @@ async function runCliPassthroughIfRequested(): Promise<boolean> {
   return true;
 }
 
+function setupAgentLauncher(): boolean {
+  const simulateLauncher = !app.isPackaged && process.env.PASEO_AGENT_LAUNCHER_PROTOTYPE === "1";
+  agentLauncher = registerAgentLauncher({
+    url: !app.isPackaged
+      ? new URL("/agent-launcher", `${DEV_SERVER_URL}/`).toString()
+      : `${APP_SCHEME}://app/agent-launcher`,
+    preload: getPreloadPath(),
+    simulate: simulateLauncher,
+    isMainWindow: (sender) => browserProfileHosts.has(sender.id),
+  });
+  return Boolean(agentLauncher && simulateLauncher);
+}
+
 async function bootstrap(): Promise<void> {
   if (!setupSingleInstanceLock()) {
     return;
@@ -1157,6 +1180,12 @@ async function bootstrap(): Promise<void> {
   registerBrowserAutomationIpc();
   registerServicePreviewIpc((owner) => browserProfileHosts.has(owner.id));
 
+  if (setupAgentLauncher()) {
+    bootstrapIsComplete = true;
+    resolveBootstrapComplete();
+    return;
+  }
+
   // In-app "Open in new window": opens a window that lands on the given project
   // via the same open-project flow as a CLI launch (no move, no ownership).
   ipcMain.handle("paseo:window:openNew", async (_event, options?: unknown) => {
@@ -1191,9 +1220,7 @@ async function bootstrap(): Promise<void> {
     desktopCapture?.setShortcut(pendingCaptureShortcut, true);
   }
   const restored = localUpdate?.restoreWindows ?? [];
-  const primary = BrowserWindow.getAllWindows().find(
-    (win) => !agentWidget?.isWindow(win) && !desktopCapture?.isWindow(win),
-  );
+  const primary = BrowserWindow.getAllWindows().find((win) => !isAuxiliaryDesktopWindow(win));
   if (primary && restored[0]) {
     primary.setBounds(
       clampWindowStateToWorkAreas(

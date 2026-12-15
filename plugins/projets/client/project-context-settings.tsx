@@ -147,7 +147,7 @@ function ThingsProjectLink({ hostId, projectId }: { hostId: string; projectId: s
       {currentValue ? (
         <SettingsSwitch
           label="Autoriser les modifications"
-          hint="Tâches Things Local et notes Markdown du dossier lié."
+          hint="Tâches, notes et décisions des agents."
           value={link.data?.canWrite ?? false}
           onValueChange={changePermission}
           disabled={saving}

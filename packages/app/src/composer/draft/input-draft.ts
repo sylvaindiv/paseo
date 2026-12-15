@@ -38,7 +38,7 @@ const DEFAULT_NEW_CONVERSATION_VALUES: CreateAgentInitialValues = {
 const DEFAULT_NEW_CONVERSATION_FEATURE_VALUES = { plan_mode: true };
 
 function resolveDefaultNewConversationSetup(
-  composerOptions: AgentInputDraftComposerOptions | null,
+  composerOptions: AgentInputDraftComposerOptions | undefined,
 ): {
   initialValues: CreateAgentInitialValues;
   initialFeatureValues: Record<string, unknown>;
@@ -56,7 +56,9 @@ function resolveDefaultNewConversationSetup(
   };
 }
 
-function shouldApplyDefaultAgentProfile(options: AgentInputDraftComposerOptions | null): boolean {
+function shouldApplyDefaultAgentProfile(
+  options: AgentInputDraftComposerOptions | undefined,
+): boolean {
   return Boolean(
     options?.defaultAgentProfileId &&
     options.initialValues === undefined &&
@@ -72,6 +74,8 @@ interface AgentInputDraftComposerOptions {
   initialServerId: string | null;
   initialValues?: CreateAgentInitialValues;
   initialFeatureValues?: Record<string, unknown>;
+  defaultFeatureValues?: Record<string, unknown>;
+  fullAccessOnly?: boolean;
   defaultAgentProfileId?: string | null;
   defaultAgentProfilePreferencesLoading?: boolean;
   isVisible?: boolean;
@@ -144,17 +148,29 @@ export interface AgentInputDraft {
   isDefaultAgentProfileLoading: boolean;
 }
 
+function resolveDraftAccess(
+  formState: UseAgentFormStateResult,
+  options: AgentInputDraftComposerOptions | undefined,
+): UseAgentFormStateResult {
+  if (!options?.fullAccessOnly) return formState;
+  const fullAccess = formState.modeOptions.find((mode) => mode.isUnattended);
+  return fullAccess && fullAccess.id !== formState.selectedMode
+    ? { ...formState, selectedMode: fullAccess.id }
+    : formState;
+}
+
 export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDraft {
-  const composerOptions = input.composer ?? null;
+  const composerOptions = input.composer;
   const defaultSetup = resolveDefaultNewConversationSetup(composerOptions);
   const workingDir = composerOptions?.lockedWorkingDir?.trim() || "";
-  const formState = useAgentFormState({
+  const availableFormState = useAgentFormState({
     workingDir,
     serverId: composerOptions?.initialServerId ?? null,
     initialValues: composerOptions?.initialValues ?? defaultSetup?.initialValues,
     isVisible: composerOptions?.isVisible ?? false,
     isCreateFlow: true,
   });
+  const formState = resolveDraftAccess(availableFormState, composerOptions);
   const defaultProfileEnabled = shouldApplyDefaultAgentProfile(composerOptions);
   const draftKey = useMemo(
     () =>
@@ -359,6 +375,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     thinkingOptionId: effectiveThinkingOptionId,
     initialFeatureValues:
       composerOptions?.initialFeatureValues ?? defaultSetup?.initialFeatureValues,
+    defaultFeatureValues: composerOptions?.defaultFeatureValues,
     hasPermissionModes: formState.modeOptions.some((mode) => mode.isUnattended),
   });
 

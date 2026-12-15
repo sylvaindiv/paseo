@@ -8,6 +8,41 @@ import {
 import { CodexAppServerClient } from "./app-server-transport.js";
 
 describe("Codex app-server transport", () => {
+  test("preserves Unicode in fragmented replies and notifications on a reused thread", async () => {
+    const child = createCodexAppServerChildProcess();
+    const client = new CodexAppServerClient(child, createTestLogger());
+    const notify = vi.fn();
+    client.setNotificationHandler(notify);
+    const signature = "Cordialement,\u2028L’équipe ✉️ — Limova\u2029Paris";
+    try {
+      const resumed = client.request("thread/resume", { threadId: "mail-thread" }, 100);
+      const frame = Buffer.from(
+        `${JSON.stringify({ id: 1, result: { thread: { id: "mail-thread", signature } } })}\r\n`,
+      );
+      const split = frame.indexOf(Buffer.from("\u2028")) + 1;
+      child.stdout.write(frame.subarray(0, split));
+      child.stdout.write(frame.subarray(split, frame.length - 1));
+      child.stdout.write(frame.subarray(frame.length - 1));
+      await expect(resumed).resolves.toEqual({ thread: { id: "mail-thread", signature } });
+
+      for (const id of [2, 3]) {
+        const analysis = client.request("turn/start", { threadId: "mail-thread" }, 100);
+        const params = { threadId: "mail-thread", delta: signature, turnId: `turn-${id}` };
+        child.stdout.write(
+          `${JSON.stringify({ id, result: { turnId: params.turnId } })}\n` +
+            `${JSON.stringify({ method: "item/agentMessage/delta", params })}\n`,
+        );
+        await expect(analysis).resolves.toEqual({ turnId: params.turnId });
+        expect(notify).toHaveBeenLastCalledWith("item/agentMessage/delta", params);
+      }
+      expect(notify).toHaveBeenCalledTimes(2);
+    } finally {
+      await client.dispose();
+      child.stdout.end();
+      child.stderr.end();
+    }
+  });
+
   test("ignores non-JSON stdout lines without dropping pending requests", async () => {
     const child = createCodexAppServerChildProcess();
     const client = new CodexAppServerClient(child, createTestLogger());

@@ -321,13 +321,93 @@ test("HTML visuals size the rail to their content and grow only when needed", as
     await expect.poll(async () => (await rail.boundingBox())?.width).toBeCloseTo(620, 0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expectRailSize(rail, chat);
-    await rail.scrollIntoViewIfNeeded();
-    await expect(frame.contentFrame().getByRole("button", { name: "Choose" })).toBeInViewport();
+    // Crossing the compact breakpoint can replace the rail during the scroll.
+    await expect(async () => {
+      await rail.scrollIntoViewIfNeeded({ timeout: 1_500 });
+      await expect(frame.contentFrame().getByRole("button", { name: "Choose" })).toBeInViewport({
+        timeout: 1_500,
+      });
+    }).toPass({ timeout: 10_000 });
     await rail.screenshot({ path: info.outputPath("html-preview-mobile.png") });
   } finally {
     await session.cleanup();
   }
 });
+
+for (const width of [1450, 390]) {
+  test(`responsive proposal dimensions settle after switching at ${width}px`, async ({
+    page,
+  }, info) => {
+    const responsive = `<style>
+      .preview { width:320px; min-height:180px }
+      @media (max-width:620px) { .preview { width:720px; min-height:280px } }
+    </style>
+    <script>
+      let picked=paseo.getState()??false;
+      function draw(){paseo.render('<div class="preview"><aside>Preview sidebar</aside><button id="pick">'+(picked?'Picked':'Pick')+'</button></div>')}
+      draw();
+      paseo.on('pick','click',()=>{picked=true;paseo.setState(picked);paseo.propose('Responsive chosen');draw()});
+    </script>`;
+    const proposals = [
+      { title: "A · Compact", html: '<div style="width:430px">Compact preview</div>' },
+      { title: "B · Responsive", html: responsive },
+      { title: "C · Wide", html: '<div style="width:760px">Wide preview</div>' },
+    ].map(({ title, html }) => ({
+      title,
+      summary: "Preview the layout before choosing.",
+      source: `root = HtmlArtifact(${JSON.stringify(html)})`,
+    }));
+    const session = await seedMockAgentWorkspace({
+      repoPrefix: "interactive-responsive-",
+      title: "Responsive previews",
+      initialPrompt: `Render synthetic interactive response: ${JSON.stringify(proposals)}`,
+    });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await openAgentRoute(page, session);
+      const rail = page.getByTestId("interactive-response-rail");
+      const frame = rail
+        .getByTestId("interactive-response")
+        .filter({ visible: true })
+        .getByTitle("HTML visual", { exact: true });
+      const visual = frame.contentFrame();
+      const select = (title: string) =>
+        rail.getByRole("button", { name: title, exact: true }).click();
+      const expectStableDimensions = async () => {
+        const samples = await frame.evaluate(async (element) => {
+          const sizes = [];
+          for (let index = 0; index < 36; index++) {
+            await new Promise(requestAnimationFrame);
+            if (index < 12) continue;
+            const bounds = element.getBoundingClientRect();
+            sizes.push([bounds.width, bounds.height]);
+          }
+          return sizes;
+        });
+        expect(samples).toEqual(Array.from({ length: 24 }, () => samples[0]));
+      };
+
+      await expect(visual.getByText("Compact preview")).toBeVisible();
+      await select("B · Responsive");
+      await expect(visual.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
+      await expect(visual.locator("aside").getByText("Preview sidebar")).toBeVisible();
+      await expectStableDimensions();
+      await visual.getByRole("button", { name: "Pick", exact: true }).click();
+      await expect(visual.getByRole("button", { name: "Picked", exact: true })).toBeVisible();
+      await select("C · Wide");
+      await expect(visual.getByText("Wide preview")).toBeVisible();
+      await select("B · Responsive");
+      await expect(visual.getByRole("button", { name: "Picked", exact: true })).toBeVisible();
+      await expectStableDimensions();
+      await rail.getByRole("button", { name: "Send to agent", exact: true }).click();
+      await expect(rail.getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+      await expect(page.getByText(/Selection received:.*Responsive chosen/)).toBeVisible();
+      await rail.screenshot({ path: info.outputPath(`responsive-proposal-${width}.png`) });
+    } finally {
+      await session.cleanup();
+    }
+  });
+}
 
 test("custom JavaScript restores state, filters dynamic markup and sends only after confirmation", async ({
   page,

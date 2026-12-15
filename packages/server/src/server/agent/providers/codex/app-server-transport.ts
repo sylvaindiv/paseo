@@ -1,9 +1,9 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import readline from "node:readline";
 import type { Logger } from "pino";
 import { z } from "zod";
 
 import { terminateWithTreeKill } from "../../../../utils/tree-kill.js";
+import { JsonlFrameDecoder } from "../jsonl-frame-decoder.js";
 
 const DEFAULT_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 const APP_SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_MS = 2_000;
@@ -168,7 +168,7 @@ function readProviderTurnId(params: unknown): string | undefined {
 }
 
 export class CodexAppServerClient {
-  private readonly rl: readline.Interface;
+  private readonly stopReading: () => void;
   private readonly pending = new Map<number, PendingRequest>();
   private readonly requestHandlers = new Map<string, RequestHandler>();
   private notificationHandler: NotificationHandler | null = null;
@@ -196,12 +196,23 @@ export class CodexAppServerClient {
     private readonly logger: Logger,
     private readonly getTraceContext: () => CodexAppServerTraceContext = () => ({}),
   ) {
-    this.rl = readline.createInterface({ input: child.stdout });
-    this.rl.on("line", (line) => {
-      void this.handleLine(line).catch((error) => {
-        this.logger.warn({ error, line }, "Failed to handle Codex app-server stdout line");
-      });
+    const decoder = new JsonlFrameDecoder({
+      frame: (message) => {
+        void this.handleFrame(message).catch((error) => {
+          this.logger.warn({ error }, "Failed to handle Codex app-server stdout frame");
+        });
+      },
+      problem: (problem) => {
+        this.logger.warn({ problem }, "Ignoring invalid Codex app-server stdout frame");
+      },
     });
+    const read = (text: string) => decoder.write(text);
+    // Keep accepting a final JSON frame without a trailing LF.
+    const finish = () => decoder.write("\n");
+    child.stdout.setEncoding("utf8").on("data", read).once("end", finish);
+    this.stopReading = () => {
+      child.stdout.off("data", read).off("end", finish);
+    };
 
     child.stderr.on("data", (chunk) => {
       this.stderrBuffer += chunk.toString();
@@ -274,7 +285,7 @@ export class CodexAppServerClient {
   async dispose(forInactivity = false): Promise<void> {
     this.disposed = true;
     this.unexpectedTerminationHandler = null;
-    this.rl.close();
+    this.stopReading();
     this.rejectPending(new Error("Codex app-server client is closed"));
     try {
       this.child.stdin.end();
@@ -302,7 +313,7 @@ export class CodexAppServerClient {
       return;
     }
     this.disposed = true;
-    this.rl.close();
+    this.stopReading();
     this.rejectPending(error);
     const handler = this.unexpectedTerminationHandler;
     this.unexpectedTerminationHandler = null;
@@ -335,21 +346,7 @@ export class CodexAppServerClient {
     }
   }
 
-  private async handleLine(line: string): Promise<void> {
-    if (!line.trim()) return;
-    let raw: unknown;
-    try {
-      raw = JSON.parse(line);
-    } catch (error) {
-      this.logger.warn({ error, line }, "Ignoring non-JSON Codex app-server stdout line");
-      return;
-    }
-
-    if (!isRecord(raw)) {
-      this.logger.warn({ line }, "Parsed JSON is not an object");
-      return;
-    }
-
+  private async handleFrame(raw: Record<string, unknown>): Promise<void> {
     if (isJsonRpcResponse(raw)) {
       const id = raw.id;
       if (raw.result !== undefined || raw.error) {

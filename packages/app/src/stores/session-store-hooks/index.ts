@@ -64,6 +64,30 @@ export function useWorkspaceExists(serverId: string | null, workspaceId: string 
   );
 }
 
+const EMPTY_WORKTREES: WorkspaceDescriptor[] = [];
+
+export function useActiveProjectWorktrees(
+  serverId: string | null,
+  projectId: string | null,
+): WorkspaceDescriptor[] {
+  return useStoreWithEqualityFn(
+    useSessionStore,
+    (state) => {
+      if (!serverId || !projectId) return EMPTY_WORKTREES;
+      const workspaces = state.sessions[serverId]?.workspaces;
+      if (!workspaces) return EMPTY_WORKTREES;
+      return [...workspaces.values()].filter(
+        (workspace) =>
+          workspace.projectId === projectId &&
+          workspace.workspaceKind === "worktree" &&
+          !workspace.archivingAt &&
+          workspace.workspaceDirectory,
+      );
+    },
+    workspaceEqualityFns.deep,
+  );
+}
+
 export function useHasHydratedWorkspaces(serverId: string | null): boolean {
   return useStoreWithEqualityFn(
     useSessionStore,

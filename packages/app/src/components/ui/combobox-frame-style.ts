@@ -20,15 +20,10 @@ export function buildDesktopFrameStyle(input: DesktopFrameStyleInput): StyleProp
     shouldHideDesktopContent,
     availableHeight,
   } = input;
-  const fixedHeightStyle =
-    desktopFixedHeight != null
-      ? { minHeight: desktopFixedHeight, maxHeight: desktopFixedHeight }
-      : null;
+  const maxHeight = Math.min(availableHeight ?? Infinity, desktopFixedHeight ?? 400);
+  const heightStyle =
+    desktopFixedHeight == null ? { maxHeight } : { minHeight: maxHeight, maxHeight };
   const hiddenStyle = shouldHideDesktopContent ? { opacity: 0 } : null;
-  const availableHeightStyle =
-    typeof availableHeight === "number"
-      ? { maxHeight: Math.min(availableHeight, desktopFixedHeight ?? 400) }
-      : null;
   const floor = Math.max(desktopMinWidth ?? 0, referenceWidth ?? 200);
   const widthStyle = desktopLockWidth
     ? { width: floor, minWidth: floor, maxWidth: floor }
@@ -38,9 +33,8 @@ export function buildDesktopFrameStyle(input: DesktopFrameStyleInput): StyleProp
       position: "absolute" as const,
       ...widthStyle,
     },
-    fixedHeightStyle,
     desktopPositionStyle,
     hiddenStyle,
-    availableHeightStyle,
+    heightStyle,
   ];
 }

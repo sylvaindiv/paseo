@@ -15,6 +15,14 @@ Le suivi des envois aux agents est enregistré dans `projets-sequence.sqlite3`
 dans le dossier du daemon, par identifiant de tâche Things Local. Les listes
 To-do des espaces gardent leur stockage Paseo.
 
+## Décisions de projet
+
+Active les décisions dans le daemon voulu avec un fichier
+`projets-decisions.enabled` contenant `true` dans son dossier Paseo. Recharge
+Projets, lie un projet Things Local modifiable, puis démarre un agent Codex ou
+Claude Code dans ce projet. L’auteur et la session sont fournis par Paseo.
+Après un rechargement du plugin, démarre un nouvel agent pour retrouver l’outil.
+
 ## Coach
 
 Le bouton **Coach** ouvre un fil conservé sur le daemon. Il propose un planning à

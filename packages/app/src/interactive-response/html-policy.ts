@@ -28,6 +28,7 @@ export const artifactAllowedTags = [
   "style",
   "section",
   "article",
+  "aside",
   "header",
   "footer",
   "main",

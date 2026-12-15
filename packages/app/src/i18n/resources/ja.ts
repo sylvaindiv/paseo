@@ -1537,6 +1537,7 @@ export const ja: TranslationResources = {
     isolation: {
       local: "ローカル",
       worktree: "新しいワークツリー",
+      newWorktree: "新規",
       label: "分離方法",
     },
     fields: {

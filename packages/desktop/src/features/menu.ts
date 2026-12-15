@@ -220,7 +220,7 @@ const MENU_KEY_NAMES: Record<string, string> = {
   ArrowUp: "Up",
 };
 
-function menuAccelerator(combo: string): string | null {
+export function menuAccelerator(combo: string): string | null {
   const keys = combo.split("+");
   const key = keys.pop();
   if (

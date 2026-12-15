@@ -1,9 +1,15 @@
 import { StyleSheet } from "react-native-unistyles";
+import { SPACING } from "@/styles/theme";
+
+const CARD_BORDER = 1;
+const PAGE_PADDING = SPACING[4];
+export const ARTIFACT_CARD_INSET = 2 * (PAGE_PADDING + CARD_BORDER);
+
 export const styles = StyleSheet.create((theme) => ({
   card: {
     backgroundColor: theme.colors.surface1,
     borderColor: theme.colors.border,
-    borderWidth: 1,
+    borderWidth: CARD_BORDER,
     borderRadius: theme.borderRadius.lg,
     alignSelf: "center",
     maxWidth: "100%",
@@ -11,7 +17,7 @@ export const styles = StyleSheet.create((theme) => ({
   },
   centered: { alignSelf: "center", textAlign: "center" },
   wide: { width: "100%" },
-  artifactCard: (width: number) => ({ width: width + 2 * theme.spacing[4] + 2 }),
+  artifactCard: (width: number) => ({ width: width + ARTIFACT_CARD_INSET }),
   navigation: {
     flexGrow: 0,
     flexShrink: 0,
@@ -20,7 +26,7 @@ export const styles = StyleSheet.create((theme) => ({
   },
   tabs: { gap: theme.spacing[2], padding: theme.spacing[2] },
   hidden: { display: "none" },
-  pageContent: { padding: theme.spacing[4] },
+  pageContent: { padding: PAGE_PADDING },
   footer: {
     flexShrink: 0,
     flexDirection: "row",

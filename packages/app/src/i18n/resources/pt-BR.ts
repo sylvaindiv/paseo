@@ -1550,6 +1550,7 @@ export const ptBR: TranslationResources = {
     isolation: {
       local: "Local",
       worktree: "Novo worktree",
+      newWorktree: "Novo",
       label: "Isolamento",
     },
     fields: {

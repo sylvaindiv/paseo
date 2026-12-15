@@ -25,6 +25,23 @@ function buildWidthStyle(input: {
 }
 
 describe("buildDesktopFrameStyle", () => {
+  it("fits a fixed-height popover into the available space", () => {
+    const frame = Object.assign(
+      {},
+      ...(buildDesktopFrameStyle({
+        desktopMinWidth: 360,
+        desktopLockWidth: true,
+        referenceWidth: 120,
+        desktopFixedHeight: 400,
+        desktopPositionStyle: { left: 0, bottom: 150 },
+        shouldHideDesktopContent: false,
+        availableHeight: 196,
+      }) as ViewStyle[]),
+    );
+
+    expect(frame).toMatchObject({ minHeight: 196, maxHeight: 196 });
+  });
+
   it("lets a narrow trigger grow to the default desktop ceiling", () => {
     expect(buildWidthStyle({ referenceWidth: 120 })).toEqual({
       width: undefined,

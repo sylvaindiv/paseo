@@ -11,6 +11,7 @@ export interface ArtifactCommand {
   command:
     | { type: "disabled"; disabled: boolean }
     | { type: "flush"; id: number }
+    | { type: "viewport"; visible: boolean; availableWidth?: number }
     | { type: "theme"; colorScheme: "light" | "dark"; palette?: ArtifactPalette };
 }
 interface PendingFlush {
@@ -37,8 +38,10 @@ export function useArtifact({ html, name, post, colorScheme, palette }: Artifact
   const fields = useContext(InteractiveFields);
   const { registerRuntime } = fields;
   const { t } = useTranslation();
-  const latest = useRef({ fields, post, colorScheme, palette });
-  latest.current = { fields, post, colorScheme, palette };
+  const visible = active && fields.proposalVisible !== false;
+  const availableWidth = fields.artifactAvailableWidth;
+  const latest = useRef({ fields, post, colorScheme, palette, visible, availableWidth });
+  latest.current = { fields, post, colorScheme, palette, visible, availableWidth };
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [measuredHeight, setMeasuredHeight] = useState<number>();
   const [revision, setRevision] = useState(0);
@@ -109,12 +112,21 @@ export function useArtifact({ html, name, post, colorScheme, palette }: Artifact
               palette: latest.current.palette,
             },
           });
+          latest.current.post({
+            session,
+            command: {
+              type: "viewport",
+              visible: latest.current.visible,
+              availableWidth: latest.current.availableWidth,
+            },
+          });
           if (pending.current)
             latest.current.post({ session, command: { type: "flush", id: pending.current.id } });
         } else if (message.type === "width") {
-          latest.current.fields.reportArtifactWidth?.(name, message.pixels);
+          if (latest.current.visible && message.availableWidth === latest.current.availableWidth)
+            latest.current.fields.reportArtifactWidth?.(name, session, message);
         } else if (message.type === "height") {
-          setMeasuredHeight(message.pixels);
+          if (latest.current.visible) setMeasuredHeight(message.pixels);
         } else if (message.type === "error") fail();
         else if (message.type === "state") latest.current.fields.change(name, message.value);
         else if (pending.current?.id === message.id) {
@@ -134,6 +146,10 @@ export function useArtifact({ html, name, post, colorScheme, palette }: Artifact
   useEffect(() => {
     latest.current.post({ session, command: { type: "theme", colorScheme, palette } });
   }, [session, colorScheme, palette]);
+  useEffect(() => {
+    if (ready.current)
+      latest.current.post({ session, command: { type: "viewport", visible, availableWidth } });
+  }, [session, visible, availableWidth]);
   const flush = useCallback(() => {
     if (failed.current) return Promise.reject(new Error(t("interactive.renderError")));
     if (pending.current) return pending.current.promise;

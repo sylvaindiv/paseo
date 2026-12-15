@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { launchPreparedTask } from "./task-preparation.js";
+import { launchPreparedTask, listLaunchWorktrees } from "./task-preparation.js";
 
 test("concurrent clicks and a lost response replay one reviewed mission in the selected project", async () => {
   const id = randomUUID();
@@ -80,7 +80,7 @@ test.each([
         }),
         listModes: async () => ({ modes: [{ id: "default" }, { id: "plan" }] }),
       },
-      workspaces: { open: async () => ({ agents: { create } }) },
+      workspaces: { open: async () => ({ agents: { create }, current: () => null }) },
     } as unknown as PluginHandlerContext["paseo"];
     await launchPreparedTask(
       {
@@ -109,3 +109,89 @@ test.each([
     );
   },
 );
+
+test("lists active worktrees of the selected project across pages", async () => {
+  const project = { projectId: "git", projectKind: "git", workspaceIsolation: "both" };
+  const worktree = {
+    id: "first",
+    name: "Travail en cours",
+    gitRuntime: { currentBranch: "fix/current" },
+    projectId: "git",
+    workspaceDirectory: "/work/first",
+    workspaceKind: "worktree",
+  };
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entries: [
+        worktree,
+        { ...worktree, id: "archiving", archivingAt: "now" },
+        { ...worktree, id: "local", workspaceKind: "local_checkout" },
+        { ...worktree, id: "other", projectId: "other" },
+      ],
+      pageInfo: { nextCursor: "next" },
+    })
+    .mockResolvedValueOnce({
+      entries: [{ ...worktree, id: "second", name: "Second", gitRuntime: null }],
+      pageInfo: { nextCursor: null },
+    });
+  const api = {
+    projects: { list: async () => ({ projects: [project] }) },
+    workspaces: { list },
+  } as unknown as PluginHandlerContext["paseo"];
+  expect(await listLaunchWorktrees(api, "git")).toEqual({
+    worktrees: [
+      { id: "first", name: "Travail en cours · fix/current" },
+      { id: "second", name: "Second" },
+    ],
+  });
+  expect(list).toHaveBeenLastCalledWith({
+    filter: { projectId: "git" },
+    page: { limit: 200, cursor: "next" },
+  });
+  project.workspaceIsolation = "local";
+  expect(await listLaunchWorktrees(api, "git")).toMatchObject({
+    worktrees: [],
+    unavailable: expect.any(String),
+  });
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+test("reuses the requested worktree and rejects it if archived before launch", async () => {
+  const launchId = randomUUID();
+  const create = vi.fn(async () => ({ id: launchId }));
+  const refresh = vi
+    .fn()
+    .mockResolvedValueOnce({
+      id: "chosen",
+      projectId: "git",
+      workspaceKind: "worktree",
+      workspaceDirectory: "/work/chosen",
+    })
+    .mockResolvedValueOnce(null);
+  const open = vi.fn();
+  const api = {
+    agents: { ref: () => ({ refresh: async () => null }) },
+    projects: {
+      list: async () => ({
+        projects: [{ projectId: "git", projectKind: "git", projectRootPath: "/work/root" }],
+      }),
+    },
+    workspaces: { open, ref: () => ({ refresh, agents: { create } }) },
+  } as unknown as PluginHandlerContext["paseo"];
+  const input = {
+    launchId,
+    projectId: "git",
+    taskId: "task",
+    title: "Test",
+    brief: "Mission",
+    sources: [],
+  };
+  const target = { kind: "existingWorktree", workspaceId: "chosen" } as const;
+  await expect(launchPreparedTask(input, api, target)).resolves.toEqual({ agentId: launchId });
+  await expect(launchPreparedTask(input, api, target)).rejects.toThrow(
+    "Ce worktree est indisponible",
+  );
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+});
