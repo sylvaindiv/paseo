@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ComboboxOption as ComboboxOptionType } from "@/components/ui/combobox";
+import { isWeb } from "@/constants/platform";
 import { isWorkspaceArchivePending } from "@/contexts/session-workspace-upserts";
 import {
   filterWorkspaceProjectsForHost,
@@ -7,7 +8,7 @@ import {
   resolveInitialWorkspaceProject,
   type HostProjectListItem,
 } from "@/projects/host-projects";
-import { useSidebarViewStore } from "@/stores/sidebar-view-store";
+import { SIDEBAR_VIEW_STORAGE_KEY, useSidebarViewStore } from "@/stores/sidebar-view-store";
 import {
   createManualProjectSelectionContextKey,
   createProjectSelectionContextKey,
@@ -20,6 +21,7 @@ import {
 } from "./project-selection";
 
 const PROJECT_OPTION_PREFIX = "project:";
+const NO_HIDDEN_PROJECTS: readonly string[] = [];
 
 interface NewWorkspaceProjectPickerInput {
   selectedServerId: string;
@@ -92,7 +94,20 @@ export function useNewWorkspaceProjectPicker({
   allowAllProjects,
   visibleProjectsFirst = false,
 }: NewWorkspaceProjectPickerInput): NewWorkspaceProjectPickerState {
-  const hiddenProjectKeys = useSidebarViewStore((state) => state.hiddenProjectKeys);
+  const hiddenProjectKeys = useSidebarViewStore((state) =>
+    visibleProjectsFirst ? state.hiddenProjectKeys : NO_HIDDEN_PROJECTS,
+  );
+  useEffect(() => {
+    if (!isWeb || !visibleProjectsFirst) return;
+    // The launcher stays mounted while project visibility is changed in another window.
+    function syncProjectVisibility(event: StorageEvent) {
+      if (event.key === SIDEBAR_VIEW_STORAGE_KEY) {
+        void useSidebarViewStore.persist.rehydrate();
+      }
+    }
+    window.addEventListener("storage", syncProjectVisibility);
+    return () => window.removeEventListener("storage", syncProjectVisibility);
+  }, [visibleProjectsFirst]);
   const selectableProjects = useMemo(
     () =>
       filterWorkspaceProjectsForHost({ projects, serverId: selectedServerId, allowAllProjects }),
