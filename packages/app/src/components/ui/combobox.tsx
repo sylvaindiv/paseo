@@ -354,10 +354,9 @@ interface OptionRowProps {
   active: boolean;
   onSelect: (id: string) => void;
   renderOption: RenderOptionFn | undefined;
-  grid?: boolean;
 }
 
-function OptionRow({ option, selected, active, onSelect, renderOption, grid }: OptionRowProps) {
+function OptionRow({ option, selected, active, onSelect, renderOption }: OptionRowProps) {
   const handlePress = useCallback(() => onSelect(option.id), [onSelect, option.id]);
   const drag = usePressDragTarget({ onSelect: handlePress });
   const content = renderOption ? (
@@ -377,13 +376,7 @@ function OptionRow({ option, selected, active, onSelect, renderOption, grid }: O
       onPress={handlePress}
     />
   );
-  return renderOption || grid ? (
-    <View ref={drag.ref} style={grid ? styles.gridOption : undefined}>
-      {content}
-    </View>
-  ) : (
-    content
-  );
+  return renderOption ? <View ref={drag.ref}>{content}</View> : content;
 }
 
 interface OptionsListProps {
@@ -416,7 +409,6 @@ function OptionsList({
       active={index === activeIndex}
       onSelect={onSelect}
       renderOption={renderOption}
-      grid={Boolean(grid)}
     />
   );
   if (!grid) return <>{options.map(renderRow)}</>;
@@ -430,16 +422,24 @@ function OptionsList({
   });
   return (
     <>
-      {Array.from(groups, ([label, rows]) => (
-        <View key={label ?? ""}>
-          {label ? (
-            <Text accessibilityRole="header" style={styles.gridHeading}>
-              {label}
-            </Text>
-          ) : null}
-          <View style={styles.optionGrid}>{rows}</View>
-        </View>
-      ))}
+      {Array.from(groups, ([label, rows]) => {
+        const columnBreak = Math.ceil(rows.length / 2);
+        return (
+          <View key={label ?? ""}>
+            {label ? (
+              <Text accessibilityRole="header" style={styles.gridHeading}>
+                {label}
+              </Text>
+            ) : null}
+            <View style={styles.optionGrid}>
+              <View style={styles.gridColumn}>{rows.slice(0, columnBreak)}</View>
+              {rows.length > 1 ? (
+                <View style={styles.gridColumn}>{rows.slice(columnBreak)}</View>
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
     </>
   );
 }
@@ -1737,8 +1737,8 @@ export function Combobox({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  optionGrid: { flexDirection: "row", flexWrap: "wrap" },
-  gridOption: { width: "50%", minWidth: 0 },
+  optionGrid: { flexDirection: "row" },
+  gridColumn: { width: "50%", minWidth: 0 },
   gridHeading: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,

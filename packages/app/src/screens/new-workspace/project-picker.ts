@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { ComboboxOption as ComboboxOptionType } from "@/components/ui/combobox";
 import { isWeb } from "@/constants/platform";
 import { isWorkspaceArchivePending } from "@/contexts/session-workspace-upserts";
@@ -97,6 +98,8 @@ export function useNewWorkspaceProjectPicker({
   visibleProjectsFirst = false,
   requireRouteProject = false,
 }: NewWorkspaceProjectPickerInput): NewWorkspaceProjectPickerState {
+  const { i18n } = useTranslation();
+  const language = i18n.language;
   const hiddenProjectKeys = useSidebarViewStore((state) =>
     visibleProjectsFirst ? state.hiddenProjectKeys : NO_HIDDEN_PROJECTS,
   );
@@ -200,18 +203,19 @@ export function useNewWorkspaceProjectPicker({
   );
   const { options: projectPickerOptions, projectByOptionId } = useMemo(() => {
     if (!visibleProjectsFirst) return computeProjectOptionData(selectableProjects);
+    const collator = new Intl.Collator(language, { sensitivity: "base", numeric: true });
     const sortedProjects = [...selectableProjects].sort((a, b) => {
       const byVisibility =
         Number(hiddenOptionIds.has(projectOptionId(a.viewKey))) -
         Number(hiddenOptionIds.has(projectOptionId(b.viewKey)));
       return (
         byVisibility ||
-        a.projectName.localeCompare(b.projectName) ||
+        collator.compare(a.projectName, b.projectName) ||
         a.viewKey.localeCompare(b.viewKey)
       );
     });
     return computeProjectOptionData(sortedProjects);
-  }, [hiddenOptionIds, selectableProjects, visibleProjectsFirst]);
+  }, [hiddenOptionIds, language, selectableProjects, visibleProjectsFirst]);
   const handleSelectProjectOption = useCallback(
     (id: string) => {
       const project = projectByOptionId.get(id);

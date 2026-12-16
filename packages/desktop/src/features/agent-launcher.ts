@@ -11,6 +11,7 @@ import {
 import { menuAccelerator } from "./menu.js";
 
 const SHORTCUT = "Command+Alt+Space";
+const ESCAPE = "Escape";
 const HIDE = "paseo:agent-launcher:hide";
 const SHOWN = "paseo:agent-launcher:shown";
 const IGNORE_MOUSE = "paseo:agent-launcher:ignore-mouse";
@@ -36,6 +37,7 @@ export function registerAgentLauncher({
   let panel: BrowserWindow | null = null;
   let loaded: Promise<void> | null = null;
   let wantsOpen = false;
+  let escapeRegistered = false;
 
   function bounds() {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
@@ -53,7 +55,32 @@ export function registerAgentLauncher({
 
   function hide() {
     wantsOpen = false;
+    releaseEscape();
     panel?.hide();
+  }
+
+  function releaseEscape() {
+    if (!escapeRegistered) return;
+    globalShortcut.unregister(ESCAPE);
+    escapeRegistered = false;
+  }
+
+  function escapeIsNeeded() {
+    return wantsOpen && panel?.isVisible() && !panel.isFocused();
+  }
+
+  function syncEscape() {
+    if (!escapeIsNeeded()) {
+      releaseEscape();
+      return;
+    }
+    if (escapeRegistered) return;
+
+    // Let the renderer give open menus priority while the panel has the keyboard.
+    escapeRegistered = globalShortcut.register(ESCAPE, () => {
+      if (escapeIsNeeded()) hide();
+    });
+    if (!escapeRegistered) console.warn("[agent-launcher] Could not register Escape");
   }
 
   function prepare() {
@@ -83,14 +110,19 @@ export function registerAgentLauncher({
       },
     });
     panel = created;
+    created.on("focus", releaseEscape);
+    created.on("blur", syncEscape);
     created.on("hide", () => {
-      if (panel === created) wantsOpen = false;
+      if (panel !== created) return;
+      wantsOpen = false;
+      releaseEscape();
     });
     created.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     created.webContents.on("will-navigate", (event) => event.preventDefault());
     created.once("closed", () => {
       if (panel !== created) return;
+      releaseEscape();
       panel = null;
       loaded = null;
       wantsOpen = false;
@@ -113,6 +145,7 @@ export function registerAgentLauncher({
     panel.setBounds(bounds());
     panel.setIgnoreMouseEvents(false);
     panel.show();
+    syncEscape();
     panel.webContents.send(SHOWN);
   }
 
@@ -192,6 +225,7 @@ export function registerAgentLauncher({
     });
   }
   app.once("will-quit", () => {
+    releaseEscape();
     if (shortcut) globalShortcut.unregister(shortcut);
     if (!simulate) ipcMain.removeHandler(PLUGIN_SHORTCUT);
     ipcMain.removeHandler(HIDE);
