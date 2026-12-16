@@ -1571,6 +1571,15 @@ export const ko: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "빠른 에이전트",
+      project: "프로젝트",
+      defaultProject: "PARA (로컬)",
+      chooseProject: "프로젝트 선택",
+      model: "모델",
+      effort: "추론 수준",
+      hiddenProjects: "숨긴 프로젝트",
+    },
     agentWidget: {
       planReady: "계획 준비 완료",
       responseNeeded: "응답 대기 중",

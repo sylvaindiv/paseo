@@ -1,3 +1,4 @@
+import { AGENT_LAUNCHER_COMPOSER_HEIGHT } from "@getpaseo/protocol/desktop-agent-launcher";
 import {
   app,
   BrowserWindow,
@@ -5,7 +6,6 @@ import {
   ipcMain,
   screen,
   type IpcMainEvent,
-  type Rectangle,
   type WebContents,
 } from "electron";
 import { menuAccelerator } from "./menu.js";
@@ -14,9 +14,8 @@ const SHORTCUT = "Command+Alt+Space";
 const HIDE = "paseo:agent-launcher:hide";
 const SHOWN = "paseo:agent-launcher:shown";
 const IGNORE_MOUSE = "paseo:agent-launcher:ignore-mouse";
-const PICKER_EXPANSION = "paseo:agent-launcher:picker-expansion";
 const PLUGIN_SHORTCUT = "paseo:agent-launcher:shortcut";
-const EXPANDED_PICKER_HEADROOM = 260;
+const PICKER_HEADROOM = 260;
 
 export function registerAgentLauncher({
   url,
@@ -37,30 +36,19 @@ export function registerAgentLauncher({
   let panel: BrowserWindow | null = null;
   let loaded: Promise<void> | null = null;
   let wantsOpen = false;
-  let restingBounds: Rectangle | null = null;
-  let pickerExpanded = false;
 
   function bounds() {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const width = Math.min(744, area.width);
-    const height = Math.min(288, area.height);
+    const composerHeight = Math.min(AGENT_LAUNCHER_COMPOSER_HEIGHT, area.height);
+    const composerY = Math.round((area.height - composerHeight) / 2);
+    const headroom = Math.min(PICKER_HEADROOM, composerY);
     return {
       width,
-      height,
+      height: composerHeight + headroom,
       x: area.x + Math.round((area.width - width) / 2),
-      y: area.y + Math.round((area.height - height) / 2),
+      y: area.y + composerY - headroom,
     };
-  }
-
-  function positionPanel() {
-    if (!panel || !restingBounds) return;
-    const { y, height } = restingBounds;
-    const area = screen.getDisplayMatching(restingBounds).workArea;
-    const headroom = pickerExpanded
-      ? Math.min(EXPANDED_PICKER_HEADROOM, Math.max(0, y - area.y))
-      : 0;
-    // Keep the composer fixed on screen while the menu gains space above it.
-    panel.setBounds({ ...restingBounds, y: y - headroom, height: height + headroom });
   }
 
   function hide() {
@@ -106,7 +94,6 @@ export function registerAgentLauncher({
       panel = null;
       loaded = null;
       wantsOpen = false;
-      pickerExpanded = false;
     });
     loaded = created.loadURL(url).catch((error: unknown) => {
       console.error("[agent-launcher] Could not load the panel", error);
@@ -123,8 +110,7 @@ export function registerAgentLauncher({
     wantsOpen = true;
     await prepare();
     if (!panel || !wantsOpen) return;
-    restingBounds = bounds();
-    positionPanel();
+    panel.setBounds(bounds());
     panel.setIgnoreMouseEvents(false);
     panel.show();
     panel.webContents.send(SHOWN);
@@ -146,18 +132,6 @@ export function registerAgentLauncher({
     }
   };
   ipcMain.on(IGNORE_MOUSE, ignoreMouse);
-  const setPickerExpanded = (event: IpcMainEvent, open: unknown) => {
-    if (
-      panel?.webContents === event.sender &&
-      event.senderFrame === event.sender.mainFrame &&
-      typeof open === "boolean" &&
-      pickerExpanded !== open
-    ) {
-      pickerExpanded = open;
-      positionPanel();
-    }
-  };
-  ipcMain.on(PICKER_EXPANSION, setPickerExpanded);
   let shortcut: string | null = null;
   function applyShortcut(accelerator: string | null) {
     if (accelerator === shortcut) return null;
@@ -222,7 +196,6 @@ export function registerAgentLauncher({
     if (!simulate) ipcMain.removeHandler(PLUGIN_SHORTCUT);
     ipcMain.removeHandler(HIDE);
     ipcMain.removeListener(IGNORE_MOUSE, ignoreMouse);
-    ipcMain.removeListener(PICKER_EXPANSION, setPickerExpanded);
   });
   return { isWindow: (window: BrowserWindow) => window === panel };
 }

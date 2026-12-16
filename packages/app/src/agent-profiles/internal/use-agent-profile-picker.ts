@@ -1,3 +1,4 @@
+import { findModelByReference } from "@/provider-selection/model-catalog";
 import type { AgentConfigApply } from "@getpaseo/protocol/messages";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -76,6 +77,7 @@ export interface UseAgentProfilePickerInput {
    */
   availableProviders: readonly string[];
   target: AgentProfileApplyTarget;
+  isQuickLauncher?: boolean;
 }
 
 /**
@@ -87,7 +89,7 @@ export interface UseAgentProfilePickerInput {
 export function useAgentProfilePicker(
   input: UseAgentProfilePickerInput,
 ): AgentProfilePicker | null {
-  const { serverId, availableProviders, target } = input;
+  const { serverId, availableProviders, target, isQuickLauncher } = input;
   const { t } = useTranslation();
   const { profiles, isSupported } = useAgentProfiles(serverId);
   // Profiles are host config, so their labels read from the host-wide catalog
@@ -98,6 +100,7 @@ export function useAgentProfilePicker(
   const client = useSessionStore((state) => state.sessions[serverId ?? ""]?.client ?? null);
   const toast = useToast();
   const lastAppliedProfileIdRef = useRef<string | null>(null);
+  const hasCycled = useRef(false);
   const agentId = target.kind === "agent" ? target.agentId : null;
   const queue = useMemo(
     () => ({
@@ -119,10 +122,13 @@ export function useAgentProfilePicker(
       return [];
     }
     const available = new Set(availableProviders);
-    return profiles.filter(
-      (profile) => !isWorkflowAgentProfile(profile) && available.has(profile.provider),
-    );
-  }, [availableProviders, isSupported, profiles]);
+    return profiles.filter((profile) => {
+      if (isWorkflowAgentProfile(profile) || !available.has(profile.provider)) return false;
+      if (!isQuickLauncher || !profile.model) return true;
+      const models = entries?.find((entry) => entry.provider === profile.provider)?.models;
+      return Boolean(findModelByReference(models ?? null, profile.model));
+    });
+  }, [availableProviders, entries, isQuickLauncher, isSupported, profiles]);
 
   const formatFeatureCount = useCallback(
     (count: number) =>
@@ -169,7 +175,7 @@ export function useAgentProfilePicker(
   );
 
   const applyProfile = useCallback(
-    (profileId: string) => {
+    (profileId: string, disableFast = false) => {
       const profile = applicableProfiles.find((entry) => entry.id === profileId);
       if (!profile) {
         return;
@@ -177,7 +183,18 @@ export function useAgentProfilePicker(
       const resolved = materializeAgentProfile(profile);
 
       if (target.kind === "draft") {
-        target.controls.applyProfile(resolved);
+        target.controls.applyProfile(
+          disableFast
+            ? {
+                ...resolved,
+                featureValues: {
+                  ...resolved.featureValues,
+                  fast_mode: false,
+                  service_tier: "default",
+                },
+              }
+            : resolved,
+        );
         lastAppliedProfileIdRef.current = profileId;
         return;
       }
@@ -236,12 +253,17 @@ export function useAgentProfilePicker(
   const applyNextProfile = useCallback(() => {
     if (applicableProfiles.length === 0) return false;
     if (target.kind === "agent" && (!client || target.availableModeIds === null)) return false;
+    if (isQuickLauncher && !hasCycled.current) {
+      applyProfile(applicableProfiles[0].id, true);
+      hasCycled.current = true;
+      return true;
+    }
     const currentIndex = applicableProfiles.findIndex(
       (profile) => profile.id === lastAppliedProfileIdRef.current,
     );
     applyProfile(applicableProfiles[(currentIndex + 1) % applicableProfiles.length].id);
     return true;
-  }, [applicableProfiles, applyProfile, client, target]);
+  }, [applicableProfiles, applyProfile, client, isQuickLauncher, target]);
 
   return useMemo(
     () =>

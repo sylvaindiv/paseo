@@ -28,6 +28,53 @@ function project(input: {
 }
 
 describe("useNewWorkspaceProjectPicker", () => {
+  it("waits for the quick launch project and keeps an explicit replacement", () => {
+    const defaultProject = project({
+      viewKey: "para",
+      projectKey: null,
+      projectId: "para",
+      projectName: "PARA",
+    });
+    const lastProject = project({
+      viewKey: "atelier",
+      projectKey: null,
+      projectId: "atelier",
+      projectName: "Atelier",
+    });
+    const { result, rerender } = renderHook(
+      ({
+        available,
+        requested,
+      }: {
+        available: HostProjectListItem[];
+        requested: HostProjectListItem | null;
+      }) =>
+        useNewWorkspaceProjectPicker({
+          selectedServerId: "host",
+          projects: available,
+          routeProject: requested,
+          routeProjectContextViewKey: null,
+          lastActiveProject: lastProject,
+          allowAllProjects: true,
+          visibleProjectsFirst: true,
+          requireRouteProject: true,
+        }),
+      { initialProps: { available: [lastProject], requested: null as HostProjectListItem | null } },
+    );
+
+    expect(result.current.selectedProject).toBeNull();
+    rerender({ available: [defaultProject, lastProject], requested: defaultProject });
+    expect(result.current.selectedProject).toBe(defaultProject);
+    expect(result.current.projectPickerOptions.map(({ label }) => label)).toEqual([
+      "Atelier",
+      "PARA",
+    ]);
+
+    act(() => result.current.handleSelectProjectOption("project:atelier"));
+    rerender({ available: [lastProject], requested: null });
+    expect(result.current.selectedProject).toBe(lastProject);
+  });
+
   it("preserves a manual choice when the routed project hydrates", () => {
     const routePlacement = project({
       viewKey: '["host","route-local"]',

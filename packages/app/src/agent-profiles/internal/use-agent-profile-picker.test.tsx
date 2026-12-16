@@ -135,6 +135,33 @@ test("Tab applies the next compatible profile and wraps after the last one", () 
   expect(applyProfile.mock.lastCall?.[0].launchProfileId).toBe("lowercase-workflow");
 });
 
+test("quick launcher starts at the first available profile and disables Fast on that Tab", () => {
+  const applyProfile = vi.fn();
+  const { result } = renderHook(() =>
+    useAgentProfilePicker({
+      serverId: "host",
+      availableProviders: ["codex"],
+      target: { kind: "draft", controls: { applyProfile } },
+      isQuickLauncher: true,
+    }),
+  );
+
+  act(() => result.current?.applyProfile("lowercase-workflow"));
+  act(() => expect(result.current?.applyNextProfile()).toBe(true));
+  expect(applyProfile.mock.lastCall?.[0]).toMatchObject({
+    launchProfileId: "ordinary-profile",
+    featureValues: { service_tier: "default", fast_mode: false },
+  });
+
+  // The missing model in the second profile is skipped.
+  act(() => expect(result.current?.applyNextProfile()).toBe(true));
+  expect(applyProfile.mock.lastCall?.[0]).toMatchObject({
+    launchProfileId: "lowercase-workflow",
+    featureValues: { plan_mode: false },
+  });
+  expect(applyProfile.mock.lastCall?.[0].featureValues).not.toHaveProperty("service_tier");
+});
+
 test("picker hides Workflow profiles from rows, direct selection, and the Tab cycle", () => {
   const applyProfile = vi.fn();
   const { result } = renderHook(() =>

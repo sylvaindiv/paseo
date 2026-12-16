@@ -1563,6 +1563,15 @@ export const ar: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "وكيل سريع",
+      project: "المشروع",
+      defaultProject: "PARA (محلي)",
+      chooseProject: "اختر مشروعًا",
+      model: "النموذج",
+      effort: "الجهد",
+      hiddenProjects: "المشاريع المخفية",
+    },
     agentWidget: {
       planReady: "الخطة جاهزة",
       responseNeeded: "بانتظار الرد",

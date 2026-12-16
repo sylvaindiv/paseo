@@ -1,3 +1,8 @@
+import {
+  DEFAULT_AGENT_LAUNCHER_SETTINGS,
+  readAgentLauncherSettingsPatch,
+  type AgentLauncherSettings,
+} from "@getpaseo/protocol/desktop-agent-launcher";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +16,7 @@ import {
 import type { AppReleaseChannel } from "../features/auto-updater.js";
 
 export interface DesktopSettings {
+  agentLauncher: AgentLauncherSettings;
   releaseChannel: AppReleaseChannel;
   notifications: {
     playSound: boolean;
@@ -23,6 +29,7 @@ export interface DesktopSettings {
 }
 
 interface DesktopSettingsPatch {
+  agentLauncher?: Partial<AgentLauncherSettings>;
   releaseChannel?: AppReleaseChannel;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
@@ -36,6 +43,7 @@ export interface DesktopSettingsStore {
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  agentLauncher: DEFAULT_AGENT_LAUNCHER_SETTINGS,
   releaseChannel: "stable",
   notifications: {
     playSound: true,
@@ -67,6 +75,7 @@ const DaemonSchema = z
 const DesktopSettingsSchema = z
   .looseObject({
     releaseChannel: ReleaseChannelSchema.catch(DEFAULT_DESKTOP_SETTINGS.releaseChannel),
+    agentLauncher: z.unknown().optional(),
     notifications: NotificationsSchema,
     daemon: DaemonSchema,
   })
@@ -113,6 +122,7 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 function buildDefaultSettings(): StoredDesktopSettings {
   return {
     releaseChannel: DEFAULT_DESKTOP_SETTINGS.releaseChannel,
+    agentLauncher: DEFAULT_AGENT_LAUNCHER_SETTINGS,
     notifications: { ...DEFAULT_DESKTOP_SETTINGS.notifications },
     daemon: { ...DEFAULT_DESKTOP_SETTINGS.daemon },
   };
@@ -133,6 +143,10 @@ function toDesktopSettings(stored: StoredDesktopSettings): DesktopSettings {
   const sounds = readNotificationSoundChoices(stored.notifications.sounds);
   return {
     releaseChannel: stored.releaseChannel,
+    agentLauncher: {
+      ...DEFAULT_AGENT_LAUNCHER_SETTINGS,
+      ...readAgentLauncherSettingsPatch(stored.agentLauncher),
+    },
     notifications: { playSound: stored.notifications.playSound, ...(sounds ? { sounds } : {}) },
     daemon: {
       manageBuiltInDaemon: stored.daemon.manageBuiltInDaemon,
@@ -147,6 +161,8 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
   }
 
   const patch: DesktopSettingsPatch = {};
+  const launcher = readAgentLauncherSettingsPatch(input.agentLauncher);
+  if (Object.keys(launcher).length > 0) patch.agentLauncher = launcher;
   const releaseChannel = coerceReleaseChannel(input.releaseChannel);
   if (releaseChannel) {
     patch.releaseChannel = releaseChannel;
@@ -210,6 +226,11 @@ function mergeDesktopSettings(
   return {
     ...current,
     releaseChannel: patch.releaseChannel ?? current.releaseChannel,
+    agentLauncher: {
+      ...DEFAULT_AGENT_LAUNCHER_SETTINGS,
+      ...readAgentLauncherSettingsPatch(current.agentLauncher),
+      ...patch.agentLauncher,
+    },
     notifications: {
       ...current.notifications,
       ...patch.notifications,

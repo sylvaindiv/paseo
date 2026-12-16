@@ -31,6 +31,7 @@ interface NewWorkspaceProjectPickerInput {
   lastActiveProject: HostProjectListItem | null;
   allowAllProjects: boolean;
   visibleProjectsFirst?: boolean;
+  requireRouteProject?: boolean;
 }
 
 interface NewWorkspaceProjectPickerState {
@@ -38,6 +39,7 @@ interface NewWorkspaceProjectPickerState {
   selectedSourceDirectory: string | null;
   projectPickerOptions: ComboboxOptionType[];
   projectByOptionId: Map<string, HostProjectListItem>;
+  hiddenOptionIds: ReadonlySet<string>;
   selectedProjectOptionId: string;
   projectTriggerLabel: string;
   handleSelectProjectOption: (id: string) => void;
@@ -93,6 +95,7 @@ export function useNewWorkspaceProjectPicker({
   lastActiveProject,
   allowAllProjects,
   visibleProjectsFirst = false,
+  requireRouteProject = false,
 }: NewWorkspaceProjectPickerInput): NewWorkspaceProjectPickerState {
   const hiddenProjectKeys = useSidebarViewStore((state) =>
     visibleProjectsFirst ? state.hiddenProjectKeys : NO_HIDDEN_PROJECTS,
@@ -113,17 +116,27 @@ export function useNewWorkspaceProjectPicker({
       filterWorkspaceProjectsForHost({ projects, serverId: selectedServerId, allowAllProjects }),
     [allowAllProjects, projects, selectedServerId],
   );
-  const initialProject = useMemo(
-    () =>
-      resolveInitialWorkspaceProject({
-        routeProject,
-        lastActiveProject,
-        projects: selectableProjects,
-        serverId: selectedServerId,
-        allowAllProjects,
-      }),
-    [allowAllProjects, lastActiveProject, routeProject, selectableProjects, selectedServerId],
-  );
+  const initialProject = useMemo(() => {
+    if (requireRouteProject) {
+      return (
+        selectableProjects.find((project) => project.viewKey === routeProject?.viewKey) ?? null
+      );
+    }
+    return resolveInitialWorkspaceProject({
+      routeProject,
+      lastActiveProject,
+      projects: selectableProjects,
+      serverId: selectedServerId,
+      allowAllProjects,
+    });
+  }, [
+    allowAllProjects,
+    lastActiveProject,
+    requireRouteProject,
+    routeProject,
+    selectableProjects,
+    selectedServerId,
+  ]);
 
   const selectionContextKey = createProjectSelectionContextKey({
     selectedServerId,
@@ -176,17 +189,29 @@ export function useNewWorkspaceProjectPicker({
     setProjectSelection((current) => reconcileProjectSelection(current, selectionContext));
   }, [selectionContext]);
 
-  const activeSelection = reconcileProjectSelection(projectSelection, selectionContext);
+  const activeSelection =
+    requireRouteProject && projectSelection.source === "initial"
+      ? createProjectSelection(selectionContext)
+      : reconcileProjectSelection(projectSelection, selectionContext);
   const selectedProject = resolveProjectSelection(activeSelection, selectionContext);
+  const hiddenOptionIds = useMemo(
+    () => new Set(hiddenProjectKeys.map(projectOptionId)),
+    [hiddenProjectKeys],
+  );
   const { options: projectPickerOptions, projectByOptionId } = useMemo(() => {
-    if (!visibleProjectsFirst || hiddenProjectKeys.length === 0) {
-      return computeProjectOptionData(selectableProjects);
-    }
-    const hidden = new Set(hiddenProjectKeys);
-    const visibleProjects = selectableProjects.filter((project) => !hidden.has(project.viewKey));
-    const hiddenProjects = selectableProjects.filter((project) => hidden.has(project.viewKey));
-    return computeProjectOptionData([...visibleProjects, ...hiddenProjects]);
-  }, [hiddenProjectKeys, selectableProjects, visibleProjectsFirst]);
+    if (!visibleProjectsFirst) return computeProjectOptionData(selectableProjects);
+    const sortedProjects = [...selectableProjects].sort((a, b) => {
+      const byVisibility =
+        Number(hiddenOptionIds.has(projectOptionId(a.viewKey))) -
+        Number(hiddenOptionIds.has(projectOptionId(b.viewKey)));
+      return (
+        byVisibility ||
+        a.projectName.localeCompare(b.projectName) ||
+        a.viewKey.localeCompare(b.viewKey)
+      );
+    });
+    return computeProjectOptionData(sortedProjects);
+  }, [hiddenOptionIds, selectableProjects, visibleProjectsFirst]);
   const handleSelectProjectOption = useCallback(
     (id: string) => {
       const project = projectByOptionId.get(id);
@@ -213,6 +238,7 @@ export function useNewWorkspaceProjectPicker({
       : null,
     projectPickerOptions,
     projectByOptionId,
+    hiddenOptionIds,
     selectedProjectOptionId: selectedProject ? projectOptionId(selectedProject.viewKey) : "",
     projectTriggerLabel: selectedProject?.projectName ?? "Choose project",
     handleSelectProjectOption,

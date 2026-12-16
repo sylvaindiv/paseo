@@ -82,6 +82,10 @@ const IS_WEB = isWeb;
 export type ComboboxOption = ComboboxOptionModel;
 export type ComboboxDesktopPlacement = "top-start" | "bottom-start";
 
+interface DesktopOptionGrid {
+  groupLabel: (option: ComboboxOption) => string | null;
+}
+
 export interface ComboboxProps {
   options: ComboboxOption[];
   value: string;
@@ -120,6 +124,8 @@ export interface ComboboxProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   desktopPlacement?: ComboboxDesktopPlacement;
+  desktopPopover?: boolean;
+  desktopOptionGrid?: DesktopOptionGrid;
   /**
    * Prevents an initial frame at 0,0 by hiding desktop content until floating
    * coordinates resolve. This intentionally disables fade enter/exit animation
@@ -348,24 +354,20 @@ interface OptionRowProps {
   active: boolean;
   onSelect: (id: string) => void;
   renderOption: RenderOptionFn | undefined;
+  grid?: boolean;
 }
 
-function OptionRow({ option, selected, active, onSelect, renderOption }: OptionRowProps) {
+function OptionRow({ option, selected, active, onSelect, renderOption, grid }: OptionRowProps) {
   const handlePress = useCallback(() => onSelect(option.id), [onSelect, option.id]);
   const drag = usePressDragTarget({ onSelect: handlePress });
-  if (renderOption) {
-    return (
-      <View ref={drag.ref}>
-        {renderOption({
-          option,
-          selected,
-          active: drag.dragging ? drag.hovered : active,
-          onPress: handlePress,
-        })}
-      </View>
-    );
-  }
-  return (
+  const content = renderOption ? (
+    renderOption({
+      option,
+      selected,
+      active: drag.dragging ? drag.hovered : active,
+      onPress: handlePress,
+    })
+  ) : (
     <ComboboxItem
       label={option.label}
       description={option.description}
@@ -374,6 +376,13 @@ function OptionRow({ option, selected, active, onSelect, renderOption }: OptionR
       active={active}
       onPress={handlePress}
     />
+  );
+  return renderOption || grid ? (
+    <View ref={drag.ref} style={grid ? styles.gridOption : undefined}>
+      {content}
+    </View>
+  ) : (
+    content
   );
 }
 
@@ -384,6 +393,7 @@ interface OptionsListProps {
   emptyText: string;
   onSelect: (id: string) => void;
   renderOption: RenderOptionFn | undefined;
+  grid?: DesktopOptionGrid;
 }
 
 function OptionsList({
@@ -393,21 +403,42 @@ function OptionsList({
   emptyText,
   onSelect,
   renderOption,
+  grid,
 }: OptionsListProps): ReactElement {
   if (options.length === 0) {
     return <ComboboxEmpty>{emptyText}</ComboboxEmpty>;
   }
+  const renderRow = (option: ComboboxOption, index: number) => (
+    <OptionRow
+      key={option.id}
+      option={option}
+      selected={option.id === value}
+      active={index === activeIndex}
+      onSelect={onSelect}
+      renderOption={renderOption}
+      grid={Boolean(grid)}
+    />
+  );
+  if (!grid) return <>{options.map(renderRow)}</>;
+
+  const groups = new Map<string | null, ReactElement[]>();
+  options.forEach((option, index) => {
+    const label = grid.groupLabel(option);
+    const rows = groups.get(label) ?? [];
+    rows.push(renderRow(option, index));
+    groups.set(label, rows);
+  });
   return (
     <>
-      {options.map((opt, index) => (
-        <OptionRow
-          key={opt.id}
-          option={opt}
-          selected={opt.id === value}
-          active={index === activeIndex}
-          onSelect={onSelect}
-          renderOption={renderOption}
-        />
+      {Array.from(groups, ([label, rows]) => (
+        <View key={label ?? ""}>
+          {label ? (
+            <Text accessibilityRole="header" style={styles.gridHeading}>
+              {label}
+            </Text>
+          ) : null}
+          <View style={styles.optionGrid}>{rows}</View>
+        </View>
       ))}
     </>
   );
@@ -428,7 +459,9 @@ interface DesktopPositionInput {
   floatingLeft: number | null;
   floatingStyles: ReturnType<typeof useFloating>["floatingStyles"];
   desktopPreventInitialFlash: boolean;
+  waitForMeasuredPosition: boolean | undefined;
   referenceWidth: number | null;
+  availableSize: { height?: number } | null;
 }
 
 interface DesktopPositionResult {
@@ -462,6 +495,13 @@ function resolvePositionReady(
 ): boolean {
   const { isDesktopAboveSearch, floatingLeft, floatingTop, referenceAtOrigin } = input;
   const hasNonZeroFloating = (floatingTop ?? 0) !== 0 || floatingLeft !== 0;
+  if (
+    input.waitForMeasuredPosition &&
+    input.desktopPlacement === "top-start" &&
+    !isDesktopAboveSearch &&
+    (!useMeasured || input.availableSize?.height === undefined)
+  )
+    return false;
   if (isDesktopAboveSearch) {
     return floatingLeft !== null && aboveSearchBottom !== null;
   }
@@ -1079,6 +1119,7 @@ interface DesktopBodyProps {
   renderOption: RenderOptionFn | undefined;
   hasChildren: boolean;
   childrenScrollEnabled: boolean;
+  desktopOptionGrid?: DesktopOptionGrid;
   children: ReactNode;
 }
 
@@ -1130,6 +1171,7 @@ function DesktopComboboxOptionsBody(props: {
   emptyText: string;
   handleSelect: (id: string) => void;
   renderOption: RenderOptionFn | undefined;
+  desktopOptionGrid?: DesktopOptionGrid;
 }): ReactElement {
   const list = (
     <OptionsList
@@ -1139,6 +1181,7 @@ function DesktopComboboxOptionsBody(props: {
       emptyText={props.emptyText}
       onSelect={props.handleSelect}
       renderOption={props.renderOption}
+      grid={props.desktopOptionGrid}
     />
   );
 
@@ -1264,6 +1307,7 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement {
               emptyText={props.emptyText}
               handleSelect={props.handleSelect}
               renderOption={props.renderOption}
+              desktopOptionGrid={props.desktopOptionGrid}
             />
           )}
           {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
@@ -1293,6 +1337,11 @@ function isComboboxDragEnabled(isMobile: boolean, anchorIsTrigger = true): boole
   return !isMobile && anchorIsTrigger;
 }
 
+function useMobileCombobox(desktopPopover: boolean | undefined) {
+  const isCompact = useIsCompactFormFactor();
+  return isCompact && !desktopPopover;
+}
+
 export function Combobox({
   options,
   value,
@@ -1317,6 +1366,8 @@ export function Combobox({
   open,
   onOpenChange,
   desktopPlacement = "bottom-start",
+  desktopPopover,
+  desktopOptionGrid,
   desktopPreventInitialFlash = true,
   desktopMinWidth,
   desktopLockWidth,
@@ -1333,7 +1384,7 @@ export function Combobox({
   const resolvedPlaceholder = placeholder ?? t("common.placeholders.search");
   const resolvedEmptyText = emptyText ?? t("common.empty.noOptionsMatchSearch");
   const resolvedTitle = title ?? t("common.actions.select");
-  const isMobile = useIsCompactFormFactor();
+  const isMobile = useMobileCombobox(desktopPopover);
   const floatingLayer = useOverlayLayer("floating");
   const safeAreaInsets = useSafeAreaInsets();
   const titleColor = theme.colors.foreground;
@@ -1442,7 +1493,9 @@ export function Combobox({
     floatingLeft,
     floatingStyles,
     desktopPreventInitialFlash,
+    waitForMeasuredPosition: desktopPopover,
     referenceWidth,
+    availableSize,
   });
 
   const {
@@ -1491,8 +1544,12 @@ export function Combobox({
   );
 
   const orderedVisibleOptions = useMemo(
-    () => orderVisibleComboboxOptions(visibleOptions, effectiveOptionsPosition),
-    [effectiveOptionsPosition, visibleOptions],
+    () =>
+      orderVisibleComboboxOptions(visibleOptions, effectiveOptionsPosition, {
+        originalOrder: options,
+        enabled: Boolean(desktopOptionGrid),
+      }),
+    [desktopOptionGrid, effectiveOptionsPosition, options, visibleOptions],
   );
 
   const handleDesktopContentLayout = useCallback(
@@ -1671,6 +1728,7 @@ export function Combobox({
         renderOption={renderOption}
         hasChildren={hasChildren}
         childrenScrollEnabled={desktopChildrenScrollEnabled}
+        desktopOptionGrid={desktopOptionGrid}
       >
         {children}
       </DesktopComboboxBody>
@@ -1679,6 +1737,16 @@ export function Combobox({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  optionGrid: { flexDirection: "row", flexWrap: "wrap" },
+  gridOption: { width: "50%", minWidth: 0 },
+  gridHeading: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    paddingHorizontal: theme.spacing[2],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[1],
+  },
   mobileSheetFrame: {
     flex: 1,
     minHeight: 0,

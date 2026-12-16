@@ -1601,6 +1601,15 @@ export const es: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "Agente rápido",
+      project: "Proyecto",
+      defaultProject: "PARA (local)",
+      chooseProject: "Elige un proyecto",
+      model: "Modelo",
+      effort: "Esfuerzo",
+      hiddenProjects: "Proyectos ocultos",
+    },
     agentWidget: {
       planReady: "Plan listo",
       responseNeeded: "Respuesta pendiente",

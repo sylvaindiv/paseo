@@ -221,7 +221,6 @@ export interface DesktopHostBridge {
     simulate: boolean;
     hide(): Promise<void>;
     ignoreMouse(ignore: boolean): void;
-    setPickerExpanded(open: boolean): void;
     onShown(handler: () => void): () => void;
   };
   localUpdate?: {

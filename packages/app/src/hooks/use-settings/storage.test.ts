@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_LAUNCHER_SETTINGS } from "@getpaseo/protocol/desktop-agent-launcher";
 import { describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
@@ -603,6 +604,7 @@ describe("loadSettingsFromStorage", () => {
     const desktop = createFakeDesktopBridge({
       isElectron: true,
       settings: {
+        agentLauncher: DEFAULT_AGENT_LAUNCHER_SETTINGS,
         releaseChannel: "beta",
         notifications: { playSound: true },
         daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true },

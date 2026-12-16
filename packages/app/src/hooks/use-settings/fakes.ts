@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_LAUNCHER_SETTINGS } from "@getpaseo/protocol/desktop-agent-launcher";
 import type { DesktopSettings } from "@/desktop/settings/desktop-settings";
 import type { DesktopSettingsBridge, KeyValueStorage, ReleaseChannel } from "./storage";
 
@@ -31,6 +32,7 @@ export interface FakeDesktopBridge extends DesktopSettingsBridge {
 }
 
 const DEFAULT_DESKTOP: DesktopSettings = {
+  agentLauncher: DEFAULT_AGENT_LAUNCHER_SETTINGS,
   releaseChannel: "stable",
   notifications: {
     playSound: true,

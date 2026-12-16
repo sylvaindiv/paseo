@@ -107,7 +107,12 @@ export function buildVisibleComboboxOptions(
 export function orderVisibleComboboxOptions(
   visibleOptions: ComboboxOptionModel[],
   optionsPosition: "below-search" | "above-search",
+  grid?: { originalOrder: ComboboxOptionModel[]; enabled: boolean },
 ): ComboboxOptionModel[] {
+  if (grid?.enabled) {
+    const matches = new Set(visibleOptions.map((option) => option.id));
+    return grid.originalOrder.filter((option) => matches.has(option.id));
+  }
   if (optionsPosition !== "above-search") {
     return visibleOptions;
   }

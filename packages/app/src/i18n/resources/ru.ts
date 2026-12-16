@@ -1584,6 +1584,15 @@ export const ru: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "Быстрый агент",
+      project: "Проект",
+      defaultProject: "PARA (локальный)",
+      chooseProject: "Выберите проект",
+      model: "Модель",
+      effort: "Усилие",
+      hiddenProjects: "Скрытые проекты",
+    },
     agentWidget: {
       planReady: "План готов",
       responseNeeded: "Ожидается ответ",

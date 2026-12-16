@@ -1552,6 +1552,15 @@ export const zhCN: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "快速智能体",
+      project: "项目",
+      defaultProject: "PARA（本地）",
+      chooseProject: "选择项目",
+      model: "模型",
+      effort: "推理强度",
+      hiddenProjects: "隐藏的项目",
+    },
     agentWidget: {
       planReady: "计划已就绪",
       responseNeeded: "等待回复",

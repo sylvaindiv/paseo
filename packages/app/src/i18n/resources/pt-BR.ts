@@ -1591,6 +1591,15 @@ export const ptBR: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "Agente rápido",
+      project: "Projeto",
+      defaultProject: "PARA (local)",
+      chooseProject: "Escolha um projeto",
+      model: "Modelo",
+      effort: "Esforço",
+      hiddenProjects: "Projetos ocultos",
+    },
     agentWidget: {
       planReady: "Plano pronto",
       responseNeeded: "Resposta pendente",

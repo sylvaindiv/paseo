@@ -1,3 +1,8 @@
+import {
+  DEFAULT_AGENT_LAUNCHER_SETTINGS,
+  readAgentLauncherSettingsPatch,
+  type AgentLauncherSettings,
+} from "@getpaseo/protocol/desktop-agent-launcher";
 import { useCallback, useEffect } from "react";
 import {
   readNotificationSoundChoices,
@@ -17,6 +22,7 @@ import { i18n } from "@/i18n/i18next";
 const DESKTOP_SETTINGS_QUERY_KEY = ["desktop-settings"] as const;
 
 export interface DesktopSettings {
+  agentLauncher: AgentLauncherSettings;
   releaseChannel: ReleaseChannel;
   notifications: {
     playSound: boolean;
@@ -29,12 +35,14 @@ export interface DesktopSettings {
 }
 
 export interface DesktopSettingsPatch {
+  agentLauncher?: Partial<AgentLauncherSettings>;
   releaseChannel?: ReleaseChannel;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  agentLauncher: DEFAULT_AGENT_LAUNCHER_SETTINGS,
   releaseChannel: "stable",
   notifications: {
     playSound: true,
@@ -186,6 +194,10 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
   const sounds = readNotificationSoundChoices(notifications.sounds);
 
   return {
+    agentLauncher: {
+      ...DEFAULT_AGENT_LAUNCHER_SETTINGS,
+      ...readAgentLauncherSettingsPatch(record.agentLauncher),
+    },
     releaseChannel: record.releaseChannel === "beta" ? "beta" : "stable",
     notifications: {
       playSound:
@@ -213,6 +225,7 @@ function mergeDesktopSettings(
 ): DesktopSettings {
   return {
     releaseChannel: updates.releaseChannel ?? current.releaseChannel,
+    agentLauncher: { ...current.agentLauncher, ...updates.agentLauncher },
     notifications: {
       ...current.notifications,
       ...updates.notifications,
@@ -229,6 +242,7 @@ function mergeDesktopSettings(
 
 function normalizePatch(updates: DesktopSettingsPatch): Record<string, unknown> {
   return {
+    ...(updates.agentLauncher ? { agentLauncher: updates.agentLauncher } : {}),
     ...(updates.releaseChannel ? { releaseChannel: updates.releaseChannel } : {}),
     ...(updates.notifications ? { notifications: updates.notifications } : {}),
     ...(updates.daemon ? { daemon: updates.daemon } : {}),

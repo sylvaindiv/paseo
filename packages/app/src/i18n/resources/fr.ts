@@ -1785,6 +1785,15 @@ export const fr: TranslationResources = {
         installFailed: "Impossible d’installer la CLI Paseo.",
       },
     },
+    agentLauncher: {
+      title: "Agent rapide",
+      project: "Projet",
+      defaultProject: "PARA (local)",
+      chooseProject: "Choisir un projet",
+      model: "Modèle",
+      effort: "Effort",
+      hiddenProjects: "Projets masqués",
+    },
     agentWidget: {
       planReady: "Plan prêt",
       responseNeeded: "Réponse attendue",

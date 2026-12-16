@@ -35,6 +35,13 @@ interface AttachedBrowserRegistration {
 }
 
 const launcherWindow = process.argv.includes("--paseo-agent-launcher");
+const launcherShownChannel = "paseo:agent-launcher:shown";
+let launcherWasShown = false;
+if (launcherWindow) {
+  ipcRenderer.once(launcherShownChannel, () => {
+    launcherWasShown = true;
+  });
+}
 contextBridge.exposeInMainWorld("paseoDesktop", {
   ...(launcherWindow && {
     agentLauncher: {
@@ -42,12 +49,11 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
       hide: (): Promise<void> => ipcRenderer.invoke("paseo:agent-launcher:hide"),
       ignoreMouse: (ignore: boolean) =>
         ipcRenderer.send("paseo:agent-launcher:ignore-mouse", ignore),
-      setPickerExpanded: (open: boolean) =>
-        ipcRenderer.send("paseo:agent-launcher:picker-expansion", open),
       onShown: (handler: () => void) => {
         const listener = () => handler();
-        ipcRenderer.on("paseo:agent-launcher:shown", listener);
-        return () => ipcRenderer.removeListener("paseo:agent-launcher:shown", listener);
+        ipcRenderer.on(launcherShownChannel, listener);
+        if (launcherWasShown) handler();
+        return () => ipcRenderer.removeListener(launcherShownChannel, listener);
       },
     },
   }),

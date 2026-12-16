@@ -1571,6 +1571,15 @@ export const en = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "Quick agent",
+      project: "Project",
+      defaultProject: "PARA (local)",
+      chooseProject: "Choose a project",
+      model: "Model",
+      effort: "Effort",
+      hiddenProjects: "Hidden projects",
+    },
     agentWidget: {
       planReady: "Plan ready",
       responseNeeded: "Response needed",

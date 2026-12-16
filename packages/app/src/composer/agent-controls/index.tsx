@@ -143,6 +143,7 @@ interface ControlledAgentControlsProps {
 }
 
 export interface DraftAgentControlsProps {
+  isQuickLauncher?: boolean;
   modelRouting?: "manual" | "jev";
   supportsInitialModelRouting?: boolean;
   onSelectModelRouting?: (modelRouting: "manual" | "jev") => void;
@@ -1956,6 +1957,7 @@ export const AgentControls = memo(function AgentControls({
 });
 
 export function DraftAgentControls({
+  isQuickLauncher,
   modelRouting = "manual",
   supportsInitialModelRouting = false,
   onSelectModelRouting,
@@ -2021,6 +2023,7 @@ export function DraftAgentControls({
     serverId: modelSelectorServerId,
     availableProviders: profileProviders,
     target: profileTarget,
+    isQuickLauncher,
   });
   const handleEditAgentProfiles = useEditAgentProfilesNavigation(
     modelSelectorServerId,

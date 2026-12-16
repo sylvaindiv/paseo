@@ -80,6 +80,7 @@ describe("desktop-settings", () => {
     const settings = await store.get();
 
     expect(settings).toEqual({
+      agentLauncher: DEFAULT_DESKTOP_SETTINGS.agentLauncher,
       releaseChannel: "stable",
       notifications: { playSound: true },
       daemon: {
@@ -102,6 +103,7 @@ describe("desktop-settings", () => {
     const files = await readdir(userDataPath);
 
     expect(next).toEqual({
+      agentLauncher: DEFAULT_DESKTOP_SETTINGS.agentLauncher,
       releaseChannel: "beta",
       notifications: { playSound: true },
       daemon: {
@@ -110,6 +112,29 @@ describe("desktop-settings", () => {
       },
     });
     expect(files).toEqual(["desktop-settings.json"]);
+  });
+
+  it("persists quick agent settings independently across app launches", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const store = createDesktopSettingsStore({ userDataPath });
+    const project = { serverId: "local", projectId: "para" };
+    await store.patch({ agentLauncher: { project, fast: false } });
+    await store.patch({
+      agentLauncher: { isolation: "worktree", model: "gpt-6.3-astra", effort: "high", plan: true },
+    });
+
+    expect(await createDesktopSettingsStore({ userDataPath }).get()).toEqual({
+      ...DEFAULT_DESKTOP_SETTINGS,
+      agentLauncher: {
+        project,
+        isolation: "worktree",
+        model: "gpt-6.3-astra",
+        effort: "high",
+        fast: false,
+        plan: true,
+      },
+    });
   });
 
   it("defaults notification sounds on for existing settings documents", async () => {
@@ -290,6 +315,7 @@ describe("desktop-settings", () => {
     });
 
     expect(migrated).toEqual({
+      agentLauncher: DEFAULT_DESKTOP_SETTINGS.agentLauncher,
       releaseChannel: "beta",
       notifications: { playSound: true },
       daemon: {
@@ -335,6 +361,7 @@ describe("desktop-settings", () => {
     expect(persisted.futureDocumentKey).toBe("kept");
     expect(persisted.settings.releaseChannel).toBe("beta");
     expect(next).toEqual({
+      agentLauncher: DEFAULT_DESKTOP_SETTINGS.agentLauncher,
       releaseChannel: "beta",
       notifications: { playSound: false },
       daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false },

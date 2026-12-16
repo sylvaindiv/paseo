@@ -1578,6 +1578,15 @@ export const ja: TranslationResources = {
     },
   },
   desktop: {
+    agentLauncher: {
+      title: "クイックエージェント",
+      project: "プロジェクト",
+      defaultProject: "PARA（ローカル）",
+      chooseProject: "プロジェクトを選択",
+      model: "モデル",
+      effort: "推論レベル",
+      hiddenProjects: "非表示のプロジェクト",
+    },
     agentWidget: {
       planReady: "プランの準備完了",
       responseNeeded: "回答待ち",
