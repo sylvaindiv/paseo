@@ -133,10 +133,14 @@ async function verifyWidget() {
   const errors = [];
   widget.on("pageerror", (error) => errors.push(error.message));
   await expect(widget.locator("#comment")).toBeVisible();
+  const longPath =
+    "src/features/homepage/sections/desktop/with-an-intentionally-long-folder-name-for-the-layout-check/ServicesSection.tsx";
   const firstQueuedPlan = {
     ...plan,
     key: JSON.stringify(["host", "agent", "first-queued"]),
     requestId: "first-queued",
+    planText: `${plan.planText}\n\n- Modifier \`ServicesSection.tsx\` et vérifier \`#terrassement\`.\n- Emplacement : \`${longPath}\`.\n\n\`\`\`bash\nnpm run lint\n\`\`\``,
+    planHtml: `${plan.planHtml}<ul><li>Modifier <code>ServicesSection.tsx</code> et vérifier <code>#terrassement</code>.</li><li>Emplacement : <code>${longPath}</code>.</li></ul><pre><code class="language-bash">npm run lint\n</code></pre>`,
   };
   const queuedPlan = {
     ...firstQueuedPlan,
@@ -155,6 +159,31 @@ async function verifyWidget() {
     queuedSnapshot,
   );
   await expect(widget.locator(".markdown h1")).toHaveText("Plan fictif — test automatique");
+  for (const reference of ["ServicesSection.tsx", "#terrassement"]) {
+    const inlineCode = widget.getByText(reference, { exact: true });
+    await expect(inlineCode).toHaveCSS("background-color", "rgb(240, 241, 244)");
+    await expect(inlineCode).toHaveCSS("color", "rgb(37, 39, 45)");
+    await expect(inlineCode).toHaveCSS("border-radius", "8px");
+    await expect(inlineCode).toHaveCSS("padding", "2px 4px");
+    await expect(inlineCode).toHaveCSS("font-size", "12px");
+  }
+  const wrappedPath = widget.getByText(longPath, { exact: true });
+  await expect(wrappedPath).toBeVisible();
+  const pathLayout = await wrappedPath.evaluate((code) => {
+    const content = code.closest(".markdown").getBoundingClientRect();
+    const lines = Array.from(code.getClientRects());
+    return {
+      lineCount: lines.length,
+      fits: lines.every((line) => line.left >= content.left && line.right <= content.right),
+    };
+  });
+  expect(pathLayout.lineCount).toBeGreaterThan(1);
+  expect(pathLayout.fits).toBe(true);
+  const codeBlock = widget.locator(".markdown pre code");
+  await expect(codeBlock).toHaveText("npm run lint");
+  await expect(codeBlock).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(codeBlock).toHaveCSS("padding", "0px");
+  await widget.locator(".sheet").screenshot({ path: path.join(output, "plan-inline-code.png") });
   await owner.evaluate(() => (window.widgetError = "Validation refusée"));
   await widget.locator("[data-action=approve]").click();
   await expect(widget.locator(".notice.error")).toHaveText("Validation refusée");
