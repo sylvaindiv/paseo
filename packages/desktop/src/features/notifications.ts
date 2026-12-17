@@ -80,14 +80,14 @@ export function ensureNotificationCenterRegistration(): void {
   probe.show();
 }
 
-export function registerNotificationHandlers(): void {
-  registerNotificationSounds();
+export function registerNotificationHandlers({ muted = false } = {}): void {
+  registerNotificationSounds({ muted });
   ipcMain.handle("paseo:notification:isSupported", () => {
-    return Notification.isSupported();
+    return !muted && Notification.isSupported();
   });
 
   ipcMain.handle("paseo:notification:send", async (event, rawInput?: NotificationInput) => {
-    if (!Notification.isSupported()) {
+    if (muted || !Notification.isSupported()) {
       return false;
     }
 

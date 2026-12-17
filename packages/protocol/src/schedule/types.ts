@@ -69,6 +69,7 @@ export const StoredScheduleSchema = z.object({
   pausedAt: z.string().nullable(),
   expiresAt: z.string().nullable(),
   maxRuns: z.number().int().positive().nullable(),
+  showProjectOnLaunch: z.boolean().optional(),
   runs: z.array(ScheduleRunSchema),
 });
 export type StoredSchedule = z.infer<typeof StoredScheduleSchema>;
@@ -86,6 +87,7 @@ export interface CreateScheduleInput {
   maxRuns?: number | null;
   expiresAt?: string | null;
   runOnCreate?: boolean | null;
+  showProjectOnLaunch?: boolean;
 }
 
 export interface UpdateScheduleNewAgentConfig {
@@ -105,6 +107,7 @@ export interface UpdateScheduleInput {
   prompt?: string;
   cadence?: ScheduleCadence;
   newAgentConfig?: UpdateScheduleNewAgentConfig;
+  showProjectOnLaunch?: boolean;
   maxRuns?: number | null;
   expiresAt?: string | null;
 }

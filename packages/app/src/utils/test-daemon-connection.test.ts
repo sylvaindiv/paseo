@@ -46,6 +46,7 @@ class FakeDaemonProbe {
     resolveAppVersion: () => null,
     createDesktopTransportFactory: () => null,
     buildDesktopTransportUrl: (target) => {
+      if (target.transportType === "dev-local") return "paseo+desktop://dev-local";
       if (target.transportType === "ssh") {
         return `paseo+desktop://ssh?host=${encodeURIComponent(target.host)}`;
       }
@@ -127,6 +128,30 @@ describe("test-daemon-connection connectToDaemon", () => {
     await result.client.close();
 
     expect(probe.createdConfigs()[0]?.transportFactory).toBeUndefined();
+  });
+
+  it("uses the native transport for the Local daemon in connected Dev", async () => {
+    const { connectToDaemon } = await import("./test-daemon-connection");
+    const transportFactory = vi.fn();
+    vi.stubEnv("EXPO_PUBLIC_PASEO_DEV_MODE", "local");
+    try {
+      const results = await Promise.all(
+        ["localhost:6767", "localhost:6768", "lan:6767"].map((endpoint) =>
+          connectToDaemon({ id: `direct:${endpoint}`, type: "directTcp", endpoint }, undefined, {
+            ...probe.deps,
+            createDesktopTransportFactory: () => transportFactory,
+          }),
+        ),
+      );
+      await Promise.all(results.map(({ client }) => client.close()));
+      expect(probe.createdConfigs()).toMatchObject([
+        { url: "paseo+desktop://dev-local", transportFactory, allowDaemonLifecycle: false },
+        { url: "ws://localhost:6768/ws" },
+        { url: "ws://lan:6767/ws" },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("encodes the local socket target into the client config", async () => {

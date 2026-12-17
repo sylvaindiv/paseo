@@ -24,6 +24,7 @@ const UntrustedWorkspaceSourceSchema = z.object({
 });
 
 const PersistedProjectRecordSchema = z.object({
+  scheduleLaunchCount: z.number().int().positive().optional(),
   projectId: z.string(),
   rootPath: z.string(),
   kind: z.enum(["git", "non_git"]),

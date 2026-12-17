@@ -83,7 +83,10 @@ export interface RemoteSshTransportTarget {
   daemonPort?: number;
 }
 
-export type DesktopDaemonTransportTarget = LocalTransportTarget | RemoteSshTransportTarget;
+export type DesktopDaemonTransportTarget =
+  | LocalTransportTarget
+  | RemoteSshTransportTarget
+  | { transportType: "dev-local" };
 
 export interface OpenLocalTransportSessionInput {
   [key: string]: unknown;

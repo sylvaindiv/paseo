@@ -2,6 +2,7 @@ import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-st
 import { projectDisplayNameFromProjectId } from "@/utils/project-display-name";
 
 export interface WorkspaceStructureHostPlacement {
+  scheduleLaunchCount?: number;
   serverId: string;
   projectId: string;
   iconWorkingDir: string;
@@ -162,6 +163,7 @@ function addProjectToView(input: {
     iconWorkingDir: project.projectRootPath,
     worktreeSupport: project.projectKind === "git" ? "supported" : "unsupported",
     customIconRevision: project.projectCustomIconRevision,
+    scheduleLaunchCount: project.scheduleLaunchCount,
     workspaceIsolation: project.workspaceIsolation,
     iconRevision: project.projectIconRevision,
   };

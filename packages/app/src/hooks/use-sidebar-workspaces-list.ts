@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import { useSessionStore } from "@/stores/session-store";
@@ -142,6 +142,28 @@ export function useSidebarWorkspacesList(options?: {
   const directoryServerIds = useWorkspaceDirectoryServerIds(serverIds);
 
   const hostProjects = useHostProjects(directoryServerIds);
+  const sidebarViewHydrated = useSyncExternalStore(
+    useSidebarViewStore.persist.onFinishHydration,
+    useSidebarViewStore.persist.hasHydrated,
+    () => false,
+  );
+  useEffect(() => {
+    if (!isActive || !sidebarViewHydrated) return;
+    const launches = hostProjects.flatMap((project) =>
+      project.hosts.flatMap(({ serverId, projectId, scheduleLaunchCount }) =>
+        scheduleLaunchCount === undefined
+          ? []
+          : [
+              {
+                placementKey: JSON.stringify([serverId, projectId]),
+                viewKey: project.viewKey,
+                count: scheduleLaunchCount,
+              },
+            ],
+      ),
+    );
+    useSidebarViewStore.getState().applyScheduleLaunches(launches);
+  }, [hostProjects, isActive, sidebarViewHydrated]);
 
   const sidebarModel = useMemo(
     () =>

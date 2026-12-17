@@ -19,6 +19,7 @@ const destination = z.object({
 });
 export const focusSnapshot = z.object({
   focusTask: focusTask.optional(),
+  focusTasks: z.array(focusTask).max(3).optional(),
   error: z.string().optional(),
 });
 export const focusRead = defineRpc({

@@ -227,9 +227,9 @@ function resolveDesktopAppVersion(): string {
 // Daemon lifecycle
 // ---------------------------------------------------------------------------
 
-export async function resolveDesktopDaemonStatus(): Promise<DesktopDaemonStatus> {
-  const home = getPaseoHome();
-
+export async function resolveDesktopDaemonStatus(
+  home = getPaseoHome(),
+): Promise<DesktopDaemonStatus> {
   try {
     // The app polls this while no local daemon runs. Answer that case in-process,
     // since launching the CLI once per poll keeps spawning processes while idle.
@@ -287,17 +287,35 @@ function assertBuiltInDaemonManagementEnabled(settings: DesktopSettings): void {
   }
 }
 
-function desktopDaemonInvocation() {
+function isolatedDaemonEnvironment(): NodeJS.ProcessEnv {
+  const home = process.env.PASEO_DESKTOP_TEST_USER_HOME;
+  if (!home) throw new Error("Missing isolated Dev profile");
+  return {
+    PATH: process.env.PATH,
+    TMPDIR: process.env.TMPDIR,
+    LANG: process.env.LANG,
+    HOME: home,
+    USERPROFILE: home,
+    GIT_CONFIG_NOSYSTEM: "1",
+    PASEO_HOME: getPaseoHome(),
+    PASEO_NODE_ENV: "development",
+    PASEO_LISTEN: "127.0.0.1:6768",
+    PASEO_RELAY_ENABLED: "0",
+    PASEO_SERVICE_PROXY_ENABLED: "0",
+  };
+}
+
+function desktopDaemonInvocation({ isolatedDev = false } = {}) {
   const invocation = createNodeEntrypointInvocation({
     entrypoint: resolveDaemonRunnerEntrypoint(),
     argvMode: "node-script",
     args: [],
-    baseEnv: process.env,
+    baseEnv: isolatedDev ? isolatedDaemonEnvironment() : process.env,
   });
   return { ...invocation, env: { ...invocation.env, PASEO_CLI: getBundledCliShimPath() } };
 }
 
-async function startDaemon(): Promise<DesktopDaemonStatus> {
+async function startDaemon({ isolatedDev = false } = {}): Promise<DesktopDaemonStatus> {
   assertBuiltInDaemonManagementEnabled(await getDesktopSettingsStore().get());
 
   const current = await resolveDesktopDaemonStatus();
@@ -322,10 +340,10 @@ async function startDaemon(): Promise<DesktopDaemonStatus> {
   }
 
   const home = getPaseoHome();
-  const invocation = desktopDaemonInvocation();
+  const invocation = desktopDaemonInvocation({ isolatedDev });
   startingHome = home;
   try {
-    if (process.platform === "darwin") {
+    if (process.platform === "darwin" && !isolatedDev) {
       await prepareCoordinatedDaemonLaunch({ home, ...invocation });
       await runExternalCliJsonCommand(["daemon", "start", "--home", home, "--json"]);
       const instance = await readDaemonInstance(home);
@@ -337,7 +355,7 @@ async function startDaemon(): Promise<DesktopDaemonStatus> {
         timeoutMs: 30_000,
         ...invocation,
         mode: "managed",
-        desktopManaged: true,
+        desktopManaged: !isolatedDev,
         onAcquired: (instance) => {
           ownedLaunch = { home, instance };
         },
@@ -524,9 +542,46 @@ export function createDaemonCommandHandlers(): Record<string, DesktopCommandHand
   };
 }
 
-export function registerDaemonManager(): void {
+export function registerDaemonManager({ connectedDev = false, isolatedDev = false } = {}): void {
   const handlers = createDaemonCommandHandlers();
+  if (isolatedDev) handlers.start_desktop_daemon = () => startDaemon({ isolatedDev });
+  if (connectedDev) {
+    // Bootstrap through the existing desktop connection manager. The Local home
+    // is only used for daemon discovery and its target-bound connection token.
+    const localHome = resolvePaseoHome({});
+    const readStatus = async () => {
+      const status = await resolveDesktopDaemonStatus(localHome);
+      const listen = status.listen;
+      if (listen && !/^(?:127\.0\.0\.1|localhost):6767$/.test(listen)) {
+        throw new Error("Paseo Local · 6767");
+      }
+      return { ...status, home: getPaseoHome(), recovery: null, ownedByDesktop: false };
+    };
+    handlers.desktop_daemon_status = readStatus;
+    handlers.start_desktop_daemon = readStatus;
+    handlers.patch_desktop_settings = (args) => getDesktopSettingsStore().patch(args);
+    handlers.desktop_local_credential = (args) =>
+      typeof args?.listen === "string" && /^(?:127\.0\.0\.1|localhost):6767$/.test(args.listen)
+        ? readLocalCredentialForTarget(localHome, args.listen)
+        : null;
+    for (const command of ["stop_desktop_daemon", "restart_desktop_daemon"]) {
+      delete handlers[command];
+    }
+  }
 
+  if (connectedDev || isolatedDev) {
+    handlers.check_app_update = () => ({
+      hasUpdate: false,
+      readyToInstall: false,
+      currentVersion: resolveDesktopAppVersion(),
+      latestVersion: resolveDesktopAppVersion(),
+      body: null,
+      date: null,
+      errorMessage: null,
+    });
+    delete handlers.install_app_update;
+    delete handlers.install_cli;
+  }
   ipcMain.handle(
     "paseo:invoke",
     async (_event, command: string, args?: Record<string, unknown>) => {

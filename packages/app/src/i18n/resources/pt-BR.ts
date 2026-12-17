@@ -3,6 +3,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   schedules: {
+    showProjectOnLaunch: en.schedules.showProjectOnLaunch,
     allProjects: "Todos os projetos",
     unassigned: "Sem projeto",
     allStatuses: "Todos os estados",

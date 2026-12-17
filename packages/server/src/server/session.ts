@@ -6238,6 +6238,7 @@ export class Session {
       projectCustomIconRevision: project.customIconRevision ?? null,
       workspaceIsolation: project.workspaceIsolation,
       projectIconRevision: icon.revision,
+      scheduleLaunchCount: project.scheduleLaunchCount,
       projectRootPath: project.rootPath,
       projectKind: project.kind,
     };

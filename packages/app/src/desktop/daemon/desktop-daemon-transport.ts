@@ -3,6 +3,7 @@ import type {
   DaemonTransportFactory,
 } from "@getpaseo/client/internal/daemon-client";
 import { validatePort, validateSshHost } from "@getpaseo/protocol/ssh-transport";
+import type { HostConnection } from "@/types/host-connection";
 import type { DesktopDaemonTransportTarget } from "./desktop-daemon";
 import {
   defaultLocalDaemonTransportRpc,
@@ -40,10 +41,20 @@ export function buildDesktopDaemonTransportUrl(target: DesktopDaemonTransportTar
     if (target.daemonPort !== undefined) {
       url.searchParams.set("daemonPort", String(target.daemonPort));
     }
-  } else {
+  } else if (target.transportType !== "dev-local") {
     url.searchParams.set("path", target.transportPath);
   }
   return url.toString();
+}
+
+export function isDevLocalTransport(
+  connection: Extract<HostConnection, { type: "directTcp" }>,
+): boolean {
+  return (
+    process.env.EXPO_PUBLIC_PASEO_DEV_MODE === "local" &&
+    connection.useTls !== true &&
+    /^(?:127\.0\.0\.1|localhost):6767$/.test(connection.endpoint)
+  );
 }
 
 function parseDesktopDaemonTransportUrl(url: string): DesktopDaemonTransportTarget {
@@ -53,6 +64,7 @@ function parseDesktopDaemonTransportUrl(url: string): DesktopDaemonTransportTarg
   }
   const transportType = parsed.hostname;
   if (transportType === "ssh") return parseSshDesktopTransportUrl(parsed, url);
+  if (transportType === "dev-local") return { transportType };
   const transportPath = parsed.searchParams.get("path")?.trim() ?? "";
   if ((transportType !== "socket" && transportType !== "pipe") || !transportPath) {
     throw new Error(`Invalid desktop transport target: ${url}`);

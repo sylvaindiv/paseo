@@ -4,10 +4,9 @@ Choose the builder below when each Mac should compile `origin/main`. Use the [iC
 
 Use the macOS LaunchAgent to rebuild `Paseo Local.app` after `origin/main` advances. It owns a stable checkout under `~/Library/Application Support/Paseo Local Builder/checkout` and updates that checkout with `git merge --ff-only`. It never checks out or fetches another branch.
 
-Each run fetches the exact `main` ref, acquires a process lock, fast-forwards the clean checkout, audits the declared development repositories, and compares the remote commit with `last-successful-commit`. A changed commit runs `npm ci` followed by `npm run build`. The success marker is replaced atomically only after the build installs the app, so a failed build is retried at the next interval.
+Each run fetches the exact `main` ref, acquires a process lock, fast-forwards the clean checkout, audits the declared development repositories, and compares the remote commit with `last-successful-commit`. The builder reuses dependencies when the installation inputs match. It times dependency installation, compilation, Metro export, Mac packaging and installation. Tracked inputs and output checksums determine which workspace builds can be reused. The renderer carries its own commit identity, independently of the desktop and daemon. Run `PASEO_LOCAL_FORCE_REBUILD=1 npm run paseo-local:auto-build:run` to rebuild from scratch. The success marker is replaced atomically only after the build installs the app, so a failed build is retried at the next interval.
 
-The job never restarts the daemon. Update the daemon separately when interrupting its agents is
-authorized. App installation and interface activation follow the [local release contract](development.md#local-macos-app).
+The job only schedules a daemon restart for a queued, explicitly approved delivery. App installation and interface activation follow the [local release contract](development.md#local-macos-app).
 `last-built-commit` identifies the packaged commit, `last-successful-commit` the installed commit,
 and `last-active-commit` the commit confirmed by the running desktop and its windows. An installed
 app remains pending activation until that confirmation arrives.
@@ -56,8 +55,23 @@ published version, and separate verification of the active UI and main daemon bu
 relevant capabilities. Build from `main` and record the remote commit, installed manifest, and both
 active identities before marking the rebuild complete. That request authorizes the required main
 daemon restart; warn Sylvain first because it can interrupt agents and the conversation.
-The automatic builder itself never restarts the daemon. Preserve existing work and do not delete
-`paseo-local` without Sylvain’s explicit approval.
+Preserve existing work and do not delete `paseo-local` without Sylvain’s explicit approval.
+
+## Delivery after Dev approval
+
+Reuse the shared project task ID. Record the exact tested Git revisions with
+`node scripts/paseo-local-auto-build.mjs delivery <task-id> test <commit> [<commit> ...]`.
+An explicit approval from Sylvain after testing authorizes the full delivery of those revisions.
+Record it with the same command using `approve` in place of `test`. Use `work` to invalidate
+the approval when the feature changes, then record the new tested revisions. Read queue state
+with `node scripts/paseo-local-auto-build.mjs delivery status`.
+
+Integrate only the approved commits on local `main`, keeping their identities. The periodic
+builder publishes the exact candidate once all unpublished commits have approvals and the
+complete-source gate passes. An automatic merge of approved commits can retain its merge commit.
+Conflict resolutions or edits introduced during integration require a new test. The builder retries pending deliveries automatically. It waits for the
+installed interface to activate, sends a restart notice, and verifies the live daemon commit
+separately before marking the task delivered. The builder lock covers queue edits and delivery.
 
 ## Existing builder migration
 

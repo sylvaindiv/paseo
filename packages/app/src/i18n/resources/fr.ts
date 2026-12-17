@@ -3,6 +3,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
   schedules: {
+    showProjectOnLaunch: "Afficher le projet dans Workspaces au lancement",
     allProjects: "Tous les projets",
     unassigned: "Sans projet",
     allStatuses: "Tous les états",

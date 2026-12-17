@@ -3859,6 +3859,11 @@ export const ServerInfoStatusPayloadSchema = z
     serverId: z.string().trim().min(1),
     hostname: ServerInfoHostnameSchema.optional(),
     version: ServerInfoVersionSchema.optional(),
+    // COMPAT(daemonBuildCommit): older daemons do not report the packaged identity.
+    buildCommit: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
     // COMPAT(sessionPermissions): optional while clients support older daemons.
     permissions: z.array(DaemonPermissionSchema).optional(),
     // COMPAT(desktopManaged): added in v0.1.X, remove optional parsing after 2027-01-16.
@@ -3868,6 +3873,8 @@ export const ServerInfoStatusPayloadSchema = z
     features: z
       .object({
         workspaceAgentBrowser: z.boolean().optional(),
+        // COMPAT(scheduleProjectVisibility): remove gate after 2027-06-16.
+        scheduleProjectVisibility: z.boolean().optional(),
         // COMPAT(agentWritePolicy): added in v0.8.0; remove gate after 2027-09-13.
         agentWritePolicy: z.boolean().optional(),
         // COMPAT(agentProfileWorkflows): added in v0.8.0; remove gate after 2027-09-13.
@@ -4545,6 +4552,7 @@ export const FetchRecentProviderSessionsResponseMessageSchema = z.object({
 // project row with a new-workspace child so projects persist after their last
 // workspace is archived.
 export const WorkspaceProjectDescriptorPayloadSchema = z.object({
+  scheduleLaunchCount: z.number().int().positive().optional(),
   projectId: z.string(),
   // COMPAT(projectKey): added in v0.2.4 on 2026-07-28; remove optional after 2027-01-28.
   projectKey: z.string().optional(),

@@ -9,6 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { Brain, Folder, GitBranch } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -271,6 +272,13 @@ function OpenScheduleFormSheet({
   useScheduleFormFeatures(model, state);
   const { agents } = useAggregatedAgents({ includeArchived: true });
   const mutationServerId = state.selectedServerId ?? serverId ?? "";
+  const supportsProjectVisibility = useSessionStore(
+    (store) =>
+      store.sessions[mutationServerId]?.serverInfo?.features?.scheduleProjectVisibility === true,
+  );
+  const projectVisibilityChanged =
+    supportsProjectVisibility &&
+    state.showProjectOnLaunch !== (schedule?.showProjectOnLaunch ?? false);
   const { createSchedule, updateSchedule, isCreating, isUpdating } = useScheduleMutations({
     serverId: mutationServerId,
   });
@@ -278,7 +286,11 @@ function OpenScheduleFormSheet({
   const isSubmitting = isCreating || isUpdating;
   const cadenceError =
     state.cadence.type === "cron" ? validateCron(state.cadence.expression) : null;
-  const canSubmit = state.canSubmit && cadenceError === null && !isSubmitting;
+  const canSubmit =
+    (state.canSubmit ||
+      (state.targetKind === "agent" && Boolean(schedule) && projectVisibilityChanged)) &&
+    (cadenceError === null || (state.targetKind === "agent" && !state.submitCadence)) &&
+    !isSubmitting;
   const agentTargetLabel = useMemo(() => {
     if (!schedule || schedule.target.type !== "agent") {
       return null;
@@ -317,16 +329,26 @@ function OpenScheduleFormSheet({
     updatePreferences,
   ]);
 
+  const projectVisibilityUpdate = projectVisibilityChanged ? state.showProjectOnLaunch : undefined;
+  const projectVisibilityCreate = supportsProjectVisibility ? state.showProjectOnLaunch : undefined;
+
   const submitAgentTarget = useCallback(async (): Promise<boolean> => {
-    if (!schedule || !state.submitCadence) {
+    if (!schedule || (!state.submitCadence && !projectVisibilityChanged)) {
       return false;
     }
     await updateSchedule({
       id: schedule.id,
-      cadence: state.submitCadence,
+      ...(state.submitCadence ? { cadence: state.submitCadence } : {}),
+      showProjectOnLaunch: projectVisibilityUpdate,
     });
     return true;
-  }, [schedule, state.submitCadence, updateSchedule]);
+  }, [
+    schedule,
+    projectVisibilityChanged,
+    projectVisibilityUpdate,
+    state.submitCadence,
+    updateSchedule,
+  ]);
 
   const submitNewAgent = useCallback(async (): Promise<boolean> => {
     const provider = state.selectedProvider;
@@ -355,6 +377,7 @@ function OpenScheduleFormSheet({
             : {}),
           ...(state.submitIsolation !== undefined ? { isolation: state.submitIsolation } : {}),
         },
+        showProjectOnLaunch: projectVisibilityUpdate,
         maxRuns,
       });
       return true;
@@ -380,10 +403,20 @@ function OpenScheduleFormSheet({
           title: state.name.trim() || undefined,
         },
       },
+      showProjectOnLaunch: projectVisibilityCreate,
       ...(maxRuns != null ? { maxRuns } : {}),
     });
     return true;
-  }, [createSchedule, mode, persistPreferences, schedule, state, updateSchedule]);
+  }, [
+    createSchedule,
+    mode,
+    persistPreferences,
+    projectVisibilityCreate,
+    projectVisibilityUpdate,
+    schedule,
+    state,
+    updateSchedule,
+  ]);
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) {
@@ -456,7 +489,31 @@ function OpenScheduleFormSheet({
         cadenceError={cadenceError}
         mutationServerId={mutationServerId}
       />
+      {supportsProjectVisibility ? (
+        <ScheduleProjectVisibilityField model={model} value={state.showProjectOnLaunch} />
+      ) : null}
     </AdaptiveModalSheet>
+  );
+}
+
+function ScheduleProjectVisibilityField({
+  model,
+  value,
+}: {
+  model: ScheduleFormModel;
+  value: boolean;
+}) {
+  const { t } = useTranslation();
+  const label = t("schedules.showProjectOnLaunch");
+  return (
+    <Field label={label}>
+      <Switch
+        value={value}
+        onValueChange={model.setShowProjectOnLaunch}
+        accessibilityLabel={label}
+        testID="schedule-show-project-on-launch-switch"
+      />
+    </Field>
   );
 }
 

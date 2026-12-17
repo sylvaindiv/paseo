@@ -23,16 +23,26 @@ export function registerFocusCoach(
   server.handle(focusRead, async (_, { paseo }) => {
     const current = await snapshot();
     const task = current.focusTask;
-    if (!task?.projectId) return current;
-    const ids = projectIds(task.library, task.projectId);
+    if (!task) return current;
+    const ids = task.projectId ? projectIds(task.library, task.projectId) : [];
+    const tasks = current.focusTasks ?? [task];
+    const linkedIds = new Set(
+      tasks.flatMap((entry) => {
+        if (!entry.projectId) return [];
+        return entry.projectId === task.projectId && entry.library === task.library
+          ? ids
+          : projectIds(entry.library, entry.projectId);
+      }),
+    );
     const { projects } = await paseo.projects.list();
-    const label = (project: (typeof projects)[number]) =>
-      project.projectCustomName || project.projectDisplayName;
+    const label = (project: (typeof projects)[number]) => project.projectDisplayName.trim();
     const relatedProjects = projects
-      .filter((project) => ids.includes(project.projectId))
+      .filter((project) => linkedIds.has(project.projectId))
       .map(label);
-    const otherProjects = projects.filter((project) => !ids.includes(project.projectId)).map(label);
-    if (!ids.length) return current;
+    const otherProjects = projects
+      .filter((project) => !linkedIds.has(project.projectId))
+      .map(label);
+    if (!ids.length) return { ...current, relatedProjects, otherProjects };
     const serverId = (await readFile(join(home, "server-id"), "utf8")).trim();
     const destinations = [];
     for (const projectId of ids) {

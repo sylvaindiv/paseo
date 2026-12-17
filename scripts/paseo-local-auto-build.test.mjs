@@ -24,7 +24,7 @@ function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function createFixture() {
+function createFixture({ dependencyCache = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "paseo-local-auto-build-"));
   tempDirs.push(root);
   const source = join(root, "source");
@@ -62,6 +62,11 @@ function createFixture() {
     );
   }
   git(source, "add", "version", "plugins/paseo-workflow", "packages/protocol");
+  if (dependencyCache) {
+    writeFileSync(join(source, "package-lock.json"), "{}\n");
+    writeFileSync(join(source, ".gitignore"), "node_modules/\n");
+    git(source, "add", "package-lock.json", ".gitignore");
+  }
   git(source, "commit", "-m", "one");
   execFileSync("git", ["clone", "--bare", source, remote]);
   git(source, "remote", "add", "origin", remote);
@@ -89,7 +94,7 @@ function createFixture() {
   const fakeNpm = join(bin, "npm");
   writeFileSync(
     fakeNpm,
-    '#!/bin/sh\ncase "$*" in\n  "run --silent cli -- daemon status --home $PASEO_TEST_PASEO_HOME --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    cat "$PASEO_TEST_DAEMON_STATUS"\n    exit 0\n    ;;\n  "run --silent cli -- daemon restart --home $PASEO_TEST_PASEO_HOME --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    if [ -e "$PASEO_TEST_FAIL_DAEMON_RESTART" ]; then echo "restart failed" >&2; exit 43; fi\n    printf "%s\\n" "{\\"action\\":\\"restarted\\",\\"acknowledged\\":true}"\n    exit 0\n    ;;\n  "run --silent cli -- plugin reload paseo-workflow --host 127.0.0.1:6767 --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    if [ -e "$PASEO_TEST_FAIL_PLUGIN_RELOAD" ]; then rm -f "$PASEO_TEST_FAIL_PLUGIN_RELOAD"; echo "plugin reload failed" >&2; exit 44; fi\n    printf "%s\\n" "{\\"id\\":\\"paseo-workflow\\",\\"status\\":\\"running\\"}"\n    exit 0\n    ;;\nesac\nprintf "%s\\n" "$*" >> "$PASEO_TEST_NPM_LOG"\nprintf "npm:%s\\n" "$*"\nif [ "$*" = "run build" ] && [ -e "$PASEO_TEST_FAIL_BUILD" ]; then exit 42; fi\n',
+    '#!/bin/sh\ncase "$*" in\n  "run --silent cli -- daemon status --home $PASEO_TEST_PASEO_HOME --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    cat "$PASEO_TEST_DAEMON_STATUS"\n    exit 0\n    ;;\n  "run --silent cli -- daemon restart --home $PASEO_TEST_PASEO_HOME --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    if [ -e "$PASEO_TEST_FAIL_DAEMON_RESTART" ]; then echo "restart failed" >&2; exit 43; fi\n    if [ -n "$PASEO_TEST_DAEMON_AFTER_RESTART" ]; then cp "$PASEO_TEST_DAEMON_AFTER_RESTART" "$PASEO_TEST_DAEMON_STATUS"; fi\n    printf "%s\\n" "{\\"action\\":\\"restarted\\",\\"acknowledged\\":true}"\n    exit 0\n    ;;\n  "run --silent cli -- plugin reload paseo-workflow --host 127.0.0.1:6767 --json")\n    printf "%s\\n" "$*" >> "$PASEO_TEST_DAEMON_LOG"\n    if [ -e "$PASEO_TEST_FAIL_PLUGIN_RELOAD" ]; then rm -f "$PASEO_TEST_FAIL_PLUGIN_RELOAD"; echo "plugin reload failed" >&2; exit 44; fi\n    printf "%s\\n" "{\\"id\\":\\"paseo-workflow\\",\\"status\\":\\"running\\"}"\n    exit 0\n    ;;\nesac\nif [ "$*" = "ci" ] && [ -f package-lock.json ]; then\n  mkdir -p node_modules\n  printf "{}\\n" > node_modules/.package-lock.json\nfi\nprintf "%s\\n" "$*" >> "$PASEO_TEST_NPM_LOG"\nprintf "npm:%s\\n" "$*"\nif [ "$*" = "run build" ] && [ -e "$PASEO_TEST_FAIL_BUILD" ]; then exit 42; fi\n',
   );
   chmodSync(fakeNpm, 0o755);
   writeFileSync(daemonStatus, '{"localDaemon":"stopped","desktopManaged":false}\n');
@@ -188,6 +193,169 @@ describe.runIf(process.platform === "darwin")("Paseo Local automatic build", () 
       false,
     );
   });
+
+  it("reuses a matching dependency cache and recovers after its metadata is corrupted", () => {
+    const fixture = createFixture({ dependencyCache: true });
+    expect(run(fixture).status).toBe(0);
+    expect(readFileSync(fixture.npmLog, "utf8")).toBe("ci\nrun build\n");
+
+    function publishChange(version) {
+      writeFileSync(join(fixture.source, "version"), version);
+      git(fixture.source, "commit", "-am", version);
+      git(fixture.source, "push", "origin", "main");
+      writeFileSync(fixture.npmLog, "");
+    }
+
+    publishChange("two");
+    expect(run(fixture).status).toBe(0);
+    expect(readFileSync(fixture.npmLog, "utf8")).toBe("run build\n");
+
+    writeFileSync(join(fixture.checkout, "node_modules/.package-lock.json"), "corrupt");
+    publishChange("three");
+    expect(run(fixture).status).toBe(0);
+    expect(readFileSync(fixture.npmLog, "utf8")).toBe("ci\nrun build\n");
+  }, 15_000);
+
+  it("retries an approved delivery and verifies the active UI and daemon separately", () => {
+    const fixture = createFixture();
+    const earlier = git(fixture.source, "rev-parse", "HEAD");
+    const task = "2712a34b-22e7-4aed-8b3c-36d75c443774";
+    writeFileSync(join(fixture.source, "version"), "approved\n");
+    git(fixture.source, "commit", "-am", "approved");
+    const approved = git(fixture.source, "rev-parse", "HEAD");
+    expect(run(fixture, ["delivery", task, "test", approved]).status).toBe(0);
+    expect(run(fixture, ["delivery", task, "approve", earlier]).status).toBe(1);
+    expect(run(fixture, ["delivery", task, "approve", approved]).status).toBe(0);
+
+    writeFileSync(join(fixture.source, "version"), "pending changes\n");
+    expect(run(fixture).status).toBe(1);
+    expect(git(fixture.source, "rev-parse", "origin/main")).toBe(earlier);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe("En attente");
+
+    writeFileSync(join(fixture.source, "version"), "approved\n");
+    expect(run(fixture).status).toBe(0);
+    expect(git(fixture.source, "rev-parse", "origin/main")).toBe(approved);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe(
+      "En livraison",
+    );
+
+    writeFileSync(
+      fixture.daemonStatus,
+      JSON.stringify({
+        localDaemon: "running",
+        connectedDaemon: "reachable",
+        daemonBuildCommit: approved,
+      }),
+    );
+    expect(run(fixture).status).toBe(0);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe(
+      "En livraison",
+    );
+
+    fixture.env.PASEO_LOCAL_DESKTOP_STATUS = join(fixture.root, "desktop-status.json");
+    writeFileSync(
+      fixture.env.PASEO_LOCAL_DESKTOP_STATUS,
+      JSON.stringify({
+        verified: true,
+        phase: "current",
+        active: approved,
+        installed: approved,
+        pid: process.pid,
+      }),
+    );
+    expect(run(fixture).status).toBe(0);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe("Livré");
+    expect(run(fixture, ["delivery", task, "approve", approved]).status).toBe(0);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe("Livré");
+  }, 15_000);
+
+  it("restarts once after the warning deadline and verifies the replacement", () => {
+    const fixture = createFixture();
+    const commit = git(fixture.source, "rev-parse", "HEAD");
+    const task = "2712a34b-22e7-4aed-8b3c-36d75c443774";
+    fixture.env.PASEO_LOCAL_DESKTOP_STATUS = join(fixture.root, "desktop-status.json");
+    writeFileSync(
+      fixture.env.PASEO_LOCAL_DESKTOP_STATUS,
+      JSON.stringify({
+        verified: true,
+        phase: "current",
+        active: commit,
+        installed: commit,
+        pid: process.pid,
+      }),
+    );
+    writeFileSync(
+      join(fixture.state, "approved-deliveries.json"),
+      JSON.stringify({
+        [task]: {
+          status: "En livraison",
+          commits: [commit],
+          release: commit,
+          restartNoticeAt: Date.now() - 65_000,
+        },
+      }),
+    );
+    writeFileSync(
+      fixture.daemonStatus,
+      JSON.stringify({
+        localDaemon: "running",
+        connectedDaemon: "reachable",
+        desktopManaged: true,
+      }),
+    );
+    const replacement = join(fixture.root, "daemon-after-restart.json");
+    writeFileSync(
+      replacement,
+      JSON.stringify({
+        localDaemon: "running",
+        connectedDaemon: "reachable",
+        desktopManaged: true,
+        daemonBuildCommit: commit,
+      }),
+    );
+    fixture.env.PASEO_TEST_DAEMON_AFTER_RESTART = replacement;
+    expect(run(fixture).status).toBe(0);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe("Livré");
+    expect(run(fixture).status).toBe(0);
+    expect(readFileSync(fixture.daemonLog, "utf8").match(/daemon restart/g)).toHaveLength(1);
+  }, 15_000);
+
+  it("keeps an unapproved commit on main out of the release", () => {
+    const fixture = createFixture();
+    const earlier = git(fixture.source, "rev-parse", "HEAD");
+    const task = "2712a34b-22e7-4aed-8b3c-36d75c443774";
+    writeFileSync(join(fixture.source, "version"), "approved\n");
+    git(fixture.source, "commit", "-am", "approved");
+    const approved = git(fixture.source, "rev-parse", "HEAD");
+    expect(run(fixture, ["delivery", task, "test", approved]).status).toBe(0);
+    expect(run(fixture, ["delivery", task, "approve", approved]).status).toBe(0);
+    writeFileSync(join(fixture.source, "version"), "unapproved\n");
+    git(fixture.source, "commit", "-am", "unapproved");
+    expect(run(fixture).status).toBe(1);
+    expect(git(fixture.source, "rev-parse", "origin/main")).toBe(earlier);
+    expect(JSON.parse(run(fixture, ["delivery", "status"]).stdout)[task].status).toBe("En attente");
+  });
+
+  it("groups two tested branches through an unchanged integration merge", () => {
+    const fixture = createFixture();
+    git(fixture.source, "switch", "-c", "second-approved");
+    writeFileSync(join(fixture.source, "second"), "second approval\n");
+    git(fixture.source, "add", "second");
+    git(fixture.source, "commit", "-m", "second approved");
+    const second = git(fixture.source, "rev-parse", "HEAD");
+    git(fixture.source, "switch", "main");
+    writeFileSync(join(fixture.source, "version"), "first approval\n");
+    git(fixture.source, "commit", "-am", "first approved");
+    const first = git(fixture.source, "rev-parse", "HEAD");
+    git(fixture.source, "merge", "--no-edit", "second-approved");
+    const candidate = git(fixture.source, "rev-parse", "HEAD");
+
+    const task = "2712a34b-22e7-4aed-8b3c-36d75c443774";
+    expect(run(fixture, ["delivery", task, "test", first, second]).status).toBe(0);
+    expect(run(fixture, ["delivery", task, "approve", first, second]).status).toBe(0);
+    expect(run(fixture).status).toBe(0);
+    expect(git(fixture.source, "rev-parse", "origin/main")).toBe(candidate);
+  }, 15_000);
 
   it("publishes the successful build's plugin snapshot and activates it once", () => {
     const fixture = createFixture();

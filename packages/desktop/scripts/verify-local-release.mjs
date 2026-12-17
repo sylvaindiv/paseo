@@ -1,3 +1,4 @@
+import { outputDigest } from "../../../scripts/local-build-cache.mjs";
 import electron from "electron";
 import { smokePackagedDesktopApp } from "../e2e/packaged-app-smoke.js";
 import { extractFile } from "@electron/asar";
@@ -12,6 +13,13 @@ export async function verifyLocalRelease(source, commit) {
   const metadata = JSON.parse(extractFile(archive, "dist/local-build.json").toString());
   if (!/^[a-f0-9]{40}$/.test(commit ?? "") || metadata.commit !== commit)
     throw new Error("Local build identity mismatch");
+  const daemon = JSON.parse(
+    extractFile(
+      archive,
+      "node_modules/@getpaseo/server/dist/server/server/local-release.json",
+    ).toString(),
+  );
+  if (daemon.commit !== commit) throw new Error("Packaged daemon identity mismatch");
   const installed = JSON.parse(await readFile(path.join(resources, "local-release.json"), "utf8"));
   if (installed.commit !== commit) throw new Error("Installed release identity mismatch");
   const signature = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", source], {
@@ -22,15 +30,19 @@ export async function verifyLocalRelease(source, commit) {
     throw new Error(
       `Packaged signature verification failed: ${signature.stderr || signature.error}`,
     );
-  const web = path.join(resources, "app-dist/_expo/static/js/web");
+  const dist = path.join(resources, "app-dist");
+  const manifest = "renderer-release.json";
+  const renderer = JSON.parse(await readFile(path.join(dist, manifest), "utf8"));
+  if (renderer.commit !== commit || renderer.digest !== outputDigest(dist, [manifest])) {
+    throw new Error("Packaged renderer identity mismatch");
+  }
+  const web = path.join(dist, "_expo/static/js/web");
   const scripts = await readdir(web);
   const bundles = await Promise.all(
     scripts.filter((f) => f.endsWith(".js")).map((f) => readFile(path.join(web, f), "utf8")),
   );
-  if (
-    !bundles.some((code) => code.includes(commit) && code.includes("sidebar-project-menu-hide-"))
-  ) {
-    throw new Error("Packaged renderer is missing the release identity or Hide project action");
+  if (!bundles.some((code) => code.includes("sidebar-project-menu-hide-"))) {
+    throw new Error("Packaged renderer is missing the Hide project action");
   }
   const harness = fileURLToPath(new URL("../e2e/local-release-widget.cjs", import.meta.url));
   const result = spawnSync(electron, [harness, archive], {

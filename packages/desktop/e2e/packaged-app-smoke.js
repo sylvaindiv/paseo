@@ -33,7 +33,7 @@ function createTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-async function assertBuiltinPluginsStarted(listen) {
+async function assertBuiltinPluginsStarted(listen, expectedBuildCommit) {
   const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
   const { builtinPlugins } =
     await import("../../server/dist/server/server/plugins/builtin/index.js");
@@ -45,6 +45,13 @@ async function assertBuiltinPluginsStarted(listen) {
   });
   try {
     await client.connect();
+    if (expectedBuildCommit) {
+      assert.equal(
+        client.getLastServerInfoMessage()?.buildCommit,
+        expectedBuildCommit,
+        "Running daemon build identity",
+      );
+    }
     const catalog = await client.getPluginCatalog();
     assert.deepEqual(
       catalog.map(({ id }) => id).sort(),
@@ -160,6 +167,7 @@ function createIsolatedDesktopEnv({ home, listen, userData, cdpPort }) {
     PASEO_HOME: home,
     PASEO_LISTEN: listen,
     PASEO_ELECTRON_USER_DATA_DIR: userData,
+    PASEO_TEST_SHOW_INACTIVE: "1",
     PASEO_ELECTRON_FLAGS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${cdpPort}`,
   };
 }
@@ -1053,7 +1061,11 @@ async function smokePackagedDesktopApp({
       deadline,
     });
     console.log("Packaged desktop smoke: renderer-started desktop daemon reported running");
-    await assertBuiltinPluginsStarted(listen);
+    const manifest = path.join(appPath, "Contents/Resources/local-release.json");
+    const expectedBuildCommit = verifyLocalRelease
+      ? JSON.parse(fs.readFileSync(manifest, "utf8")).commit
+      : undefined;
+    await assertBuiltinPluginsStarted(listen, expectedBuildCommit);
     console.log("Packaged desktop smoke: every built-in plugin started");
     await smokeCliShim({ appPath, env });
     await smokeCliTerminal({ appPath, env });

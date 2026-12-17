@@ -6,8 +6,8 @@ import { flushDraftPersistStorage } from "@/stores/draft-store";
 export function useLocalUpdate(): void {
   useEffect(() => {
     const bridge = getDesktopHost()?.localUpdate;
-    const id = process.env.EXPO_PUBLIC_PASEO_BUILD_ID;
-    if (!bridge?.buildId || !id) return;
+    if (!bridge?.buildId) return;
+    const lifetime = new AbortController();
     const banner = document.createElement("div");
     banner.setAttribute("role", "status");
     banner.dataset.testid = "local-update-banner";
@@ -116,8 +116,25 @@ export function useLocalUpdate(): void {
       await flushDraftPersistStorage();
       return !hasLocalUpdateBlockers();
     });
-    void bridge.ready(id);
+    void fetch(new URL("/renderer-release.json", window.location.href), {
+      cache: "no-store",
+      signal: lifetime.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return undefined;
+        const { commit } = await response.json();
+        if (
+          !lifetime.signal.aborted &&
+          typeof commit === "string" &&
+          /^[a-f0-9]{40}$/.test(commit)
+        ) {
+          return bridge.ready(commit);
+        }
+        return undefined;
+      })
+      .catch(() => undefined);
     return () => {
+      lifetime.abort();
       offStatus();
       offPrepare();
       banner.remove();

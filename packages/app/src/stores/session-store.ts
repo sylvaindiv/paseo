@@ -172,6 +172,7 @@ export function normalizeWorkspaceDescriptor(
 }
 
 export interface ProjectDescriptor {
+  scheduleLaunchCount?: number;
   projectId: string;
   projectKey?: string | null;
   projectDisplayName: string;
@@ -187,6 +188,7 @@ export function normalizeProjectDescriptor(
   payload: WorkspaceProjectDescriptorPayload,
 ): ProjectDescriptor {
   return {
+    scheduleLaunchCount: payload.scheduleLaunchCount,
     projectId: payload.projectId,
     projectKey: payload.projectKey ?? null,
     projectDisplayName: payload.projectDisplayName,

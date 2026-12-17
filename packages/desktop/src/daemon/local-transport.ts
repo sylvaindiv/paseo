@@ -6,7 +6,7 @@ import {
   validatePort,
   validateSshHost,
 } from "@getpaseo/protocol/ssh-transport";
-import { BrowserWindow } from "electron";
+import { app, BrowserWindow } from "electron";
 import { WebSocket, type RawData } from "ws";
 
 export interface LocalTransportTarget {
@@ -21,7 +21,10 @@ export interface SshTransportTarget {
   daemonPort?: number;
 }
 
-export type TransportTarget = LocalTransportTarget | SshTransportTarget;
+export type TransportTarget =
+  | LocalTransportTarget
+  | SshTransportTarget
+  | { transportType: "dev-local" };
 
 export interface TransportEventPayload {
   sessionId: string;
@@ -104,6 +107,7 @@ function buildLocalWebSocketUrl(target: LocalTransportTarget): string {
 }
 
 function describeTransportTarget(target: TransportTarget): string {
+  if (target.transportType === "dev-local") return "Paseo Local";
   if (target.transportType === "ssh") {
     return `Remote SSH host ${target.host}`;
   }
@@ -127,6 +131,13 @@ export function parseTransportTarget(value: unknown): TransportTarget {
     return { transportType: value.transportType, transportPath };
   }
 
+  if (
+    value.transportType === "dev-local" &&
+    !app.isPackaged &&
+    process.env.PASEO_DESKTOP_DEV_MODE === "local"
+  ) {
+    return { transportType: "dev-local" };
+  }
   if (value.transportType === "ssh") return parseSshTransportTarget(value);
   throw new Error("Unsupported desktop transport type.");
 }
@@ -269,7 +280,10 @@ async function resolveTransportEndpoint(target: TransportTarget): Promise<Transp
     return createSshProxy(target);
   }
   return {
-    url: buildLocalWebSocketUrl(target),
+    url:
+      target.transportType === "dev-local"
+        ? "ws://127.0.0.1:6767/ws"
+        : buildLocalWebSocketUrl(target),
     close: () => undefined,
     failureDetail: () => null,
   };

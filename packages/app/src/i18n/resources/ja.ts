@@ -3,6 +3,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   schedules: {
+    showProjectOnLaunch: en.schedules.showProjectOnLaunch,
     allProjects: "すべてのプロジェクト",
     unassigned: "プロジェクトなし",
     allStatuses: "すべての状態",

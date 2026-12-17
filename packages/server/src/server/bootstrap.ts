@@ -1458,6 +1458,17 @@ export async function createPaseoDaemon(
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    revealWorkspaceProject: async (workspaceId, cwd) => {
+      const id = workspaceId ?? (await findWorkspaceIdForCwdExternal(cwd));
+      const workspace = id ? await workspaceRegistry.get(id) : null;
+      if (!workspace) throw new Error("Scheduled workspace could not be resolved");
+      const project = await projectRegistry.update(workspace.projectId, (current) => ({
+        ...current,
+        scheduleLaunchCount: (current.scheduleLaunchCount ?? 0) + 1,
+      }));
+      if (!project) throw new Error("Scheduled project could not be resolved");
+      wsServer?.publishProjectUpdate({ kind: "upsert", project });
+    },
   });
   await scheduleService.start();
   agentManager.setAgentArchivedCallback(async (agentId) => {

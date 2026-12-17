@@ -1,8 +1,8 @@
 import path from "node:path";
 
-export function resolveDevUserDataDir({ devRoot, inheritedUserDataDir, fallbackRoot }) {
+export function resolveDevUserDataDir({ devRoot, inheritedUserDataDir, fallbackRoot, mode }) {
   if (devRoot) {
-    return path.join(devRoot, ".dev", "user-data");
+    return path.join(devRoot, ".dev", mode ? `user-data-${mode}` : "user-data");
   }
   if (inheritedUserDataDir) {
     return inheritedUserDataDir;
@@ -38,6 +38,7 @@ export function resolveDevRuntime(env = process.env) {
     electronFlags: buildElectronFlags(env.PASEO_ELECTRON_FLAGS, remoteDebuggingPort),
     userDataDir: resolveDevUserDataDir({
       devRoot: env.PASEO_DEV_ROOT,
+      mode: env.PASEO_DESKTOP_DEV_MODE,
       inheritedUserDataDir: env.PASEO_ELECTRON_USER_DATA_DIR,
       fallbackRoot: env.PASEO_DEV_RUNTIME_FALLBACK_ROOT,
     }),

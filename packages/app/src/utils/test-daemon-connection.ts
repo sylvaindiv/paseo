@@ -16,6 +16,7 @@ import {
 import {
   buildDesktopDaemonTransportUrl,
   createDesktopDaemonTransportFactory,
+  isDevLocalTransport,
 } from "@/desktop/daemon/desktop-daemon-transport";
 import type { DesktopDaemonTransportTarget } from "@/desktop/daemon/desktop-daemon";
 
@@ -183,6 +184,14 @@ export async function buildClientConfig(
   }
 
   if (connection.type === "directTcp") {
+    if (isDevLocalTransport(connection) && desktopTransportFactory) {
+      return {
+        ...base,
+        allowDaemonLifecycle: false,
+        transportFactory: desktopTransportFactory,
+        url: deps.buildDesktopTransportUrl({ transportType: "dev-local" }),
+      };
+    }
     return {
       ...base,
       url: buildDaemonWebSocketUrl(connection.endpoint, { useTls: connection.useTls ?? false }),

@@ -32,7 +32,7 @@ interface SoundRequest {
   eventId?: unknown;
 }
 
-export function registerNotificationSounds(): void {
+export function registerNotificationSounds({ muted = false } = {}): void {
   if (process.platform !== "darwin") return;
   const store = getDesktopSettingsStore();
   const heard = new Set<string>();
@@ -84,7 +84,7 @@ export function registerNotificationSounds(): void {
   ipcMain.handle("paseo:notification:playSound", async (_event, input?: SoundRequest) => {
     const sound = input?.sound;
     const eventId = input?.eventId;
-    if (!isNotificationSound(sound) || !hasNotificationSound(sound)) return false;
+    if (muted || !isNotificationSound(sound) || !hasNotificationSound(sound)) return false;
     if (
       eventId !== undefined &&
       (typeof eventId !== "string" || eventId.length > 512 || !eventId)

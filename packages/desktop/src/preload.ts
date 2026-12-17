@@ -34,6 +34,7 @@ interface AttachedBrowserRegistration {
   webContentsId: number;
 }
 
+const devSession = process.argv.includes("--paseo-dev-session");
 const launcherWindow = process.argv.includes("--paseo-agent-launcher");
 const launcherShownChannel = "paseo:agent-launcher:shown";
 let launcherWasShown = false;
@@ -58,7 +59,8 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
     },
   }),
   ...(process.platform === "darwin" &&
-    !launcherWindow && {
+    !launcherWindow &&
+    !devSession && {
       agentLauncherShortcut: (
         action: "mount" | "set" | "unmount",
         token: string,
@@ -86,42 +88,48 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
       return () => ipcRenderer.removeListener("paseo:local-update:prepare", listener);
     },
   },
-  desktopCapture: {
-    present: () => ipcRenderer.invoke("paseo:desktop-capture:present"),
-    onGesture: (handler: (value: unknown) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, value: unknown) => handler(value);
-      ipcRenderer.on("paseo:desktop-capture:gesture", listener);
-      return () => ipcRenderer.removeListener("paseo:desktop-capture:gesture", listener);
-    },
-    device: () => ipcRenderer.invoke("paseo:desktop-capture:device"),
-    execute: (request: unknown) => ipcRenderer.invoke("paseo:desktop-capture:execute", request),
-    revoke: (sessionId: string) => ipcRenderer.invoke("paseo:desktop-capture:revoke", sessionId),
-    onStop: (handler: () => void) => {
-      const listener = () => handler();
-      ipcRenderer.on("paseo:desktop-capture:stopped", listener);
-      return () => ipcRenderer.removeListener("paseo:desktop-capture:stopped", listener);
-    },
-    getDraft: () => ipcRenderer.invoke("paseo:desktop-capture:get"),
-    cancel: () => ipcRenderer.invoke("paseo:desktop-capture:cancel"),
-    onUpdate: (handler: (value: unknown) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, value: unknown) => handler(value);
-      ipcRenderer.on("paseo:desktop-capture:update", listener);
-      return () => ipcRenderer.removeListener("paseo:desktop-capture:update", listener);
-    },
-  },
-  agentWidget: {
-    publish: (snapshot: WidgetSnapshot) =>
-      ipcRenderer.invoke("paseo:agent-widget:publish", snapshot),
-    result: (result: WidgetActionResult) => ipcRenderer.invoke("paseo:agent-widget:result", result),
-    progress: (operationId: string) =>
-      ipcRenderer.invoke("paseo:agent-widget:progress", { operationId }),
-    onAction: (handler: (delivery: WidgetActionDelivery) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, delivery: WidgetActionDelivery) =>
-        handler(delivery);
-      ipcRenderer.on("paseo:agent-widget:action", listener);
-      return () => ipcRenderer.removeListener("paseo:agent-widget:action", listener);
-    },
-  },
+  desktopCapture: devSession
+    ? undefined
+    : {
+        present: () => ipcRenderer.invoke("paseo:desktop-capture:present"),
+        onGesture: (handler: (value: unknown) => void) => {
+          const listener = (_event: Electron.IpcRendererEvent, value: unknown) => handler(value);
+          ipcRenderer.on("paseo:desktop-capture:gesture", listener);
+          return () => ipcRenderer.removeListener("paseo:desktop-capture:gesture", listener);
+        },
+        device: () => ipcRenderer.invoke("paseo:desktop-capture:device"),
+        execute: (request: unknown) => ipcRenderer.invoke("paseo:desktop-capture:execute", request),
+        revoke: (sessionId: string) =>
+          ipcRenderer.invoke("paseo:desktop-capture:revoke", sessionId),
+        onStop: (handler: () => void) => {
+          const listener = () => handler();
+          ipcRenderer.on("paseo:desktop-capture:stopped", listener);
+          return () => ipcRenderer.removeListener("paseo:desktop-capture:stopped", listener);
+        },
+        getDraft: () => ipcRenderer.invoke("paseo:desktop-capture:get"),
+        cancel: () => ipcRenderer.invoke("paseo:desktop-capture:cancel"),
+        onUpdate: (handler: (value: unknown) => void) => {
+          const listener = (_event: Electron.IpcRendererEvent, value: unknown) => handler(value);
+          ipcRenderer.on("paseo:desktop-capture:update", listener);
+          return () => ipcRenderer.removeListener("paseo:desktop-capture:update", listener);
+        },
+      },
+  agentWidget: devSession
+    ? undefined
+    : {
+        publish: (snapshot: WidgetSnapshot) =>
+          ipcRenderer.invoke("paseo:agent-widget:publish", snapshot),
+        result: (result: WidgetActionResult) =>
+          ipcRenderer.invoke("paseo:agent-widget:result", result),
+        progress: (operationId: string) =>
+          ipcRenderer.invoke("paseo:agent-widget:progress", { operationId }),
+        onAction: (handler: (delivery: WidgetActionDelivery) => void) => {
+          const listener = (_event: Electron.IpcRendererEvent, delivery: WidgetActionDelivery) =>
+            handler(delivery);
+          ipcRenderer.on("paseo:agent-widget:action", listener);
+          return () => ipcRenderer.removeListener("paseo:agent-widget:action", listener);
+        },
+      },
   platform: process.platform,
   windowChromeMode: readWindowChromeMode(),
   invoke: (command: string, args?: Record<string, unknown>) =>

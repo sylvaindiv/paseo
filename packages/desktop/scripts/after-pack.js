@@ -125,7 +125,16 @@ exports.default = async function afterPack(context) {
       "Resources",
       "desktop-capture",
     );
-    require("./build-capture-helper.cjs").buildCaptureHelper(resources, arch);
+    const reuseNative = process.env.PASEO_LOCAL_PREBUILT_NATIVE === "1" && arch === process.arch;
+    if (reuseNative) {
+      fs.mkdirSync(resources, { recursive: true });
+      fs.copyFileSync(
+        path.join(__dirname, "../dist/native/paseo-desktop-capture"),
+        path.join(resources, "paseo-desktop-capture"),
+      );
+    } else {
+      require("./build-capture-helper.cjs").buildCaptureHelper(resources, arch);
+    }
     const browserHelperDirectory = path.join(
       context.appOutDir,
       `${EXECUTABLE_NAME}.app`,
@@ -139,10 +148,12 @@ exports.default = async function afterPack(context) {
       "server",
       "server",
     );
-    require("../../server/scripts/build-browser-resource-helper.cjs").buildBrowserResourceHelper(
-      browserHelperDirectory,
-      arch,
-    );
+    if (!reuseNative) {
+      require("../../server/scripts/build-browser-resource-helper.cjs").buildBrowserResourceHelper(
+        browserHelperDirectory,
+        arch,
+      );
+    }
   }
 
   if (platform === "linux") {

@@ -271,6 +271,79 @@ test("archiveOnFinish=true scheduled run emits a workspace remove", async () => 
   events.stop();
 });
 
+test("only opted-in launches publish a project reveal that survives workspace archival", async () => {
+  const cwd = realpathSync(makeTempDir("schedule-run-reveal-"));
+  const subscription = ctx.client.observeEvents(["project.update"]);
+  const launches: number[] = [];
+  subscription.subscribe({
+    snapshot: () => {},
+    update: (message) => {
+      if (message.type !== "project.update" || message.payload.kind !== "upsert") return;
+      const project = message.payload.project;
+      if (project.projectRootPath === cwd && project.scheduleLaunchCount) {
+        launches.push(project.scheduleLaunchCount);
+      }
+    },
+  });
+  await subscription.ready;
+
+  try {
+    const schedule = await createNewAgentSchedule({
+      prompt: "Say done.",
+      cadence: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+      target: {
+        type: "new-agent",
+        config: { ...getFullAccessConfig("codex"), cwd, archiveOnFinish: true, isolation: "local" },
+      },
+      runOnCreate: false,
+    });
+    expect(schedule.showProjectOnLaunch).toBe(false);
+    const first = requireCompletedAgentId(await runScheduleOnce(schedule.id));
+    expect((await archivedAgent(first)).archivedAt).toBeTruthy();
+
+    async function readProject() {
+      const { projects } = await ctx.client.listProjects();
+      const project = projects.find((entry) => entry.projectRootPath === cwd);
+      expect(project).toBeDefined();
+      return project!;
+    }
+
+    expect((await readProject()).scheduleLaunchCount).toBeUndefined();
+    await updateSchedule({ id: schedule.id, showProjectOnLaunch: true });
+    expect((await readProject()).scheduleLaunchCount).toBeUndefined();
+
+    const manual = await runScheduleOnce(schedule.id);
+    const manualAgentId = manual.runs.find((run) => run.agentId !== first)?.agentId;
+    expect(manualAgentId).toBeTruthy();
+    expect((await archivedAgent(manualAgentId!)).archivedAt).toBeTruthy();
+    expect((await readProject()).scheduleLaunchCount).toBe(1);
+
+    const automatic = await createNewAgentSchedule({
+      prompt: "Say done.",
+      cadence: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+      target: {
+        type: "new-agent",
+        config: { ...getFullAccessConfig("codex"), cwd, archiveOnFinish: true, isolation: "local" },
+      },
+      runOnCreate: true,
+      showProjectOnLaunch: true,
+    });
+    await expect
+      .poll(
+        async () => {
+          const response = await ctx.client.scheduleInspect({ id: automatic.id });
+          return response.schedule?.runs[0]?.status;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe("succeeded");
+    expect((await readProject()).scheduleLaunchCount).toBe(2);
+    await expect.poll(() => [...new Set(launches)], { timeout: 5_000 }).toEqual([1, 2]);
+  } finally {
+    await subscription.release();
+  }
+});
+
 test("worktree isolation creates a run worktree and archiveOnFinish removes it", async () => {
   const repoDir = createGitRepo();
   const expectedRoot = await getPaseoWorktreesRoot(

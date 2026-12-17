@@ -13,3 +13,6 @@ extraMetadata:
 publish: null
 mac:
   notarize: false
+  # The signed framework seals these data archives as resources.
+  signIgnore:
+    - /Electron Framework\.framework(?:/Versions/[^/]+)?/Resources/[^/]+\.lproj/locale\.pak$

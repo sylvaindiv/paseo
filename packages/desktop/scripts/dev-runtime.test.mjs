@@ -16,6 +16,16 @@ describe("desktop dev runtime isolation", () => {
     ).toBe(path.join("/worktrees/feature-a", ".dev", "user-data"));
   });
 
+  test("keeps connected and isolated preferences in separate profiles", () => {
+    const devRoot = "/checkouts/paseo";
+    expect(resolveDevUserDataDir({ devRoot, mode: "local" })).toBe(
+      path.join(devRoot, ".dev", "user-data-local"),
+    );
+    expect(resolveDevUserDataDir({ devRoot, mode: "test" })).toBe(
+      path.join(devRoot, ".dev", "user-data-test"),
+    );
+  });
+
   test("keeps an explicit user data override outside a managed dev root", () => {
     expect(
       resolveDevUserDataDir({

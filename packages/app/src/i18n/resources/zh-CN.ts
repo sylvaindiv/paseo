@@ -3,6 +3,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   schedules: {
+    showProjectOnLaunch: en.schedules.showProjectOnLaunch,
     allProjects: "所有项目",
     unassigned: "无项目",
     allStatuses: "所有状态",

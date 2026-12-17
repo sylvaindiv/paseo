@@ -3,6 +3,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
   schedules: {
+    showProjectOnLaunch: en.schedules.showProjectOnLaunch,
     allProjects: "Todos los proyectos",
     unassigned: "Sin proyecto",
     allStatuses: "Todos los estados",

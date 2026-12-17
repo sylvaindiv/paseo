@@ -147,6 +147,16 @@ const LOCAL_BUILD_ID = DESKTOP_BUILD_INFO.autoUpdateEnabled
   ? null
   : readLocalBuildId(app.getAppPath());
 let localUpdate: ReturnType<typeof registerLocalUpdate> | null = null;
+const desktopDevMode = app.isPackaged ? undefined : process.env.PASEO_DESKTOP_DEV_MODE;
+const connectedDev = desktopDevMode === "local";
+const devModeLabels = new Map([
+  ["local", "Dev · Local"],
+  ["test", "Dev · Test"],
+]);
+const devModeLabel = devModeLabels.get(desktopDevMode ?? "");
+const showWindowInactive =
+  (Boolean(devModeLabel) && process.env.PASEO_DEV_SHOW_INACTIVE === "1") ||
+  process.env.PASEO_TEST_SHOW_INACTIVE === "1";
 const APP_NAME = process.env.PASEO_TEST_APP_NAME?.trim() || DESKTOP_BUILD_INFO.appName;
 const DESKTOP_WINDOW_CHROME_MODE = resolveDesktopWindowChromeMode({
   platform: process.platform,
@@ -774,6 +784,21 @@ function getWorkAreasPrimaryFirst(): Electron.Rectangle[] {
   return [primary, ...others].map((display) => display.workArea);
 }
 
+function getDesktopWindowTitle(): string {
+  return devModeLabel ?? (devWorktreeName ? `${APP_NAME} (${devWorktreeName})` : APP_NAME);
+}
+
+function configureDevWindowTitle(window: BrowserWindow): void {
+  if (devModeLabel) window.on("page-title-updated", (event) => event.preventDefault());
+}
+
+function showDesktopWindowWhenReady(window: BrowserWindow): void {
+  window.once("ready-to-show", () => {
+    if (showWindowInactive) window.showInactive();
+    else window.show();
+  });
+}
+
 async function createWindow(
   options: {
     initialRoute?: string | null;
@@ -798,7 +823,7 @@ async function createWindow(
     ? clampWindowStateToWorkAreas(savedWindowState, getWorkAreasPrimaryFirst())
     : null;
 
-  const title = devWorktreeName ? `${APP_NAME} (${devWorktreeName})` : APP_NAME;
+  const title = getDesktopWindowTitle();
   const mainWindow = new BrowserWindow({
     title,
     ...resolveWindowBounds(restoredWindowState),
@@ -813,12 +838,14 @@ async function createWindow(
       additionalArguments: [
         windowChromeModeArgument(DESKTOP_WINDOW_CHROME_MODE),
         `--paseo-build-id=${LOCAL_BUILD_ID ?? ""}`,
+        ...(devModeLabel ? ["--paseo-dev-session"] : []),
       ],
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
     },
   });
+  configureDevWindowTitle(mainWindow);
   applyDesktopWindowChromeMode({ win: mainWindow, mode: DESKTOP_WINDOW_CHROME_MODE });
 
   localUpdate?.attach(mainWindow);
@@ -899,9 +926,7 @@ async function createWindow(
     registerBrowserWebviewNavigationGuards(contents);
   });
 
-  mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
-  });
+  showDesktopWindowWhenReady(mainWindow);
 
   if (!app.isPackaged) {
     const { loadReactDevTools } = await import("./features/react-devtools.js");
@@ -1117,6 +1142,7 @@ async function runCliPassthroughIfRequested(): Promise<boolean> {
 }
 
 function setupAgentLauncher(): boolean {
+  if (devModeLabel) return false;
   const simulateLauncher = !app.isPackaged && process.env.PASEO_AGENT_LAUNCHER_PROTOTYPE === "1";
   agentLauncher = registerAgentLauncher({
     url: !app.isPackaged
@@ -1127,6 +1153,29 @@ function setupAgentLauncher(): boolean {
     isMainWindow: (sender) => browserProfileHosts.has(sender.id),
   });
   return Boolean(agentLauncher && simulateLauncher);
+}
+
+function setupDesktopServices(): void {
+  if (!devModeLabel) ensureNotificationCenterRegistration();
+  registerDaemonManager({ connectedDev, isolatedDev: desktopDevMode === "test" });
+  registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
+  registerDialogHandlers();
+  registerNotificationHandlers({ muted: Boolean(devModeLabel) });
+  localUpdate = LOCAL_BUILD_ID ? registerLocalUpdate(LOCAL_BUILD_ID) : null;
+  if (!devModeLabel) agentWidget = registerAgentWidget(localUpdate, receiveAgentNavigation);
+}
+
+function setupDesktopCapture(pendingCaptureShortcut: number | undefined): void {
+  if (!devModeLabel)
+    desktopCapture = registerDesktopCapture({
+      url: !app.isPackaged
+        ? new URL("/desktop-capture", `${DEV_SERVER_URL}/`).toString()
+        : `${APP_SCHEME}://app/desktop-capture`,
+      preload: path.join(__dirname, "preload.js"),
+    });
+  if (pendingCaptureShortcut !== undefined) {
+    desktopCapture?.setShortcut(pendingCaptureShortcut, true);
+  }
 }
 
 async function restoreUpdatedWindows(): Promise<void> {
@@ -1208,13 +1257,7 @@ async function bootstrap(): Promise<void> {
       });
     },
   });
-  ensureNotificationCenterRegistration();
-  registerDaemonManager();
-  registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
-  registerDialogHandlers();
-  registerNotificationHandlers();
-  localUpdate = LOCAL_BUILD_ID ? registerLocalUpdate(LOCAL_BUILD_ID) : null;
-  agentWidget = registerAgentWidget(localUpdate, receiveAgentNavigation);
+  setupDesktopServices();
   const openExternalUrl = createExternalUrlOpener({ open: shell.openExternal });
   ipcMain.handle("paseo:opener:openUrl", (_event, value: unknown) => openExternalUrl(value));
   const openDirectory = createDirectoryOpener(shell);
@@ -1255,15 +1298,7 @@ async function bootstrap(): Promise<void> {
     pendingProjectPath: pendingOpenProjectPath,
   });
   pendingOpenProjectPath = null;
-  desktopCapture = registerDesktopCapture({
-    url: !app.isPackaged
-      ? new URL("/desktop-capture", `${DEV_SERVER_URL}/`).toString()
-      : `${APP_SCHEME}://app/desktop-capture`,
-    preload: path.join(__dirname, "preload.js"),
-  });
-  if (pendingCaptureShortcut !== undefined) {
-    desktopCapture?.setShortcut(pendingCaptureShortcut, true);
-  }
+  setupDesktopCapture(pendingCaptureShortcut);
   await restoreUpdatedWindows();
 
   // Protocol + IPC handlers and the first window now exist: release any
@@ -1326,6 +1361,7 @@ const quitLifecycle = createQuitLifecycle({
       onDaemonPreserved: (error) => log.info("[desktop daemon] preserved on quit", { error }),
     }),
   installAppUpdateOnQuit: async (signal) => {
+    if (devModeLabel) return false;
     const settings = await getDesktopSettingsStore().get();
     return installAppUpdateOnQuit({
       currentVersion: app.getVersion(),

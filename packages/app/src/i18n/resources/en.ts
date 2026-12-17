@@ -1,5 +1,6 @@
 export const en = {
   schedules: {
+    showProjectOnLaunch: "Show project in Workspaces at launch",
     allProjects: "All projects",
     unassigned: "No project",
     allStatuses: "All statuses",

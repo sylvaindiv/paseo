@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { openDeliveryQueue, pendingDeliveries, updateDelivery } from "./local-delivery-queue.mjs";
+import { digest } from "./local-build-cache.mjs";
 import { assertReleaseInventory } from "./local-release-inventory.mjs";
 import { spawnSync } from "node:child_process";
 import {
@@ -8,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readlinkSync,
+  realpathSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -73,6 +76,15 @@ function executeStreaming(command, args, options) {
 
 function log(message) {
   process.stdout.write(`[${new Date().toISOString()}] ${message}\n`);
+}
+
+function timedStep(step, action) {
+  const started = performance.now();
+  try {
+    return action();
+  } finally {
+    log(`${step}: ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  }
 }
 
 function writeMarker(marker, commit) {
@@ -547,18 +559,205 @@ function verifyLaunchd(env) {
   }
 }
 
+function installDependencies(checkout, env, force) {
+  const marker = join(checkout, "node_modules/.paseo-local-install");
+  const metadata = join(checkout, "node_modules/.package-lock.json");
+  const lockfile = join(checkout, "package-lock.json");
+  const input = existsSync(lockfile)
+    ? execute(
+        "git",
+        ["ls-files", "-s", "--", "**/package.json", "package.json", "package-lock.json", ".npmrc"],
+        { cwd: checkout, env },
+      )
+    : null;
+  const npm = (env.PATH ?? "")
+    .split(":")
+    .map((entry) => join(entry, "npm"))
+    .find((entry) => existsSync(entry));
+  const configFiles = [
+    env.npm_config_userconfig ?? env.NPM_CONFIG_USERCONFIG ?? join(homedir(), ".npmrc"),
+    env.npm_config_globalconfig ??
+      env.NPM_CONFIG_GLOBALCONFIG ??
+      resolve(dirname(process.execPath), "../etc/npmrc"),
+    npm && resolve(dirname(realpathSync(npm)), "../package.json"),
+  ];
+  const key =
+    input &&
+    digest(
+      JSON.stringify([
+        input,
+        process.execPath,
+        process.version,
+        process.arch,
+        configFiles.map((file) => (file && existsSync(file) ? digest(readFileSync(file)) : null)),
+        Object.entries(env)
+          .filter(([name]) => /^(npm_config_|node_|arch$|path$|cc$|cxx$)/i.test(name))
+          .sort(),
+      ]),
+    );
+  const installedKey = () =>
+    key && existsSync(metadata) && digest(key + digest(readFileSync(metadata)));
+  const current = installedKey();
+  if (!force && current && existsSync(marker) && readFileSync(marker, "utf8").trim() === current) {
+    log("Dependencies: cached");
+    return true;
+  }
+  rmSync(marker, { force: true });
+  const start = performance.now();
+  executeStreaming("npm", ["ci"], {
+    cwd: checkout,
+    env: { ...env, OPENUI_TELEMETRY_DISABLED: "1" },
+  });
+  const installed = installedKey();
+  if (installed) writeMarker(marker, installed);
+  log(`Dependencies: ${((performance.now() - start) / 1000).toFixed(1)} s`);
+  return false;
+}
+
+function isCleanIntegrationMerge(git, commit) {
+  const parents = git("show", "-s", "--format=%P", commit).split(" ");
+  if (parents.length !== 2) return false;
+  try {
+    const mergedTree = git("merge-tree", "--write-tree", "--no-messages", ...parents);
+    return mergedTree === git("rev-parse", `${commit}^{tree}`);
+  } catch {
+    return false;
+  }
+}
+
+function publishApproved(env) {
+  const { state, checkout } = paths(env);
+  const queue = openDeliveryQueue(state);
+  const pending = pendingDeliveries(queue);
+  if (!pending.length) return queue;
+  try {
+    const { repositories } = JSON.parse(
+      readFileSync(join(state, "source-repositories.json"), "utf8"),
+    );
+    const [root] = repositories;
+    const git = (...args) => execute("git", args, { cwd: root, env });
+    if (
+      git("remote", "get-url", "origin") !==
+      execute("git", ["remote", "get-url", "origin"], { cwd: checkout, env })
+    ) {
+      throw new Error("Delivery source and builder must use the same origin");
+    }
+    git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main");
+    git("merge-base", "--is-ancestor", "origin/main", "refs/heads/main");
+    const approved = new Set(pending.flatMap((entry) => entry.commits));
+    const unpublished = git("rev-list", "origin/main..refs/heads/main").split("\n").filter(Boolean);
+    if (
+      unpublished.some((commit) => !approved.has(commit) && !isCleanIntegrationMerge(git, commit))
+    ) {
+      throw new Error("Des modifications sur main attendent une validation.");
+    }
+    const candidate = git("rev-parse", "refs/heads/main");
+    for (const commit of approved) git("merge-base", "--is-ancestor", commit, candidate);
+    assertReleaseInventory({ root, commit: candidate, state });
+    if (unpublished.length) git("push", "origin", `${candidate}:refs/heads/main`);
+    for (const entry of pending) {
+      if (entry.release !== candidate) delete entry.restartNoticeAt;
+      if (entry.status !== "En livraison" || entry.release !== candidate) {
+        Object.assign(entry, { status: "En livraison", release: candidate, reason: null });
+      }
+    }
+  } catch (error) {
+    for (const entry of pending) {
+      Object.assign(entry, {
+        status: "En attente",
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+    log("Approved delivery is waiting for complete sources");
+  }
+  queue.save();
+  return queue;
+}
+
+function hasActiveDesktop(file, commit) {
+  try {
+    const { verified, phase, active, installed, pid } = JSON.parse(readFileSync(file, "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return verified === true && phase === "current" && active === commit && installed === commit;
+  } catch {
+    return false;
+  }
+}
+
+function finishApproved(queue, env, commit) {
+  const pending = pendingDeliveries(queue).filter(
+    (entry) => entry.status === "En livraison" && entry.release === commit,
+  );
+  if (!pending.length) return;
+  const { checkout, paseoHome, desktopStatus } = paths(env);
+  if (!hasActiveDesktop(desktopStatus, commit)) return;
+  const daemon = daemonStatus(checkout, paseoHome, env);
+  if (daemon.connectedDaemon === "reachable" && daemon.daemonBuildCommit === commit) {
+    for (const entry of pending) Object.assign(entry, { status: "Livré", reason: null });
+    queue.save();
+    return;
+  }
+  if (!pending.every((entry) => entry.restartNoticeAt)) {
+    execute(
+      "/usr/bin/osascript",
+      [
+        "-e",
+        'display notification "Le redémarrage prévu peut interrompre les agents." with title "Mise à jour Paseo Local"',
+      ],
+      { env },
+    );
+    for (const entry of pending) entry.restartNoticeAt = Date.now();
+    queue.save();
+    return;
+  }
+  if (pending.some((entry) => entry.reason === "Version du daemon à vérifier")) return;
+  if (pending.some((entry) => Date.now() - entry.restartNoticeAt < 60_000)) return;
+  if (daemon.localDaemon !== "running" || daemon.desktopManaged !== true) {
+    log("Waiting for the managed Local daemon before activation");
+    return;
+  }
+  executeStreaming(
+    "npm",
+    ["run", "--silent", "cli", "--", "daemon", "restart", "--home", paseoHome, "--json"],
+    { cwd: checkout, env },
+  );
+  const restarted = daemonStatus(checkout, paseoHome, env);
+  if (restarted.connectedDaemon === "reachable" && restarted.daemonBuildCommit === commit) {
+    for (const entry of pending) Object.assign(entry, { status: "Livré", reason: null });
+    queue.save();
+  } else {
+    // Surface the mismatch and avoid interrupting running agents repeatedly.
+    for (const entry of pending) entry.reason = "Version du daemon à vérifier";
+    queue.save();
+  }
+}
+
 function runLocked(env) {
   const { checkout, marker } = paths(env);
-  const commit = syncCheckout(checkout, env);
-  assertReleaseInventory({ root: checkout, commit, state: paths(env).state });
+  const queue = timedStep("Approved delivery queue", () => publishApproved(env));
+  const commit = timedStep("Source sync", () => syncCheckout(checkout, env));
+  timedStep("Source audit", () =>
+    assertReleaseInventory({ root: checkout, commit, state: paths(env).state }),
+  );
   const successfulCommit = existsSync(marker) ? readFileSync(marker, "utf8").trim() : "";
-  if (successfulCommit !== commit) {
+  const force = env.PASEO_LOCAL_FORCE_REBUILD === "1";
+  if (force || successfulCommit !== commit) {
     log(`Building ${commit}`);
-    executeStreaming("npm", ["ci"], {
-      cwd: checkout,
-      env: { ...env, OPENUI_TELEMETRY_DISABLED: "1" },
-    });
-    executeStreaming("npm", ["run", "build"], { cwd: checkout, env });
+    const reusedDependencies = installDependencies(checkout, env, force);
+    try {
+      executeStreaming("npm", ["run", "build"], { cwd: checkout, env });
+    } catch (error) {
+      if (!reusedDependencies) throw error;
+      // The registry lock prevents a retry from sharing the working tree with a build.
+      assertReleaseInventory({ root: checkout, commit, state: paths(env).state });
+      log("Retrying with fresh dependencies and build outputs");
+      installDependencies(checkout, env, true);
+      executeStreaming("npm", ["run", "build"], {
+        cwd: checkout,
+        env: { ...env, PASEO_LOCAL_FORCE_REBUILD: "1" },
+      });
+    }
     writeMarker(marker, commit);
     log(`Built ${commit}`);
   } else {
@@ -583,15 +782,19 @@ function runLocked(env) {
   } else {
     log(`Installed ${commit}; waiting for desktop activation confirmation`);
   }
-  return syncWorkflowCommit(env, commit, null);
+  const workflow = timedStep("Workflow plugin activation", () =>
+    syncWorkflowCommit(env, commit, null),
+  );
+  timedStep("Delivery activation", () => finishApproved(queue, env, commit));
+  return workflow;
 }
 
-function withLock(command, env, busyExitCode) {
+function withLock(command, env, busyExitCode, args = []) {
   const { state, lock } = paths(env);
   mkdirSync(state, { recursive: true });
   const result = spawnSync(
     "/usr/bin/lockf",
-    ["-k", "-s", "-t", "0", lock, process.execPath, scriptPath, command],
+    ["-k", "-s", "-t", "0", lock, process.execPath, scriptPath, command, ...args],
     { env, stdio: "inherit" },
   );
   if (result.status === 75) {
@@ -611,6 +814,13 @@ function syncWorkflow(env) {
 
 export function main(argv = process.argv.slice(2), env = process.env) {
   const [command, argument] = argv;
+  if (command === "delivery") return withLock("delivery-locked", env, 1, argv.slice(1));
+  if (command === "delivery-locked") {
+    const queue = openDeliveryQueue(paths(env).state);
+    if (argument === "status") console.log(JSON.stringify(queue.entries, null, 2));
+    else updateDelivery(queue, argv.slice(1));
+    return 0;
+  }
   if (command === "run") return run(env);
   if (command === "run-locked") return runLocked(env);
   if (command === "sync-workflow") return syncWorkflow(env);

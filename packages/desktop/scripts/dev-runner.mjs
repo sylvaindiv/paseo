@@ -31,10 +31,17 @@ const colorEnv = {
   FORCE_COLOR: process.env.FORCE_COLOR || "1",
   npm_config_color: process.env.npm_config_color || "always",
 };
-const devBuildLabel = execFileSync("git", ["branch", "--show-current"], {
-  cwd: rootDir,
-  encoding: "utf8",
-}).trim();
+const devMode = process.env.PASEO_DESKTOP_DEV_MODE;
+const labelsByMode = new Map([
+  ["local", "Dev · Local"],
+  ["test", "Dev · Test"],
+]);
+const devBuildLabel =
+  labelsByMode.get(devMode) ??
+  execFileSync("git", ["branch", "--show-current"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  }).trim();
 
 const children = new Map();
 let stopping = false;
@@ -145,6 +152,7 @@ spawnChild("metro", "npx", ["expo", "start", "--port", String(expoPort)], {
     BROWSER: "none",
     APP_VARIANT: "development",
     EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL: devBuildLabel,
+    EXPO_PUBLIC_PASEO_DEV_MODE: devMode ?? "",
     PASEO_WEB_PLATFORM: "electron",
   },
 });

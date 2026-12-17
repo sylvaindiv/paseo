@@ -38,7 +38,15 @@ function toggleFilterEntry(list: readonly string[], key: string): string[] {
   return list.includes(key) ? list.filter((entry) => entry !== key) : [...list, key];
 }
 
+interface ScheduledProjectLaunch {
+  placementKey: string;
+  viewKey: string;
+  count: number;
+}
+
 interface SidebarViewStoreState {
+  appliedScheduleLaunches?: Record<string, number>;
+  applyScheduleLaunches: (launches: readonly ScheduledProjectLaunch[]) => void;
   groupMode: SidebarGroupMode;
   // Empty means "all hosts". A non-empty list pins the sidebar to those hosts.
   hostFilters: string[];
@@ -58,6 +66,7 @@ interface SidebarViewStoreState {
 }
 
 interface SidebarViewPersistedState {
+  appliedScheduleLaunches?: Record<string, number>;
   groupMode: SidebarGroupMode;
   hostFilters: string[];
   hiddenProjectKeys: string[];
@@ -76,6 +85,7 @@ const SidebarViewPersistedStateSchema = z.strictObject({
   // Accept the old allowlist so migration preserves the other preferences.
   projectFilters: z.array(z.string()).optional(),
   hiddenProjectKeys: z.array(z.string()).optional(),
+  appliedScheduleLaunches: z.record(z.string(), z.number().int().positive()).optional(),
   groupModeByServerId: z.record(z.string(), PersistedSidebarGroupModeSchema).optional(),
   labelFilter: SidebarLabelFilterSchema.optional(),
 });
@@ -132,6 +142,9 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
     groupMode: state.groupMode === "status" ? "status" : "project",
     hostFilters: readHostFilters(state),
     hiddenProjectKeys: state.hiddenProjectKeys ?? [],
+    ...(state.appliedScheduleLaunches
+      ? { appliedScheduleLaunches: state.appliedScheduleLaunches }
+      : {}),
     labelFilter: state.labelFilter
       ? normalizeSidebarLabelFilter(state.labelFilter)
       : emptyLabelFilter(),
@@ -183,6 +196,21 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
           hiddenProjectKeys: state.hiddenProjectKeys.filter((key) => key !== viewKey),
         })),
       showAllProjects: () => set({ hiddenProjectKeys: [] }),
+      applyScheduleLaunches: (launches) => {
+        const state = useSidebarViewStore.getState();
+        const applied = { ...state.appliedScheduleLaunches };
+        const revealKeys = new Set<string>();
+        for (const { placementKey, viewKey, count } of launches) {
+          if (count <= (applied[placementKey] ?? 0)) continue;
+          applied[placementKey] = count;
+          revealKeys.add(viewKey);
+        }
+        if (revealKeys.size === 0) return;
+        set({
+          appliedScheduleLaunches: applied,
+          hiddenProjectKeys: state.hiddenProjectKeys.filter((key) => !revealKeys.has(key)),
+        });
+      },
       toggleLabelFilter: (name) =>
         set((state) => {
           const key = workspaceLabelKey(name);
@@ -225,6 +253,7 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
         groupMode: state.groupMode,
         hostFilters: state.hostFilters,
         hiddenProjectKeys: state.hiddenProjectKeys,
+        appliedScheduleLaunches: state.appliedScheduleLaunches,
         labelFilter: state.labelFilter,
       }),
       migrate: migrateSidebarViewState,

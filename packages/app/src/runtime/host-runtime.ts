@@ -45,6 +45,7 @@ import {
 import {
   buildDesktopDaemonTransportUrl,
   createDesktopDaemonTransportFactory,
+  isDevLocalTransport,
 } from "@/desktop/daemon/desktop-daemon-transport";
 import { getDesktopHost } from "@/desktop/host";
 import { readDesktopManagedLocalCredential } from "@/desktop/daemon/local-credential";
@@ -539,6 +540,7 @@ function createDefaultDeps(): HostRuntimeControllerDeps {
       const webSocketConfig = { webSocketFactory: createAppWebSocketFactory() };
       const base = {
         suppressSendErrors: true,
+        allowDaemonLifecycle: process.env.EXPO_PUBLIC_PASEO_DEV_MODE !== "local",
         clientId,
         clientType: "mobile",
         appVersion: resolveAppVersion() ?? undefined,
@@ -575,6 +577,13 @@ function createDefaultDeps(): HostRuntimeControllerDeps {
         });
       }
       if (connection.type === "directTcp") {
+        if (isDevLocalTransport(connection) && desktopTransportFactory) {
+          return new DaemonClient({
+            ...base,
+            transportFactory: desktopTransportFactory,
+            url: buildDesktopDaemonTransportUrl({ transportType: "dev-local" }),
+          });
+        }
         return new DaemonClient({
           ...base,
           ...webSocketConfig,

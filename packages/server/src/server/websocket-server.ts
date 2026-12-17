@@ -1,3 +1,4 @@
+import { readDaemonBuildCommit } from "./daemon-version.js";
 import type { DesktopToolsBroker } from "./desktop-tools/broker.js";
 import { workspaceConflictModelMessage } from "./workspace-conflict-model-compat.js";
 import { stat } from "node:fs/promises";
@@ -528,6 +529,7 @@ function requireWebSocketServices(params: {
  * WebSocket server that only accepts sockets + parses/forwards messages to the session layer.
  */
 export class VoiceAssistantWebSocketServer {
+  private readonly buildCommit = readDaemonBuildCommit();
   private readonly logger: pino.Logger;
   private readonly wss: WebSocketServer;
   private readonly pendingConnections: Map<WebSocketLike, PendingConnection> = new Map();
@@ -1829,6 +1831,7 @@ export class VoiceAssistantWebSocketServer {
       serverId: this.serverId,
       hostname: getHostName(),
       version: this.daemonVersion,
+      ...(this.buildCommit ? { buildCommit: this.buildCommit } : {}),
       permissions: session.getPermissions(),
       // COMPAT(desktopManaged): added in v0.1.X, remove optional parsing after 2027-01-16.
       desktopManaged: this.daemonRuntimeConfig?.desktopManaged === true,
@@ -1996,6 +1999,7 @@ export class VoiceAssistantWebSocketServer {
         canonicalSubmittedPrompts: true,
         // COMPAT(stableProjectIdentity): added in v0.1.109, remove gate after 2027-01-15.
         stableProjectIdentity: true,
+        scheduleProjectVisibility: true,
         // COMPAT(workspaceScriptManagement): added in v0.1.105, remove gate after 2027-01-10.
         workspaceScriptManagement: true,
         workspaceScriptConfiguration: true,

@@ -1,3 +1,4 @@
+import { getDesktopHost } from "@/desktop/host";
 import { NotificationSoundToggle } from "@/desktop/components/notification-sound-toggle";
 import { router } from "expo-router";
 import { FolderPlus, GitBranch, Server, Settings, X } from "lucide-react-native";
@@ -467,7 +468,7 @@ function SidebarFooter({
  */
 function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const showOpenMotion =
-    getIsElectronMac() && (isDev || Boolean(process.env.EXPO_PUBLIC_PASEO_BUILD_ID));
+    getIsElectronMac() && (isDev || Boolean(getDesktopHost()?.localUpdate?.buildId));
   const { items } = useSidebarNavItems("footer");
   const usageEnabled = items.some(
     (item) => item.kind === "builtin" && item.key === "usage" && item.visible,

@@ -80,6 +80,7 @@ export class ScheduleSession {
         maxRuns: request.maxRuns,
         expiresAt: request.expiresAt,
         runOnCreate: request.runOnCreate,
+        showProjectOnLaunch: request.showProjectOnLaunch,
       });
       this.host.emit({
         type: "schedule/create/response",
@@ -226,6 +227,7 @@ export class ScheduleSession {
     try {
       const schedule = await this.scheduleService.update({
         id: request.scheduleId,
+        showProjectOnLaunch: request.showProjectOnLaunch,
         ...(request.name !== undefined ? { name: request.name } : {}),
         ...(request.prompt !== undefined ? { prompt: request.prompt } : {}),
         ...(request.cadence !== undefined ? { cadence: request.cadence } : {}),

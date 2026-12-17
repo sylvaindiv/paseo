@@ -241,6 +241,7 @@ export interface ScheduleServiceOptions {
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
   archiveWorkspace: (workspaceId: string) => Promise<void>;
+  revealWorkspaceProject?: (workspaceId: string | undefined, cwd: string) => Promise<void>;
   now?: () => Date;
   runner?: (schedule: StoredSchedule, runId: string) => Promise<ScheduleExecutionResult>;
 }
@@ -257,6 +258,7 @@ export class ScheduleService {
   private readonly createPaseoWorktreeWorkspace: (
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
+  private readonly revealWorkspaceProject: ScheduleServiceOptions["revealWorkspaceProject"];
   private readonly archiveWorkspace: (workspaceId: string) => Promise<void>;
   private readonly now: () => Date;
   private readonly runner: (
@@ -275,6 +277,7 @@ export class ScheduleService {
     this.createDirectoryWorkspace = options.createDirectoryWorkspace;
     this.createPaseoWorktreeWorkspace = options.createPaseoWorktreeWorkspace;
     this.archiveWorkspace = options.archiveWorkspace;
+    this.revealWorkspaceProject = options.revealWorkspaceProject;
     this.now = options.now ?? (() => new Date());
     this.runner = options.runner ?? ((schedule, runId) => this.executeSchedule(schedule, runId));
   }
@@ -338,6 +341,7 @@ export class ScheduleService {
       pausedAt: null,
       expiresAt: input.expiresAt ?? null,
       maxRuns: normalizeMaxRuns(input.maxRuns),
+      showProjectOnLaunch: input.showProjectOnLaunch ?? false,
       runs: [],
     };
   }
@@ -369,6 +373,7 @@ export class ScheduleService {
           prompt,
           cadence,
           target: inputTarget,
+          showProjectOnLaunch: input.showProjectOnLaunch ?? current.showProjectOnLaunch,
           status: "active",
           pausedAt: null,
           nextRunAt: nextRunAt.toISOString(),
@@ -441,6 +446,10 @@ export class ScheduleService {
     const next = await this.store.update(input.id, async (schedule) => {
       const now = this.now();
       let updated: StoredSchedule = schedule;
+
+      if (input.showProjectOnLaunch !== undefined) {
+        updated = { ...updated, showProjectOnLaunch: input.showProjectOnLaunch };
+      }
 
       if (input.prompt !== undefined) {
         updated = { ...updated, prompt: normalizePrompt(input.prompt) };
@@ -845,6 +854,22 @@ export class ScheduleService {
     requireSchedule(updatedSchedule, params.scheduleId);
   }
 
+  private async publishProjectLaunch(
+    schedule: StoredSchedule,
+    workspaceId: string | undefined,
+    cwd: string,
+  ): Promise<void> {
+    if (!schedule.showProjectOnLaunch || !this.revealWorkspaceProject) return;
+    try {
+      await this.revealWorkspaceProject(workspaceId, cwd);
+    } catch (error) {
+      this.logger.warn(
+        { err: error, scheduleId: schedule.id },
+        "Failed to reveal scheduled project",
+      );
+    }
+  }
+
   private async recordRunWorkspace(params: {
     scheduleId: string;
     runId: string;
@@ -893,6 +918,7 @@ export class ScheduleService {
         replaceRunning: true,
         activeTurnBehavior: "steer",
       });
+      await this.publishProjectLaunch(schedule, agent.workspaceId, record.cwd);
       const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
         waitForActive: true,
       });
@@ -958,6 +984,7 @@ export class ScheduleService {
       if (created.initialPromptError) {
         throw created.initialPromptError;
       }
+      await this.publishProjectLaunch(schedule, workspace.workspaceId, workspace.cwd);
       const result = await this.agentManager.runAgent(agent.id, schedule.prompt);
       const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
         waitForActive: true,

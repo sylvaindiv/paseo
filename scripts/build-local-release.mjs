@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { timed } from "./local-build-cache.mjs";
 import { assertReleaseInventory } from "./local-release-inventory.mjs";
 import { execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync, renameSync } from "node:fs";
@@ -22,10 +23,10 @@ if (!process.env.PASEO_LOCAL_INSTALL_TARGET && commit !== git("rev-parse", "orig
 const env = {
   ...process.env,
   PASEO_LOCAL_RELEASE_COMMIT: commit,
-  EXPO_PUBLIC_PASEO_BUILD_ID: commit,
 };
-// Metro caches inlined EXPO_PUBLIC values between exports; the bundle script clears that cache.
-execFileSync("npm", ["run", "build:desktop:local:bundle"], { cwd: root, env, stdio: "inherit" });
+await timed("Build", () =>
+  execFileSync("npm", ["run", "build:desktop:local:bundle"], { cwd: root, env, stdio: "inherit" }),
+);
 
 const state =
   process.env.PASEO_LOCAL_BUILDER_HOME ??
@@ -38,9 +39,11 @@ function marker(name) {
   renameSync(`${file}.tmp`, file);
 }
 marker("last-built-commit");
-execFileSync(process.execPath, ["packages/desktop/scripts/install-local-app.mjs"], {
-  cwd: root,
-  env,
-  stdio: "inherit",
-});
+await timed("Packaged checks and installation", () =>
+  execFileSync(process.execPath, ["packages/desktop/scripts/install-local-app.mjs"], {
+    cwd: root,
+    env,
+    stdio: "inherit",
+  }),
+);
 marker("last-successful-commit");

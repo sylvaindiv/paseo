@@ -214,3 +214,9 @@ The app runs on iOS, Android, web (browser), and web (Electron desktop). Code is
 ## Debugging
 
 Find the complete daemon logs and traces in the $PASEO_HOME/daemon.log
+
+## Validation dans Paseo Dev
+
+Utilise `npm run dev:desktop` pour tester l’interface avec la bibliothèque de travail.
+Pour le daemon, le protocole et les plugins serveur, utilise `npm run dev:desktop:test` avec des projets témoins et des intégrations de test.
+Une validation explicite de Sylvain après essai autorise la livraison des révisions testées. Associe-les à leur tâche partagée, enregistre la validation et suis la livraison jusqu’aux versions actives de l’interface et du daemon. Une modification fonctionnelle impose un nouvel essai. Suis [le processus du builder](docs/paseo-local-auto-build.md#delivery-after-dev-approval).

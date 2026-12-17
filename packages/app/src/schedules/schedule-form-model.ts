@@ -118,6 +118,7 @@ export interface ScheduleFormState {
   featureValues: Record<string, unknown>;
   fastModeSupported: boolean;
   archiveOnFinish: boolean;
+  showProjectOnLaunch: boolean;
   isolation: "local" | "worktree";
   effectiveIsolation: "local" | "worktree";
   submitArchiveOnFinish: boolean | undefined;
@@ -151,6 +152,7 @@ export interface ScheduleFormModel {
   setMaxRuns: (value: string) => void;
   setCadence: (value: ScheduleCadence) => void;
   setIsolation: (value: "local" | "worktree") => void;
+  setShowProjectOnLaunch: (value: boolean) => void;
   setArchiveOnFinish: (value: boolean) => void;
   setSubmitError: (value: string | null) => void;
 }
@@ -660,7 +662,10 @@ function initialFeatureValues(snapshot: ScheduleFormSnapshot): Record<string, un
   return { ...newAgentConfig(snapshot.schedule)?.featureValues };
 }
 
-function buildInitialState(snapshot: ScheduleFormSnapshot): ScheduleFormState {
+function buildInitialState(
+  snapshot: ScheduleFormSnapshot,
+  showProjectOnLaunch: boolean,
+): ScheduleFormState {
   const selectedServerId = resolveInitialServerId(snapshot);
   const config = newAgentConfig(snapshot.schedule);
   const targetKind = resolveTargetKind(snapshot);
@@ -713,6 +718,7 @@ function buildInitialState(snapshot: ScheduleFormSnapshot): ScheduleFormState {
     featureValues: initialFeatureValues(snapshot),
     fastModeSupported: false,
     archiveOnFinish: config?.archiveOnFinish ?? true,
+    showProjectOnLaunch,
     isolation: resolveInitialIsolation({ config, preferences: snapshot.defaults.preferences }),
     effectiveIsolation: "local",
     submitArchiveOnFinish: undefined,
@@ -893,7 +899,7 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
   let providerEntries: ProviderSnapshotEntry[] = [];
   let userModified = { ...INITIAL_USER_MODIFIED, isolation: false };
   const timezone = snapshot.defaults.timezone ?? DEFAULT_TIMEZONE;
-  let state = buildInitialState(snapshot);
+  let state = buildInitialState(snapshot, snapshot.schedule?.showProjectOnLaunch ?? false);
 
   function publish(nextState: ScheduleFormState): void {
     if (closed) {
@@ -1200,6 +1206,9 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
     setIsolation(value) {
       userModified = { ...userModified, isolation: true };
       publish({ ...state, isolation: value });
+    },
+    setShowProjectOnLaunch(value) {
+      publish({ ...state, showProjectOnLaunch: value });
     },
     setArchiveOnFinish(value) {
       publish({ ...state, archiveOnFinish: value });

@@ -390,6 +390,7 @@ export type BrowserAutomationExecuteRequestMessage = BrowserAutomationExecuteReq
 export type BrowserAutomationExecuteResponseMessage = BrowserAutomationExecuteResponse;
 
 export interface DaemonClientConfig {
+  allowDaemonLifecycle?: boolean;
   /** Deliver compact bodies/hash references to a caller-owned snapshot cache.
    * The default keeps public SDK snapshot entries expanded. */
   providerSnapshots?: "wire";
@@ -840,6 +841,7 @@ export type ProjectListOptions = Omit<ProjectListRequest, "type" | "requestId"> 
   requestId?: string;
 };
 export interface CreateScheduleOptions {
+  showProjectOnLaunch?: boolean;
   prompt: string;
   name?: string | null;
   cadence: {
@@ -893,6 +895,7 @@ export interface UpdateScheduleNewAgentConfig {
   cwd?: string;
 }
 export interface UpdateScheduleOptions {
+  showProjectOnLaunch?: boolean;
   id: string;
   name?: string | null;
   prompt?: string;
@@ -3938,11 +3941,18 @@ export class DaemonClient {
     return payload.notice ?? null;
   }
 
+  private assertDaemonLifecycleAllowed(): void {
+    if (this.config.allowDaemonLifecycle === false) {
+      throw new Error("Gérer le daemon dans Paseo Local.");
+    }
+  }
+
   async restartServer(
     reason?: string,
     requestId?: string,
     options?: { timeout?: number },
   ): Promise<RestartRequestedStatusPayload> {
+    this.assertDaemonLifecycleAllowed();
     const resolvedRequestId = this.createRequestId(requestId);
     const message = SessionInboundMessageSchema.parse({
       type: "restart_server_request",
@@ -3971,6 +3981,7 @@ export class DaemonClient {
   }
 
   async shutdownServer(options?: ShutdownServerOptions): Promise<ShutdownRequestedStatusPayload> {
+    this.assertDaemonLifecycleAllowed();
     const resolvedRequestId = this.createRequestId(options?.requestId);
     const message = SessionInboundMessageSchema.parse({
       type: "shutdown_server_request",
@@ -3998,6 +4009,7 @@ export class DaemonClient {
   }
 
   async updateDaemon(requestId?: string): Promise<DaemonUpdateResponse["payload"]> {
+    this.assertDaemonLifecycleAllowed();
     const resolvedRequestId = this.createRequestId(requestId);
     const message = SessionInboundMessageSchema.parse({
       type: "daemon.update.request",
@@ -6310,6 +6322,9 @@ export class DaemonClient {
       requestId: options.requestId,
       message: {
         type: "schedule/create",
+        ...(options.showProjectOnLaunch !== undefined
+          ? { showProjectOnLaunch: options.showProjectOnLaunch }
+          : {}),
         prompt: options.prompt,
         cadence: options.cadence,
         target: options.target,
@@ -6403,6 +6418,9 @@ export class DaemonClient {
       requestId: options.requestId,
       message: {
         type: "schedule/update",
+        ...(options.showProjectOnLaunch !== undefined
+          ? { showProjectOnLaunch: options.showProjectOnLaunch }
+          : {}),
         scheduleId: options.id,
         ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),

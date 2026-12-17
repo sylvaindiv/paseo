@@ -3992,6 +3992,18 @@ test("sends explicit shutdown_server_request via shutdownServer", async () => {
   });
 });
 
+test("connected Dev rejects daemon lifecycle requests before sending", async () => {
+  const client = new DaemonClient({
+    url: "ws://unused.test/ws",
+    clientId: "dev-local",
+    allowDaemonLifecycle: false,
+  });
+  await expect(client.restartServer()).rejects.toThrow("Paseo Local");
+  await expect(client.shutdownServer()).rejects.toThrow("Paseo Local");
+  await expect(client.updateDaemon()).rejects.toThrow("Paseo Local");
+  await client.close();
+});
+
 test("restartServer remains restart-only and sends restart_server_request", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

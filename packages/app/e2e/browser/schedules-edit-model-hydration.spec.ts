@@ -1,3 +1,8 @@
+import {
+  closeSidebarDisplayPreferences,
+  openSidebarProjectFilter,
+  toggleProjectFilter,
+} from "../support/helpers/sidebar";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
@@ -77,6 +82,73 @@ test.describe("Schedules", () => {
       await cleanup();
     }
     cleanupTasks.length = 0;
+  });
+
+  test("project visibility is off by default and can be saved on an existing schedule", async ({
+    page,
+  }, testInfo) => {
+    const workspace = await seedWorkspace({ repoPrefix: "schedule-project-visibility-" });
+    cleanupTasks.push(() => workspace.cleanup());
+    await workspace.client.renameProject(workspace.projectId, "Projet de démonstration");
+    expect((await workspace.client.archiveWorkspace(workspace.workspaceId)).error).toBeNull();
+    const scheduleId = await seedMockSchedule(workspace, "Afficher le projet");
+    cleanupTasks.push(() => deleteSeededSchedule(workspace, scheduleId));
+
+    await gotoAppShell(page);
+    await waitForSidebarHydration(page);
+    await page.getByRole("button", { name: "Schedules", exact: true }).click();
+
+    const toggle = page.getByTestId("schedule-show-project-on-launch-switch");
+    await page.getByTestId("schedules-new").click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("schedule-create.png") });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    const row = page.getByTestId(`schedule-row-${scheduleId}`);
+    await row.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    await page.getByTestId("schedule-form-submit").click();
+    await expect(toggle).toBeHidden();
+    await row.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("schedule-edit.png") });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    const project = page.getByTestId(`sidebar-project-row-${workspace.projectKey}`);
+    async function hideProject() {
+      await openSidebarProjectFilter(page);
+      await toggleProjectFilter(page, workspace.projectKey);
+      await closeSidebarDisplayPreferences(page);
+      await expect(project).toHaveCount(0);
+    }
+    const runNow = async () => {
+      await row.hover();
+      await page.getByTestId(`schedule-kebab-${scheduleId}`).click();
+      await page.getByTestId(`schedule-menu-run-${scheduleId}`).click();
+      await expect(project).toBeVisible({ timeout: 15_000 });
+      await expect
+        .poll(
+          async () =>
+            (await workspace.client.fetchWorkspaces({ filter: { projectId: workspace.projectId } }))
+              .entries.length,
+          { timeout: 20_000 },
+        )
+        .toBe(0);
+      await expect(project).toBeVisible();
+    };
+
+    await hideProject();
+    await runNow();
+    await page.screenshot({ path: testInfo.outputPath("project-after-archive.png") });
+    await hideProject();
+    await page.reload();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await expect(project).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("project-hidden-after-reload.png") });
+    await runNow();
   });
 
   test("edit form hydrates the scheduled model selection", async ({ page }) => {

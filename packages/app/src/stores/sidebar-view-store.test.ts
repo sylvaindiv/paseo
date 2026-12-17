@@ -312,6 +312,27 @@ describe("sidebar view store", () => {
     expect(useSidebarViewStore.getState().hiddenProjectKeys).toEqual(["project-a"]);
   });
 
+  it("applies a scheduled launch once and persists it with project visibility", async () => {
+    const launch = { placementKey: '["host-a","project-a"]', viewKey: "project-a", count: 1 };
+    const store = useSidebarViewStore.getState();
+    store.toggleProjectVisibility("project-a");
+    store.toggleProjectVisibility("project-b");
+    store.applyScheduleLaunches([launch]);
+    expect(useSidebarViewStore.getState().hiddenProjectKeys).toEqual(["project-b"]);
+
+    store.toggleProjectVisibility("project-a");
+    const persisted = await persistedStorage.getItem("sidebar-view");
+    if (persisted === null) throw new Error("Sidebar preferences were not persisted");
+    useSidebarViewStore.setState({ appliedScheduleLaunches: undefined, hiddenProjectKeys: [] });
+    await persistedStorage.setItem("sidebar-view", persisted);
+    await useSidebarViewStore.persist.rehydrate();
+
+    store.applyScheduleLaunches([launch]);
+    expect(useSidebarViewStore.getState().hiddenProjectKeys).toEqual(["project-b", "project-a"]);
+    store.applyScheduleLaunches([{ ...launch, count: 2 }]);
+    expect(useSidebarViewStore.getState().hiddenProjectKeys).toEqual(["project-b"]);
+  });
+
   it("never keeps project filters from state the schema rejects", () => {
     expect(migrateSidebarViewState({ hiddenProjectKeys: "project-a" })).toEqual({
       groupMode: "project",
