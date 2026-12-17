@@ -1,3 +1,4 @@
+import { focusSnapshot } from "../shared/focus-coach.js";
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -73,6 +74,10 @@ export function registerSequence(server: PluginServerContext) {
     return send(input, sequenceAction.output.parse);
   }
 
+  function focusTask() {
+    return send({ action: "focusTask" }, focusSnapshot.parse);
+  }
+
   let reading: ReturnType<typeof sendSequence> | undefined;
   server.handle(sequenceAction, (input) => {
     if (input.action !== "read") return sendSequence(input);
@@ -84,6 +89,7 @@ export function registerSequence(server: PluginServerContext) {
     return next;
   });
   return {
+    focusTask,
     read: () => sendSequence({ action: "read" }),
     applyCoachTask: (id: string, proposal: CoachTaskProposal) =>
       sendSequence({ action: "coachTask", id, proposal }),

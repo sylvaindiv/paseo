@@ -125,7 +125,11 @@ import {
   parseAgentDeepLink,
   type AgentDeepLinkTarget,
 } from "@getpaseo/protocol/agent-deep-link";
-import { AgentNavigationInbox, parseAgentDeepLinkFromArgv } from "./agent-navigation.js";
+import {
+  AgentNavigationInbox,
+  parseAgentDeepLinkFromArgv,
+  workspaceRouteFromArgv,
+} from "./agent-navigation.js";
 import {
   findAgentSessionJumpInArgv,
   isAgentSessionJump,
@@ -395,6 +399,7 @@ let pendingOpenProjectPath = parseOpenProjectPathFromArgv({
   argv: process.argv,
   isDefaultApp: process.defaultApp,
 });
+let pendingWorkspaceRoute = workspaceRouteFromArgv(process.argv);
 let pendingAgentNavigation = parseAgentDeepLinkFromArgv(process.argv);
 let pendingAgentSessionJump = findAgentSessionJumpInArgv(process.argv);
 let agentSessionJumpSequence = 0;
@@ -982,6 +987,19 @@ function receiveAgentNavigation(target: AgentDeepLinkTarget): void {
   });
 }
 
+function receiveWorkspaceLink(inputs: string[]): boolean {
+  const initialRoute = workspaceRouteFromArgv(inputs);
+  if (!initialRoute) return false;
+  if (!bootstrapIsComplete) {
+    pendingWorkspaceRoute = initialRoute;
+    return true;
+  }
+  void desktopWindowOwner
+    .openAdditional({ initialRoute })
+    .catch((error) => log.error("[window] failed to route workspace link", error));
+  return true;
+}
+
 function receiveAgentDeepLink(input: string): void {
   const target = parseAgentDeepLink(input);
   if (target) {
@@ -1025,7 +1043,7 @@ function receiveOpenMotionLink(): void {
 app.on("open-url", (event, url) => {
   event.preventDefault();
   if (process.platform === "darwin" && isOpenMotionLink(url)) receiveOpenMotionLink();
-  else receiveAgentDeepLink(url);
+  else if (!receiveWorkspaceLink([url])) receiveAgentDeepLink(url);
 });
 
 function setupSingleInstanceLock(): boolean {
@@ -1045,6 +1063,7 @@ function setupSingleInstanceLock(): boolean {
       receiveOpenMotionLink();
       return;
     }
+    if (receiveWorkspaceLink(commandLine)) return;
     const agentTarget = parseAgentDeepLinkFromArgv(commandLine);
     if (agentTarget) {
       agentSessionJumpSequence += 1;
@@ -1108,6 +1127,30 @@ function setupAgentLauncher(): boolean {
     isMainWindow: (sender) => browserProfileHosts.has(sender.id),
   });
   return Boolean(agentLauncher && simulateLauncher);
+}
+
+async function restoreUpdatedWindows(): Promise<void> {
+  const restored = localUpdate?.restoreWindows ?? [];
+  const primary = BrowserWindow.getAllWindows().find((win) => !isAuxiliaryDesktopWindow(win));
+  if (primary && restored[0]) {
+    primary.setBounds(
+      clampWindowStateToWorkAreas(
+        { ...restored[0].bounds, isMaximized: restored[0].maximized },
+        getWorkAreasPrimaryFirst(),
+      ),
+    );
+    if (restored[0].maximized) primary.maximize();
+  }
+  for (const saved of restored.slice(1)) {
+    const win = await createWindow({ initialRoute: saved.route });
+    win.setBounds(
+      clampWindowStateToWorkAreas(
+        { ...saved.bounds, isMaximized: saved.maximized },
+        getWorkAreasPrimaryFirst(),
+      ),
+    );
+    if (saved.maximized) win.maximize();
+  }
 }
 
 async function bootstrap(): Promise<void> {
@@ -1199,6 +1242,8 @@ async function bootstrap(): Promise<void> {
   });
 
   // The first window of the session restores and persists saved geometry.
+  const initialWorkspaceRoute = pendingWorkspaceRoute;
+  pendingWorkspaceRoute = null;
   const initialAgentNavigation = pendingAgentNavigation;
   const initialAgentSessionJump = pendingAgentSessionJump;
   pendingAgentNavigation = null;
@@ -1206,7 +1251,7 @@ async function bootstrap(): Promise<void> {
   await desktopWindowOwner.openPrimary({
     initialRoute: initialAgentNavigation
       ? buildAgentDeepLinkRoute(initialAgentNavigation)
-      : (localUpdate?.restoreWindows[0]?.route ?? null),
+      : (initialWorkspaceRoute ?? localUpdate?.restoreWindows[0]?.route ?? null),
     pendingProjectPath: pendingOpenProjectPath,
   });
   pendingOpenProjectPath = null;
@@ -1219,33 +1264,18 @@ async function bootstrap(): Promise<void> {
   if (pendingCaptureShortcut !== undefined) {
     desktopCapture?.setShortcut(pendingCaptureShortcut, true);
   }
-  const restored = localUpdate?.restoreWindows ?? [];
-  const primary = BrowserWindow.getAllWindows().find((win) => !isAuxiliaryDesktopWindow(win));
-  if (primary && restored[0]) {
-    primary.setBounds(
-      clampWindowStateToWorkAreas(
-        { ...restored[0].bounds, isMaximized: restored[0].maximized },
-        getWorkAreasPrimaryFirst(),
-      ),
-    );
-    if (restored[0].maximized) primary.maximize();
-  }
-  for (const saved of restored.slice(1)) {
-    const win = await createWindow({ initialRoute: saved.route });
-    win.setBounds(
-      clampWindowStateToWorkAreas(
-        { ...saved.bounds, isMaximized: saved.maximized },
-        getWorkAreasPrimaryFirst(),
-      ),
-    );
-    if (saved.maximized) win.maximize();
-  }
+  await restoreUpdatedWindows();
 
   // Protocol + IPC handlers and the first window now exist: release any
   // second-instance launches that arrived during cold start.
   bootstrapIsComplete = true;
   resolveBootstrapComplete();
 
+  if (pendingWorkspaceRoute) {
+    const initialRoute = pendingWorkspaceRoute;
+    pendingWorkspaceRoute = null;
+    await desktopWindowOwner.openAdditional({ initialRoute });
+  }
   if (pendingAgentNavigation) {
     const target = pendingAgentNavigation;
     pendingAgentNavigation = null;
@@ -1264,7 +1294,10 @@ async function bootstrap(): Promise<void> {
 
 void runDesktopStartup({
   hasPendingGuiLaunchRequest: Boolean(
-    pendingOpenProjectPath || pendingAgentNavigation || pendingAgentSessionJump,
+    pendingOpenProjectPath ||
+    pendingWorkspaceRoute ||
+    pendingAgentNavigation ||
+    pendingAgentSessionJump,
   ),
   runCliPassthroughIfRequested,
   inheritLoginShellEnv,

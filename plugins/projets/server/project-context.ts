@@ -133,8 +133,20 @@ export function registerProjectContext(
   });
 
   const stopDecisions = registerProjectDecisions(server, { home, readLink, recordDecision });
-  return () => {
-    stopDecisions();
-    database?.close();
-  };
+  return Object.assign(
+    () => {
+      stopDecisions();
+      database?.close();
+    },
+    {
+      projectIds(library: string, thingsProjectId: string) {
+        return db()
+          .prepare(
+            "SELECT project_id FROM project_context_links WHERE library=? AND things_project_id=? ORDER BY project_id",
+          )
+          .all(library, thingsProjectId)
+          .map((row) => String(row.project_id));
+      },
+    },
+  );
 }

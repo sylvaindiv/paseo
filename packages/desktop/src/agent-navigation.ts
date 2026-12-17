@@ -10,6 +10,15 @@ export function parseAgentDeepLinkFromArgv(argv: string[]): AgentDeepLinkTarget 
   return null;
 }
 
+export function workspaceRouteFromArgv(argv: string[]): string | null {
+  for (const arg of argv) {
+    if (!arg.startsWith("paseo://h/")) continue;
+    const match = /^paseo:\/\/h\/([A-Za-z0-9_-]+)\/workspace\/([A-Za-z0-9_-]+)$/.exec(arg);
+    if (match) return `/h/${match[1]}/workspace/${match[2]}`;
+  }
+  return null;
+}
+
 export class AgentNavigationInbox {
   private readonly readyWindows = new Set<number>();
   private readonly pendingByWindow = new Map<number, AgentDeepLinkTarget>();

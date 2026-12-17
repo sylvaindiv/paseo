@@ -55,6 +55,9 @@ export const CodexProviderOptionsSchema = z
     features: z
       .object({
         network_proxy: z.union([z.boolean(), NetworkPolicySchema]).optional(),
+        shell_tool: z.boolean().optional(),
+        shell_snapshot: z.boolean().optional(),
+        unified_exec: z.boolean().optional(),
         multi_agent_v2: z.boolean().optional(),
       })
       .strict()
