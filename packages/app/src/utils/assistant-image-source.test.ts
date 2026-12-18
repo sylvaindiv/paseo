@@ -40,6 +40,48 @@ describe("resolveAssistantImageSource", () => {
     });
   });
 
+  it.each([
+    {
+      source: "/Users/test/Studio%20Baguette/planches/fil.png",
+      workspaceRoot: "/Users/test/Studio Baguette",
+      exactCwd: "/",
+      decoded: {
+        cwd: "/Users/test/Studio Baguette",
+        path: "/Users/test/Studio Baguette/planches/fil.png",
+      },
+    },
+    {
+      source: "captures/%C3%A9tat%20final.png",
+      workspaceRoot: "/Users/test/project",
+      exactCwd: "/Users/test/project",
+      decoded: { cwd: "/Users/test/project", path: "captures/état final.png" },
+    },
+    {
+      source: "/Users/test/Other%20Project/image.png",
+      workspaceRoot: "/Users/test/project",
+      exactCwd: "/",
+      decoded: { cwd: "/", path: "/Users/test/Other Project/image.png" },
+    },
+  ])("offers the decoded path after the literal path for $source", (input) => {
+    expect(resolveAssistantImageSource(input)).toEqual({
+      kind: "file_rpc",
+      cwd: input.exactCwd,
+      path: input.source,
+      decodedTarget: input.decoded,
+    });
+  });
+
+  it.each(["file:///tmp/image%2520.png", "/tmp/image%ZZ.png"])(
+    "keeps a single read target for %s",
+    (source) => {
+      expect(resolveAssistantImageSource({ source })).toEqual({
+        kind: "file_rpc",
+        cwd: "/",
+        path: source.startsWith("file:") ? "/tmp/image%20.png" : source,
+      });
+    },
+  );
+
   it("falls back to filesystem root for absolute paths outside the workspace", () => {
     expect(
       resolveAssistantImageSource({

@@ -1,9 +1,12 @@
 import { localFileSourceToPath } from "@/attachments/utils";
-import { resolveFilePreviewReadTarget } from "@/file-explorer/preview-target";
+import {
+  resolveFilePreviewReadTarget,
+  type FilePreviewReadTarget,
+} from "@/file-explorer/preview-target";
 
 export type AssistantImageSourceResolution =
   | { kind: "direct"; uri: string }
-  | { kind: "file_rpc"; cwd: string; path: string };
+  | ({ kind: "file_rpc"; decodedTarget?: FilePreviewReadTarget } & FilePreviewReadTarget);
 
 export function resolveAssistantImageSource(input: {
   source: string;
@@ -18,17 +21,19 @@ export function resolveAssistantImageSource(input: {
     return { kind: "direct", uri: source };
   }
 
-  const readTarget = resolveFilePreviewReadTarget({
-    path: localFileSourceToPath(source),
-    workspaceRoot: input.workspaceRoot,
-  });
+  const path = localFileSourceToPath(source);
+  const workspaceRoot = input.workspaceRoot;
+  const readTarget = resolveFilePreviewReadTarget({ path, workspaceRoot });
   if (!readTarget) {
     return null;
   }
 
-  return {
-    kind: "file_rpc",
-    cwd: readTarget.cwd,
-    path: readTarget.path,
-  };
+  const decodedPath = localFileSourceToPath(source, { decodePlainPath: true });
+  const decodedTarget =
+    path === decodedPath
+      ? null
+      : resolveFilePreviewReadTarget({ path: decodedPath, workspaceRoot });
+  return decodedTarget
+    ? { kind: "file_rpc", ...readTarget, decodedTarget }
+    : { kind: "file_rpc", ...readTarget };
 }

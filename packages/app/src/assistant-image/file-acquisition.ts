@@ -44,23 +44,36 @@ export function createAssistantImageFileAcquisition(input: {
       if (!port) {
         throw new Error(input.unavailableMessage);
       }
-      const file = await port.readFile(resolution.cwd, resolution.path);
+      let requestedPath = resolution.path;
+      let file: FileReadResult;
+      try {
+        file = await port.readFile(resolution.cwd, requestedPath);
+      } catch (error) {
+        const decoded = resolution.decodedTarget;
+        // The daemon returns filesystem errors as messages over the file RPC.
+        if (!decoded || !(error instanceof Error) || !error.message.startsWith("ENOENT:")) {
+          throw error;
+        }
+        requestedPath = decoded.path;
+        file = await port.readFile(decoded.cwd, requestedPath);
+      }
       if (file.kind !== "image") {
         throw new Error(input.unavailableMessage);
       }
+      const path = file.path || requestedPath;
       return await port.persist({
         id: createAssistantImageFilePreviewAttachmentId({
           serverId: input.serverId,
           occurrenceKey: input.occurrenceKey,
           mimeType: file.mime,
-          path: file.path || resolution.path,
+          path,
           size: file.size,
           modifiedAt: file.modifiedAt,
           contentLength: file.bytes.byteLength,
         }),
         bytes: file.bytes,
         mimeType: file.mime,
-        fileName: getFileNameFromPath(file.path || resolution.path),
+        fileName: getFileNameFromPath(path),
       });
     },
   };

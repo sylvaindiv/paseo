@@ -88,13 +88,13 @@ type PreviewUrlState =
   | { status: "waiting" }
   | { status: "loading" }
   | { status: "loaded"; uri: string }
-  | { status: "failed"; error: unknown };
+  | { status: "failed" };
 
 type AttachmentAcquisitionState =
   | { status: "waiting" }
   | { status: "loading" }
   | { status: "loaded"; attachment: AttachmentMetadata }
-  | { status: "failed"; error: unknown };
+  | { status: "failed" };
 
 interface DataImage {
   mimeType: string;
@@ -204,7 +204,8 @@ function useAttachmentAcquisition(
         }
       } catch (error) {
         if (!disposed) {
-          setEntry({ key: acquisitionKey, state: { status: "failed", error } });
+          console.warn("[assistant-image] Failed to acquire image attachment", error);
+          setEntry({ key: acquisitionKey, state: { status: "failed" } });
         }
       }
     })();
@@ -309,7 +310,8 @@ function usePreviewUrl(attachment: AttachmentMetadata | null | undefined): Previ
         }
       } catch (error) {
         if (!disposed) {
-          setEntry({ key: previewKey, state: { status: "failed", error } });
+          console.warn("[assistant-image] Failed to resolve image preview URL", error);
+          setEntry({ key: previewKey, state: { status: "failed" } });
         }
       }
     })();
@@ -331,44 +333,6 @@ function lifecycleReducer(
   event: AssistantImageLifecycleEvent,
 ): AssistantImageLifecycle {
   return transitionAssistantImageLifecycle(state, event);
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
-
-function getAcquisitionFailure(input: {
-  hasResolution: boolean;
-  isFileSource: boolean;
-  isDataImage: boolean;
-  fileAttachment: AttachmentAcquisitionState;
-  dataImageAttachment: AttachmentAcquisitionState;
-  preview: PreviewUrlState;
-  hasDirectUri: boolean;
-  fallbackMessage: string;
-}): AssistantImageResult | null {
-  if (!input.hasResolution) {
-    return { status: "failed", message: input.fallbackMessage };
-  }
-  if (input.isFileSource && input.fileAttachment.status === "failed") {
-    return {
-      status: "failed",
-      message: errorMessage(input.fileAttachment.error, input.fallbackMessage),
-    };
-  }
-  if (input.isDataImage && input.dataImageAttachment.status === "failed") {
-    return {
-      status: "failed",
-      message: errorMessage(input.dataImageAttachment.error, input.fallbackMessage),
-    };
-  }
-  if (!input.hasDirectUri && input.preview.status === "failed") {
-    return {
-      status: "failed",
-      message: errorMessage(input.preview.error, input.fallbackMessage),
-    };
-  }
-  return null;
 }
 
 export function useAssistantImage({
@@ -403,16 +367,9 @@ export function useAssistantImage({
     () => createDataImageAcquisition({ source, dataImage }),
     [dataImage, source],
   );
-  const fileAttachment = useAttachmentAcquisition(fileAcquisition);
-  const dataImageAttachment = useAttachmentAcquisition(dataImageAcquisition);
-  const filePreview = usePreviewUrl(
-    fileAttachment.status === "loaded" ? fileAttachment.attachment : null,
-  );
-  const dataImagePreview = usePreviewUrl(
-    dataImageAttachment.status === "loaded" ? dataImageAttachment.attachment : null,
-  );
+  const attachment = useAttachmentAcquisition(dataImageAcquisition ?? fileAcquisition);
+  const preview = usePreviewUrl(attachment.status === "loaded" ? attachment.attachment : null);
   const directUri = resolution?.kind === "direct" && !dataImage ? resolution.uri : null;
-  const preview = dataImage ? dataImagePreview : filePreview;
   const previewUri = preview.status === "loaded" ? preview.uri : null;
   const uri = directUri ?? previewUri;
   const cachedAspectRatio = useMemo(
@@ -498,18 +455,8 @@ export function useAssistantImage({
     [cachedAspectRatio, dispatch, serverId, source, t, uri, workspaceRoot],
   );
 
-  const acquisitionFailure = getAcquisitionFailure({
-    hasResolution: resolution !== null,
-    isFileSource: resolution?.kind === "file_rpc",
-    isDataImage: dataImage !== null,
-    fileAttachment,
-    dataImageAttachment,
-    preview,
-    hasDirectUri: directUri !== null,
-    fallbackMessage: t("message.attachments.imagePreviewLoadFailed"),
-  });
-  if (acquisitionFailure) {
-    return acquisitionFailure;
+  if (!resolution || attachment.status === "failed" || preview.status === "failed") {
+    return { status: "failed", message: t("message.attachments.imageUnavailable") };
   }
   const hasCurrentLifecycleUri = lifecycle.status !== "failed" && lifecycle.uri === uri;
   let binding: AssistantImageRenderBinding | null = null;

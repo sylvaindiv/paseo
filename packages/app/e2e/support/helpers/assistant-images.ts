@@ -9,7 +9,7 @@ import type { SeedDaemonClient, SeededWorkspace } from "./seed-client";
 import { openAgentRoute } from "./mock-agent";
 import { rememberTimelineViewport, userScrollsTimelineToHistoryStart } from "./timeline-pagination";
 
-const IMAGE_PREVIEW_ERROR = "Unable to load image preview.";
+const IMAGE_PREVIEW_ERROR = "Image unavailable";
 const SMALL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
   "base64",
