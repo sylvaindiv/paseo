@@ -47,6 +47,7 @@ export type PluginTurnOutcome =
   | { kind: "canceled"; reason: string };
 
 export interface PluginLifecycleEvents {
+  "agent.user_message": { agent: PluginHookAgent; text: string; messageId?: string };
   "agent.turn_started": { agent: PluginHookAgent; turnId: string | null };
   "agent.turn_ended": {
     agent: PluginHookAgent;

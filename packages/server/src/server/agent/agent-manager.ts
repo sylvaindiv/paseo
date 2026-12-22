@@ -5480,6 +5480,12 @@ export class AgentManager {
     if (event.item.type === "user_message") {
       agent.lastUserMessageAt = new Date();
       this.emitState(agent);
+      if (!agent.internal)
+        this.pluginLifecycle?.emit("agent.user_message", {
+          agent: describeHookAgent({ ...agent, title: agent.config.title }),
+          text: event.item.text,
+          messageId: event.item.clientMessageId,
+        });
     }
     flags.shouldDispatchEvent = false;
     flags.shouldNotifyWaiters = true;
@@ -5814,7 +5820,16 @@ export class AgentManager {
     if (clientMessageId && !this.recordSubmittedPrompt(agent, prompt, clientMessageId, options)) {
       return;
     }
-    if (!isSystemInjectedEnvelope(submittedPromptText(prompt))) this.notifyPromptSound(agent);
+    const text = submittedPromptText(prompt);
+    if (!isSystemInjectedEnvelope(text)) {
+      this.notifyPromptSound(agent);
+      if (!agent.internal)
+        this.pluginLifecycle?.emit("agent.user_message", {
+          agent: describeHookAgent({ ...agent, title: agent.config.title }),
+          text,
+          messageId: clientMessageId,
+        });
+    }
   }
 
   private recordSubmittedPrompt(

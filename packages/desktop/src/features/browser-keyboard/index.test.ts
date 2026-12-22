@@ -7,7 +7,36 @@ interface SentMessage {
   payload: unknown;
 }
 
+type MouseListener = (event: { preventDefault(): void }, input: Electron.MouseInputEvent) => void;
+
 class FakeBrowserContents {
+  public historyIndex = 0;
+  public readonly navigationHistory = {
+    canGoBack: () => this.historyIndex > 0,
+    canGoForward: () => this.historyIndex < 2,
+    goBack: () => this.historyIndex--,
+    goForward: () => this.historyIndex++,
+  };
+  private mouseListener: MouseListener | undefined;
+
+  public mouse(type: Electron.MouseInputEvent["type"], button: string): boolean {
+    let prevented = false;
+    this.mouseListener?.(
+      {
+        preventDefault: () => {
+          prevented = true;
+        },
+      },
+      {
+        type,
+        button: button as Electron.MouseInputEvent["button"],
+        x: 0,
+        y: 0,
+      },
+    );
+    return prevented;
+  }
+
   public readonly mainFrame = {
     framesInSubtree: [
       {
@@ -55,10 +84,18 @@ class FakeBrowserContents {
     event: "before-input-event",
     listener: (event: { preventDefault(): void }, input: Electron.Input) => void,
   ): void;
+  public on(event: "before-mouse-event", listener: MouseListener): void;
   public on(
-    event: "did-finish-load" | "dom-ready" | "before-input-event",
-    listener: (() => void) | ((event: { preventDefault(): void }, input: Electron.Input) => void),
+    event: "did-finish-load" | "dom-ready" | "before-input-event" | "before-mouse-event",
+    listener:
+      | MouseListener
+      | (() => void)
+      | ((event: { preventDefault(): void }, input: Electron.Input) => void),
   ): void {
+    if (event === "before-mouse-event") {
+      this.mouseListener = listener as MouseListener;
+      return;
+    }
     if (event === "did-finish-load") {
       this.finishLoadListener = listener as () => void;
       return;
@@ -165,6 +202,32 @@ function createBrowserKeyboard() {
 }
 
 describe("BrowserKeyboard", () => {
+  test.runIf(process.platform === "darwin")(
+    "navigates the guest once per side-button click",
+    () => {
+      const { attach } = createBrowserKeyboard();
+      const host = new FakeBrowserContents(50);
+      const guest = new FakeBrowserContents(51);
+      guest.historyIndex = 2;
+      attach({ browserId: "tab", contents: guest, hostContents: host });
+
+      expect(guest.mouse("mouseDown", "back")).toBe(true);
+      expect(guest.historyIndex).toBe(2);
+      expect(guest.mouse("mouseUp", "back")).toBe(true);
+      expect(guest.historyIndex).toBe(1);
+      expect(guest.mouse("mouseUp", "forward")).toBe(true);
+      expect(guest.historyIndex).toBe(2);
+      expect(guest.mouse("mouseUp", "forward")).toBe(true);
+      expect(guest.historyIndex).toBe(2);
+      expect(guest.mouse("mouseUp", "middle")).toBe(false);
+      expect(host.sent).toEqual([]);
+
+      host.destroy();
+      expect(guest.mouse("mouseUp", "back")).toBe(false);
+      expect(guest.historyIndex).toBe(2);
+    },
+  );
+
   test("forwards a validated guest shortcut to its host", () => {
     const { attach, keyboard } = createBrowserKeyboard();
     const guest = new FakeBrowserContents(51);

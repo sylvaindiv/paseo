@@ -2,6 +2,7 @@ import {
   hasSameServicePreview,
   resolveWorkspaceServicePreview,
 } from "@/utils/workspace-service-preview";
+import { type CometProfile, useCometImport } from "../use-comet-import";
 import { useServicePreviewPartition } from "../service-preview.electron";
 import {
   useCallback,
@@ -25,6 +26,7 @@ import {
   ArrowRight,
   Camera,
   ChevronDown,
+  Cookie,
   Maximize,
   Monitor,
   MousePointer2,
@@ -472,6 +474,69 @@ function ToolbarButton({
       </TooltipContent>
     </Tooltip>
   );
+}
+
+function CometImportButton({
+  color,
+  triggerStyle,
+}: {
+  color: string;
+  triggerStyle: (state: { hovered?: boolean; pressed?: boolean }) => StyleProp<ViewStyle>;
+}) {
+  const { t } = useTranslation();
+  const { busy, run } = useCometImport({ notify: true });
+  const [choices, setChoices] = useState<CometProfile[]>([]);
+  const label = t("settings.general.browserData.importComet");
+  const handleOpenChange = useCallback(
+    async (open: boolean) => {
+      setChoices(open ? ((await run()) ?? []) : []);
+    },
+    [run],
+  );
+
+  const handleProfileSelect = useCallback(
+    async (profileId: string) => {
+      const available = await run(profileId);
+      if (available) setChoices(available);
+    },
+    [run],
+  );
+
+  return (
+    <DropdownMenu open={choices.length > 0} onOpenChange={handleOpenChange} pressDrag={false}>
+      <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
+        <TooltipTrigger asChild disabled={busy}>
+          <DropdownMenuTrigger
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={busy}
+            style={triggerStyle}
+          >
+            <Cookie size={16} color={color} />
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="center" offset={8}>
+          <Text style={styles.toolbarTooltipText}>{label}</Text>
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" scrollable maxHeight={360}>
+        {choices.map((profile) => (
+          <CometProfileMenuItem key={profile.id} profile={profile} onSelect={handleProfileSelect} />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function CometProfileMenuItem({
+  profile,
+  onSelect,
+}: {
+  profile: CometProfile;
+  onSelect: (profileId: string) => void;
+}) {
+  const handleSelect = useCallback(() => onSelect(profile.id), [onSelect, profile.id]);
+  return <DropdownMenuItem onSelect={handleSelect}>{profile.name}</DropdownMenuItem>;
 }
 
 // Lucide icons themed via withUnistyles so their color stays theme-reactive
@@ -1531,6 +1596,12 @@ export function BrowserPane({
             onSelect={handleSelectDeviceSize}
             triggerStyle={baseIconButtonStyle}
           />
+          {isPresented && getDesktopHost()?.platform === "darwin" ? (
+            <CometImportButton
+              color={theme.colors.foregroundMuted}
+              triggerStyle={baseIconButtonStyle}
+            />
+          ) : null}
           <ToolbarButton
             label={t("workspace.browser.controls.openDevTools")}
             onPress={handleOpenDevTools}

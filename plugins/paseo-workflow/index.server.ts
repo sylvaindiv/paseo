@@ -1,3 +1,5 @@
+import { Director, directorSettings } from "./server/director";
+import { directorCommandRpc, directorControlRpc, directorStatusRpc } from "./shared/director";
 import { captureRpc, captureSettings } from "./shared/desktop-capture";
 import { captureRuntime } from "./server/desktop-capture";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -19,6 +21,7 @@ import { runtime, prepareAgent } from "./server/runtime";
 import type { PaseoApi } from "./server/types";
 
 export default function contribute(server: PluginServerContext) {
+  registerDirector(server);
   const settings = server.registerSettings(workflowSettings);
   // COMPAT(workflow-server-settings): added in v0.8.0, remove after 2027-09-13.
   if (!settings) throw new Error("Update the Paseo host to use the plan workflow plugin.");
@@ -150,4 +153,23 @@ export default function contribute(server: PluginServerContext) {
     await workflow(paseo).turnEnded(agent.id, turnId);
   });
   return () => controller?.dispose();
+}
+
+function registerDirector(server: PluginServerContext) {
+  let director: Director | undefined;
+  const getDirector = (paseo: PaseoApi) => (director ??= new Director(paseo, settings));
+  // COMPAT(director-user-message): hosts with older lifecycle catalogs keep the plan workflow.
+  try {
+    server.on("agent.user_message", (event, { paseo }) => getDirector(paseo).message(event));
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unknown lifecycle event: agent.user_message")
+      return;
+    throw error;
+  }
+  const settings = server.registerSettings(directorSettings);
+  server.handle(directorStatusRpc, (input, { paseo }) => getDirector(paseo).status(input));
+  server.handle(directorControlRpc, (input, { paseo }) => getDirector(paseo).control(input));
+  server.handle(directorCommandRpc, (input, { paseo }) => getDirector(paseo).command(input));
+  server.on("agent.archived", ({ agent }, { paseo }) => getDirector(paseo).archived(agent));
+  server.on("agent.turn_ended", async (event, { paseo }) => getDirector(paseo).turn(event));
 }

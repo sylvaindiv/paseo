@@ -147,6 +147,7 @@ export interface MessageInputProps {
   leftContent?: React.ReactNode;
   /** Content to render on the right side before the voice button (e.g., context window meter) */
   beforeVoiceContent?: React.ReactNode;
+  dictationReplacement?: React.ReactNode;
   /** Auxiliary content to render on the right side after the voice button. */
   rightContent?: React.ReactNode;
   hideVoiceButton?: boolean;
@@ -765,6 +766,8 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
 
 function VoiceButtonTooltip({
   visible,
+  replacement,
+  isDictating,
   onVoicePress,
   isDictationStartEnabled,
   voiceButtonAccessibilityLabel,
@@ -776,6 +779,8 @@ function VoiceButtonTooltip({
   dictationToggleKeys,
 }: {
   visible: boolean;
+  replacement: React.ReactNode;
+  isDictating: boolean;
   onVoicePress: () => void;
   isDictationStartEnabled: boolean;
   voiceButtonAccessibilityLabel: string;
@@ -788,6 +793,7 @@ function VoiceButtonTooltip({
 }) {
   const shortcut = isRealtimeVoiceForCurrentAgent ? voiceMuteToggleKeys : dictationToggleKeys;
   if (!visible) return null;
+  if (replacement && !isRealtimeVoiceForCurrentAgent && !isDictating) return replacement;
   return (
     <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
       <TooltipTrigger
@@ -1136,6 +1142,7 @@ interface ResolvedMessageInputProps {
   disabled: boolean;
   leftContent: React.ReactNode;
   beforeVoiceContent: React.ReactNode;
+  dictationReplacement: React.ReactNode;
   rightContent: React.ReactNode;
   showVoiceButton: boolean;
   focusHintAction: "focus-message-input" | null;
@@ -1187,6 +1194,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
     disabled: props.disabled ?? false,
     leftContent: props.leftContent,
     beforeVoiceContent: props.beforeVoiceContent,
+    dictationReplacement: props.dictationReplacement,
     rightContent: props.rightContent,
     showVoiceButton: mode.showVoice && !props.hideVoiceButton,
     focusHintAction: props.hideFocusHint ? null : "focus-message-input",
@@ -1269,6 +1277,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       disabled,
       leftContent,
       beforeVoiceContent,
+      dictationReplacement,
       rightContent,
       showVoiceButton,
       focusHintAction,
@@ -1986,6 +1995,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
               {beforeVoiceContent}
               <VoiceButtonTooltip
                 visible={showVoiceButton}
+                replacement={dictationReplacement}
+                isDictating={isDictating}
                 onVoicePress={handleVoicePress}
                 isDictationStartEnabled={isDictationStartEnabled}
                 voiceButtonAccessibilityLabel={voiceButtonAccessibilityLabel}

@@ -40,6 +40,14 @@ interface BrowserKeyboardGuestContents extends BrowserKeyboardContentsIdentity {
     event: "before-input-event",
     listener: (event: BrowserKeyboardInputEvent, input: Electron.Input) => void,
   ): void;
+  on(
+    event: "before-mouse-event",
+    listener: (event: BrowserKeyboardInputEvent, input: Electron.MouseInputEvent) => void,
+  ): void;
+  readonly navigationHistory: Pick<
+    Electron.NavigationHistory,
+    "canGoBack" | "canGoForward" | "goBack" | "goForward"
+  >;
   once(event: "destroyed", listener: () => void): void;
   reload(): void;
   reloadIgnoringCache(): void;
@@ -124,6 +132,26 @@ export class BrowserKeyboard {
         this.handleGuestInput(guest, currentRegistration, event, keyboardInput);
       }
     });
+
+    if (process.platform === "darwin") {
+      input.contents.on("before-mouse-event", (event, mouse) => {
+        // Electron emits these values even though MouseInputEvent's types omit them.
+        const button: string | undefined = mouse.button;
+        if (
+          (button !== "back" && button !== "forward") ||
+          (mouse.type !== "mouseDown" && mouse.type !== "mouseUp") ||
+          !this.registrationForGuest(webContentsId, guest)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        if (mouse.type !== "mouseUp") return;
+
+        const history = guest.contents.navigationHistory;
+        if (button === "back" && history.canGoBack()) history.goBack();
+        if (button === "forward" && history.canGoForward()) history.goForward();
+      });
+    }
 
     const policy = this.policiesByHostWebContentsId.get(registration.hostWebContentsId);
     if (policy) {

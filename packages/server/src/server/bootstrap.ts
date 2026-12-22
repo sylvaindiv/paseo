@@ -1514,6 +1514,8 @@ export async function createPaseoDaemon(
     emitWorkspaceUpdatesForWorkspaceIds: emitWorkspaceUpdatesExternal,
     workspaceRegistry,
     projectRegistry,
+    directorCommand: (input) =>
+      pluginRuntime.invokePluginRpc("paseo-workflow", "workflow.director.command.request", input),
     readProjectContext:
       process.platform === "darwin"
         ? async (projectId, options) => {

@@ -156,6 +156,7 @@ export interface PaseoToolHostDependencies {
    * Used for cwd/mode inheritance when agents spawn child agents.
    */
   callerAgentId?: string;
+  directorCommand?: (input: Record<string, unknown>) => Promise<unknown>;
   /**
    * Optional resolver for session-bound speak handlers.
    * Used by hidden voice agents to narrate through daemon-managed TTS.
@@ -573,6 +574,16 @@ function resolveTerminalKeyToken(key: string, literal: boolean): string {
   }
 }
 
+const missionDelegationTools = new Set([
+  "create_agent",
+  "send_agent_prompt",
+  "create_schedule",
+  "update_schedule",
+  "resume_schedule",
+  "run_schedule_once",
+  "director_missions",
+]);
+
 export function createPaseoToolCatalog(options: PaseoToolHostDependencies): PaseoToolCatalog {
   const {
     agentManager,
@@ -611,6 +622,12 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tool handlers are schema-validated at registration boundaries.
     handler: (input: any, context: PaseoToolExecutionContext) => Promise<PaseoToolResult>,
   ) => {
+    if (
+      callerAgentId &&
+      agentManager.getAgent(callerAgentId)?.labels["paseo.director.mission"] &&
+      missionDelegationTools.has(name)
+    )
+      return;
     if (
       (callerAgentId && agentManager.getAgent(callerAgentId)?.config.writePolicy === "read_only") ||
       !isPaseoToolEnabled(options.paseoToolPolicy, name)
@@ -2273,6 +2290,47 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
     );
   }
   registerProjectContextTool();
+
+  function registerDirectorTool() {
+    const command = options.directorCommand;
+    if (!callerAgentId || !command) return;
+    registerTool(
+      "director_missions",
+      {
+        description:
+          "Manage missions for the current conversation in Director mode. Use profiles to discover configured model profiles. Propose mission briefs, use launch with the returned ID for an individual mission, use status to read reports, retry with a correction in the existing conversation, and stop to cancel a running mission or withdraw a waiting mission. Parallel groups and additional Astra missions require the user's explicit approval in the app.",
+        inputSchema: {
+          action: z.enum(["profiles", "propose", "status", "launch", "retry", "stop"]),
+          missionId: z.uuid().optional(),
+          correction: z.string().optional(),
+          missions: z
+            .array(
+              z.object({
+                title: z.string(),
+                profileId: z.string(),
+                objective: z.string(),
+                files: z.array(z.string()),
+                constraints: z.string(),
+                acceptance: z.string(),
+              }),
+            )
+            .optional(),
+        },
+      },
+      async (input) => {
+        const caller = resolveCallerAgent();
+        if (!caller?.workspaceId) throw new Error("Director mode requires a workspace.");
+        const result = await command({
+          ...input,
+          agentId: callerAgentId,
+          workspaceId: caller.workspaceId,
+        });
+        return { content: [], structuredContent: ensureValidJson(result) };
+      },
+    );
+  }
+
+  registerDirectorTool();
 
   if (callerAgentId && options.paseoHome && options.workspaceRegistry) {
     const resolveTodosWorkspace = async () => {

@@ -409,6 +409,7 @@ export interface PaseoAgentHandle {
    * rejecting.
    */
   commands(options?: PaseoAgentCommandsOptions): Promise<PaseoAgentCommandsResult>;
+  cancel(): Promise<void>;
   archive(): Promise<{ archivedAt: string }>;
   hibernate(): Promise<boolean>;
   detach(): Promise<void>;
@@ -1041,6 +1042,7 @@ function createAgentHandleFactory(
         }
         return result;
       },
+      cancel: () => daemonClient.cancelAgent(id),
       hibernate: async () => (await daemonClient.hibernateAgent(id)).released,
       detach: async () => {
         await daemonClient.detachAgent(id);

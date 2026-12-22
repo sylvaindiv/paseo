@@ -1,3 +1,4 @@
+import { DirectorMissions, DirectorToggle, useDirector } from "./director";
 import { useLocalUpdateBlocker } from "@/desktop/use-local-update-blocker";
 import type { ComposerTextSource } from "./text-source";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -1468,6 +1469,20 @@ function ComposerContentImpl({
     hasPendingPermission,
   );
   const hasAgent = agentState.status !== null;
+  const director = useDirector(
+    serverId,
+    workspaceId,
+    agentId,
+    hasAgent && inputMode === "chat" && !readOnly,
+  );
+
+  const directorToggle = useMemo(
+    () =>
+      director && !director.data.managed && !hideVoiceButton ? (
+        <DirectorToggle director={director} />
+      ) : null,
+    [director, hideVoiceButton],
+  );
   const isPlanning =
     inputMode === "chat" &&
     (agentControls
@@ -2241,6 +2256,9 @@ function ComposerContentImpl({
           <View style={styles.inputAreaContent}>
             {queueList}
             {sendErrorNode}
+            {director ? (
+              <DirectorMissions key={agentId} director={director} serverId={serverId} />
+            ) : null}
 
             <View ref={messageInputContainerRef} style={styles.messageInputContainer}>
               <ComposerAutocompleteBinding
@@ -2290,6 +2308,7 @@ function ComposerContentImpl({
                   beforeVoiceContent={beforeVoiceContent}
                   rightContent={toolbarEnd}
                   hideVoiceButton={hideVoiceButton}
+                  dictationReplacement={directorToggle}
                   hideFocusHint={hideFocusHint}
                   activeActionContent={activeActionContent}
                   voiceServerId={serverId}

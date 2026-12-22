@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import { profiles } from "../shared/profiles";
+import { z } from "zod";
+import { Director } from "./director";
 import { prepareAgent, runtime } from "./runtime";
 import * as executionRouting from "./execution-routing";
 import * as vibeIsland from "./vibe-island";
@@ -439,4 +441,242 @@ test("a failed source lookup cannot fail a launched handoff", async () => {
   } finally {
     warn.mockRestore();
   }
+});
+
+function directorFixture() {
+  const snapshot = {
+    id: "director",
+    workspaceId: "workspace",
+    cwd: "/fixture",
+    provider: "codex",
+    labels: {} as Record<string, string>,
+    status: "idle",
+    activeTurn: null as object | null,
+    pendingPermissions: [],
+    lastUsage: { inputTokens: 10, outputTokens: 5 },
+  };
+  const agents = new Map([[snapshot.id, snapshot]]);
+  const create = vi.fn(async (input: { agentId: string; labels: Record<string, string> }) => {
+    agents.set(input.agentId, { ...snapshot, id: input.agentId, labels: input.labels });
+    return { id: input.agentId };
+  });
+  const send = vi.fn(async (agentId: string, _prompt: string, _options: { messageId: string }) => {
+    if (agentId !== snapshot.id) agents.get(agentId)!.activeTurn = {};
+  });
+  const cancel = vi.fn(async (id: string) => {
+    agents.get(id)!.activeTurn = null;
+  });
+  const api = {
+    agents: {
+      ref: (id: string) => ({
+        refresh: async () => ({ agent: agents.get(id) }),
+        send: (prompt: string, options: { messageId: string }) => send(id, prompt, options),
+        cancel: () => cancel(id),
+      }),
+    },
+    workspaces: { ref: () => ({ agents: { create } }) },
+    config: {
+      get: async () => ({
+        config: {
+          agentProfiles: [
+            {
+              id: "luna",
+              name: "Luna Low",
+              provider: "codex",
+              model: "fixture-luna",
+              thinkingOptionId: "low",
+            },
+            {
+              id: "sol",
+              name: "Sol Medium",
+              provider: "codex",
+              model: "fixture-sol",
+              thinkingOptionId: "medium",
+            },
+            {
+              id: "astra",
+              name: "Astra",
+              provider: "codex",
+              model: "fixture-astra",
+              thinkingOptionId: "high",
+            },
+          ],
+        },
+      }),
+    },
+    providers: {
+      listModels: async () => ({
+        models: [
+          { id: "fixture-luna", thinkingOptions: [{ id: "low" }] },
+          { id: "fixture-sol", thinkingOptions: [{ id: "medium" }] },
+          { id: "fixture-astra", thinkingOptions: [{ id: "high" }] },
+        ],
+      }),
+    },
+  };
+  let values = { directors: {} };
+  let revision = 0;
+  const settings = {
+    read: async () => ({
+      status: "valid",
+      revision: String(revision),
+      values: structuredClone(values),
+    }),
+    write: async (next: typeof values, expected: string) => {
+      expect(expected).toBe(String(revision));
+      z.json().parse(next);
+      values = structuredClone(next);
+      revision++;
+    },
+  };
+  const fresh = () =>
+    new Director(
+      api as unknown as ConstructorParameters<typeof Director>[0],
+      settings as unknown as ConstructorParameters<typeof Director>[1],
+    );
+  const director = fresh();
+  const context = { workspaceId: "workspace", agentId: snapshot.id };
+  const mission = (profileId: string, file: string) => ({
+    title: `Vérifier ${file}`,
+    objective: "Lire le contenu",
+    files: [file],
+    acceptance: "Résumer le résultat",
+    constraints: "Préserver le dossier",
+    profileId,
+  });
+  const hookAgent = (id: string) => ({ ...agents.get(id)!, parentAgentId: null, title: null });
+  const finish = async (id: string) => {
+    const sent = send.mock.calls.findLast(([agentId]) => agentId === id)!;
+    agents.get(id)!.activeTurn = null;
+    await director.turn({
+      agent: hookAgent(id),
+      outcome: { kind: "completed" },
+      turnId: "finished",
+      timeline: [
+        { type: "user_message", text: sent[1], clientMessageId: sent[2].messageId },
+        { type: "assistant_message", text: "Contrôle effectué." },
+      ],
+    });
+  };
+  return { fresh, director, context, mission, agents, create, send, cancel, hookAgent, finish };
+}
+
+test("Director dispatches independent serial missions, then corrects in the original conversation", async () => {
+  const { director, context, mission, create, send, finish } = directorFixture();
+  const launch = async (profile: string, file: string) => {
+    await director.command({ ...context, action: "propose", missions: [mission(profile, file)] });
+    const waiting = (await director.status(context)).missions.find(
+      (entry) => entry.state === "waiting",
+    )!;
+    await director.command({ ...context, action: "launch", missionId: waiting.id });
+    await finish(waiting.id);
+    return waiting.id;
+  };
+  await expect(director.command({ ...context, action: "status" })).rejects.toThrow("Active");
+  await director.control({ ...context, action: "enable" });
+  await launch("luna", "a.txt");
+  const sol = await launch("sol", "b.txt");
+  await director.command({
+    ...context,
+    action: "retry",
+    missionId: sol,
+    correction: "Relis le résultat.",
+  });
+  await finish(sol);
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0][0]).toMatchObject({
+    autoArchive: false,
+    labels: { "paseo.director.id": context.agentId },
+  });
+  expect(create.mock.calls[0][0]).not.toHaveProperty("parent");
+  expect(
+    send.mock.calls.filter(
+      ([id, prompt]) => id === context.agentId && prompt.includes("Contrôle effectué."),
+    ),
+  ).toHaveLength(3);
+  expect(await director.command({ ...context, action: "status" })).toMatchObject({
+    missions: [{ state: "done", usage: { inputTokens: 10 } }, { state: "done" }],
+  });
+});
+
+test("Director checks approval server-side and deduplicates concurrent approval", async () => {
+  const { director, context, mission, create } = directorFixture();
+  await director.control({ ...context, action: "enable" });
+  await expect(
+    director.command({
+      ...context,
+      action: "propose",
+      missions: [mission("luna", "src"), mission("sol", "src/file")],
+    }),
+  ).rejects.toThrow("distincts");
+  await director.command({ ...context, action: "propose", missions: [mission("astra", "review")] });
+  const single = (await director.status(context)).groups[0]!;
+  await expect(
+    director.command({ ...context, action: "launch", missionId: single.missions[0] }),
+  ).rejects.toThrow("accord");
+  await director.control({ ...context, action: "reject", groupId: single.id });
+  await director.control({ ...context, action: "accept", groupId: single.id });
+  expect(create).not.toHaveBeenCalled();
+  await director.command({
+    ...context,
+    action: "propose",
+    missions: [mission("luna", "a"), mission("sol", "b")],
+  });
+  const group = (await director.status(context)).groups[1]!;
+  await Promise.all([
+    director.control({ ...context, action: "accept", groupId: group.id }),
+    director.control({ ...context, action: "accept", groupId: group.id }),
+  ]);
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+test("Director handles intervention, suspension and restart without replaying a mission", async () => {
+  const { director, fresh, context, mission, create, agents, send, hookAgent } = directorFixture();
+  await director.message({ agent: hookAgent(context.agentId), text: "Pilote ce projet." });
+  expect(await director.status(context)).toMatchObject({ suggested: true, enabled: false });
+  await director.control({ ...context, action: "enable" });
+  await director.command({ ...context, action: "propose", missions: [mission("sol", "a")] });
+  const id = (await director.status(context)).missions[0]!.id;
+  await director.command({ ...context, action: "launch", missionId: id });
+  await director.status({ ...context, agentId: id });
+  expect((await director.status(context)).missions[0]!.state).toBe("running");
+  await director.message({ agent: hookAgent(id), text: "Je prends la suite.", messageId: "user" });
+  expect((await director.status(context)).missions[0]!.state).toBe("manual");
+  agents.get(id)!.activeTurn = null;
+  await director.control({ ...context, agentId: id, action: "resume" });
+  await director.command({
+    ...context,
+    action: "retry",
+    missionId: id,
+    correction: "Vérifie encore.",
+  });
+  agents.get(id)!.activeTurn = null;
+  const restarted = fresh();
+  expect((await restarted.status(context)).missions[0]!.state).toBe("attention");
+  expect(create).toHaveBeenCalledOnce();
+  expect(send.mock.calls.filter(([agentId]) => agentId === id)).toHaveLength(2);
+  await restarted.archived(hookAgent(context.agentId));
+  expect(await restarted.status(context)).toMatchObject({
+    enabled: false,
+    missions: [{ agentId: id }],
+  });
+});
+
+test("Director cancels its own active mission and invalidates withdrawn group approval", async () => {
+  const { director, context, mission, cancel, create } = directorFixture();
+  await director.control({ ...context, action: "enable" });
+  await director.command({ ...context, action: "propose", missions: [mission("luna", "a")] });
+  const launched = (await director.status(context)).missions[0]!;
+  await director.command({ ...context, action: "launch", missionId: launched.id });
+  await director.command({ ...context, action: "stop", missionId: launched.id });
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(launched.id);
+  await director.command({
+    ...context,
+    action: "propose",
+    missions: [mission("luna", "a"), mission("sol", "b")],
+  });
+  const group = (await director.status(context)).groups[0]!;
+  await director.command({ ...context, action: "stop", missionId: group.missions[0] });
+  await director.control({ ...context, action: "accept", groupId: group.id });
+  expect(create).toHaveBeenCalledOnce();
 });
