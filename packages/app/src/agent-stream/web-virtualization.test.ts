@@ -192,6 +192,24 @@ describe("estimateStreamItemHeight", () => {
     ).toBe(464);
   });
 
+  it("reserves gallery height by wrapped rows and the viewport height cap", () => {
+    const source = "https://example.com/phone.png";
+    setAssistantImageMetadata({ source }, { width: 240, height: 400 });
+    const item: StreamItem = {
+      kind: "assistant_message",
+      id: "gallery",
+      text: "",
+      timestamp: createTimestamp(2),
+      gallery: Array.from({ length: 7 }, (_, index) => ({ index, source, caption: "Preview" })),
+    };
+    const estimate = (viewportWidth: number, viewportHeight: number) =>
+      estimateStreamItemHeight({ item, contentMaxWidth: 608, viewportWidth, viewportHeight });
+
+    expect(estimate(1200, 900)).toBe(1018);
+    expect(estimate(390, 900)).toBe(3531);
+    expect(estimate(1200, 500)).toBe(784);
+  });
+
   it("uses cached assistant image metadata when available", () => {
     clearAssistantImageMetadataCache();
     setAssistantImageMetadata(

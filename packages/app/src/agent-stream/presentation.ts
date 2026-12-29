@@ -1,7 +1,7 @@
 import type { AssistantMessageItem, StreamItem, UserMessageItem } from "@/types/stream";
 import type { TimelineItemTransform } from "@/plugins/timeline/model";
 import { projectPluginTimelineItems } from "@/plugins/timeline/projection";
-import { splitMarkdownBlocks } from "@/utils/split-markdown-blocks";
+import { splitAssistantDisplayBlocks } from "@/utils/assistant-gallery";
 import {
   prepareToolCallHistory,
   projectToolCallDetailLevel,
@@ -99,16 +99,21 @@ export function createStreamPresentation() {
     let prefix: AssistantMessageItem[] = [];
     let growingText = item.text;
     if (isAppend) {
-      prefix = previous.slice(0, -1);
+      // A trailing fragment may become the next image or caption of the gallery above it.
+      const reparseCount = previous.at(-2)?.gallery ? 2 : 1;
+      prefix = previous.slice(0, -reparseCount);
       growingText =
-        previous[previous.length - 1]!.text + item.text.slice(previousSource.text.length);
+        previous
+          .slice(-reparseCount)
+          .map((block) => block.text)
+          .join("\n\n") + item.text.slice(previousSource.text.length);
     }
-    const parsed = splitMarkdownBlocks(growingText);
+    const parsed = splitAssistantDisplayBlocks(growingText);
     // Whitespace-only text has no block, and a message still owns exactly one row.
-    const textBlocks = parsed.length > 0 || prefix.length > 0 ? parsed : [""];
+    const textBlocks = parsed.length > 0 || prefix.length > 0 ? parsed : [{ text: "" }];
 
     const blocks = [...prefix];
-    for (const [offset, text] of textBlocks.entries()) {
+    for (const [offset, { text, gallery }] of textBlocks.entries()) {
       const index = prefix.length + offset;
       let blockText = text;
       if (offset === textBlocks.length - 1) {
@@ -129,6 +134,7 @@ export function createStreamPresentation() {
         blockGroupId: item.id,
         blockIndex: index,
         text: blockText,
+        gallery,
       });
     }
     blocksBySource.set(item, blocks);

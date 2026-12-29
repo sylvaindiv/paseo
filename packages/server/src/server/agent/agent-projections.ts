@@ -138,6 +138,7 @@ export function toAgentPayload(
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     status: agent.lifecycle,
+    ...(agent.heavyWorkWait ? { heavyWorkWait: agent.heavyWorkWait } : {}),
     activeTurn: agent.activeTurnId
       ? {
           turnId: agent.activeTurnId,

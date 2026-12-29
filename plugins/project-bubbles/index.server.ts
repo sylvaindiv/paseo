@@ -8,7 +8,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePlacement, type PlacementInput } from "./server/placement.js";
-import { command, reportTabs, setCloseShortcut } from "./shared/contracts.js";
+import {
+  command,
+  readWorkspaceDisplay,
+  reportTabs,
+  setCloseShortcut,
+  type WorkspaceDisplay,
+} from "./shared/contracts.js";
 import {
   activityProject,
   addFinishedReplyPreviews,
@@ -51,6 +57,7 @@ export default function contribute(server: PluginServerContext) {
   let connected = false;
   let serverId: string | null = null;
   let tabIds: SidebarIds | null = null;
+  let workspaceDisplay: WorkspaceDisplay | null = null;
   let workspaceIds: SidebarIds | null = null;
   let projects: BubbleProject[] = [];
   let openableAgentIds = new Set<string>();
@@ -349,15 +356,20 @@ export default function contribute(server: PluginServerContext) {
       })),
     };
   });
-  server.handle(reportTabs, ({ serverId: source, ids, workspaceIds: visible, recent }) => {
-    if (source === serverId) {
-      const now = Date.now();
-      tabIds = rememberSidebarIds(tabIds, ids, now);
-      workspaceIds = rememberSidebarIds(workspaceIds, visible, now, 6_000);
-      if (recent?.length) recentAgentIds = recent;
-    }
-    return {};
-  });
+  server.handle(readWorkspaceDisplay, () => workspaceDisplay);
+  server.handle(
+    reportTabs,
+    ({ serverId: source, ids, workspaceIds: visible, recent, workspaceDisplay: display }) => {
+      if (source === serverId) {
+        const now = Date.now();
+        tabIds = rememberSidebarIds(tabIds, ids, now);
+        workspaceIds = rememberSidebarIds(workspaceIds, visible, now, 6_000);
+        if (recent?.length) recentAgentIds = recent;
+        if (display) workspaceDisplay = display;
+      }
+      return {};
+    },
+  );
 
   if (supported) {
     startWindow();

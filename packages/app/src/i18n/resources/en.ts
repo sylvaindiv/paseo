@@ -327,6 +327,12 @@ export const en = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "Waiting · Another operation is running",
+      cpu: "Waiting · Processor is busy",
+      memory: "Waiting · Low available memory",
+      swap: "Waiting · Memory use on disk is rising",
+    },
     states: {
       notFound: "Agent not found",
       failedToLoad: "Failed to load agent",
@@ -849,6 +855,14 @@ export const en = {
       },
     },
     scripts: {
+      sleep: {
+        active: "Active",
+        sleeping: "Sleeping",
+        starting: "Starting…",
+        stopped: "Stopped",
+        alwaysActive: "Always active",
+        saveFailed: "Could not save this option.",
+      },
       title: "Scripts",
       actions: {
         play: "Play",

@@ -1,7 +1,8 @@
-export async function waitForMetro(url, timeoutMs = 60_000) {
+export async function waitForMetro(url, timeoutMs = 60_000, signal) {
   const statusUrl = new URL("/status", url);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     try {
       const response = await fetch(statusUrl, { signal: AbortSignal.timeout(1_000) });
       const body = (await response.text()).trim();

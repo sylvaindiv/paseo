@@ -51,6 +51,11 @@ export interface WorkspaceScriptsService {
   ): WorkspaceScriptsPayload;
   emitStatusUpdate(workspaceId: string, workspaceDirectory: string): Promise<void>;
   list(workspaceId: string): Promise<WorkspaceScriptPayload[]>;
+  setAlwaysActive(input: {
+    workspaceId: string;
+    scriptName: string;
+    alwaysActive: boolean;
+  }): Promise<WorkspaceScriptPayload>;
   launch(input: { workspaceId: string; scriptName: string }): Promise<WorkspaceScriptPayload>;
   stop(input: { workspaceId: string; scriptName: string }): Promise<WorkspaceScriptPayload>;
   readConfiguration(
@@ -225,6 +230,13 @@ export function createWorkspaceScriptsService(deps: {
     const workspace = await getWorkspace(input.workspaceId);
     await assertAutomationAllowed(workspace.workspaceId);
     const project = await projectRegistry.get(workspace.projectId);
+    const preview = available.runtimeStore.getPreview(input);
+    if (preview) {
+      await preview.wake();
+      const terminalId = available.runtimeStore.get(input)?.terminalId;
+      if (!terminalId) throw new Error("Le serveur n’a pas démarré.");
+      return { workspace, project, terminalId };
+    }
     const gitMetadata = resolveGitMetadata(workspace, project);
     const result = await spawnWorkspaceScript({
       repoRoot: workspace.cwd,
@@ -239,6 +251,7 @@ export function createWorkspaceScriptsService(deps: {
       runtimeStore: available.runtimeStore,
       terminalManager: available.terminalManager,
       globalServicePorts,
+      assertPreviewAllowed: () => assertAutomationAllowed(workspace.workspaceId),
       logger,
       onLifecycleChanged: () => {
         void emitStatusUpdate(workspace.workspaceId, workspace.cwd);
@@ -273,12 +286,14 @@ export function createWorkspaceScriptsService(deps: {
     if (!runtime || runtime.lifecycle !== "running") {
       throw new Error(`Script '${input.scriptName}' is not running`);
     }
-    if (!available.terminalManager.getTerminal(runtime.terminalId)) {
+    const preview = available.runtimeStore.getPreview(input);
+    if (!preview && !available.terminalManager.getTerminal(runtime.terminalId)) {
       throw new Error(`Terminal for script '${input.scriptName}' is no longer available`);
     }
 
     // The launcher's terminal exit listener owns route removal and runtime state updates.
-    await available.terminalManager.killTerminalAndWait(runtime.terminalId);
+    if (preview) await available.runtimeStore.removePreview(input);
+    else await available.terminalManager.killTerminalAndWait(runtime.terminalId);
 
     const script = buildSnapshot(workspace, project).find(
       (entry) => entry.scriptName === input.scriptName,
@@ -323,7 +338,27 @@ export function createWorkspaceScriptsService(deps: {
     }
   }
 
+  async function setAlwaysActive(input: {
+    workspaceId: string;
+    scriptName: string;
+    alwaysActive: boolean;
+  }) {
+    const available = requireAvailable();
+    const workspace = await getWorkspace(input.workspaceId);
+    await assertAutomationAllowed(workspace.workspaceId);
+    const project = await projectRegistry.get(workspace.projectId);
+    const current = buildSnapshot(workspace, project).find(
+      (script) => script.scriptName === input.scriptName,
+    );
+    if (current?.alwaysActive === undefined)
+      throw new Error("Option indisponible pour ce serveur.");
+    await available.runtimeStore.setAlwaysActive(input, input.alwaysActive);
+    void emitStatusUpdate(workspace.workspaceId, workspace.cwd);
+    return { ...current, alwaysActive: input.alwaysActive };
+  }
+
   return {
+    setAlwaysActive,
     buildSnapshot,
     emitStatusUpdate,
     list,

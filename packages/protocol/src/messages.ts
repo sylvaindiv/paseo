@@ -847,6 +847,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   updatedAt: z.string(),
   lastUserMessageAt: z.string().nullable(),
   status: AgentStatusSchema,
+  heavyWorkWait: z.enum(["busy", "cpu", "memory", "swap"]).optional(),
   activeTurn: AgentActiveTurnPayloadSchema.nullable().optional(),
   // COMPAT(completed-turn-snapshot): added in v0.8.0, remove after 2027-09-13. Absent is not completion evidence.
   lastCompletedTurnId: z.string().optional(),
@@ -3244,6 +3245,14 @@ export const WorkspaceScriptStopRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const WorkspaceScriptAlwaysActiveRequestSchema = z.object({
+  type: z.literal("workspace.script.always-active.request"),
+  workspaceId: z.string(),
+  scriptName: z.string(),
+  alwaysActive: z.boolean(),
+  requestId: z.string(),
+});
+
 export const WorkspaceScriptsConfigurationReadRequestSchema = z.object({
   type: z.literal("workspace.scripts.configuration.read.request"),
   workspaceId: z.string(),
@@ -3669,6 +3678,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceScriptListRequestSchema,
   WorkspaceScriptStartRequestSchema,
   WorkspaceScriptStopRequestSchema,
+  WorkspaceScriptAlwaysActiveRequestSchema,
   WorkspaceScriptsConfigurationReadRequestSchema,
   WorkspaceScriptsConfigurationWriteRequestSchema,
   SubscribeTerminalRequestSchema,
@@ -4060,6 +4070,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceScriptManagement: z.boolean().optional(),
         // COMPAT(workspaceScriptConfiguration): added in v0.8.0, remove gate after 2027-04-03.
         workspaceScriptConfiguration: z.boolean().optional(),
+        workspacePreviewSleep: z.boolean().optional(),
         // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
         projectCustomIcon: z.boolean().optional(),
         // COMPAT(projectEmojiIcon): added in v0.8.1, remove after 2027-03-14.
@@ -4282,6 +4293,8 @@ export const WorkspaceScriptPayloadSchema = z.object({
   publicProxyUrl: z.string().nullable().optional(),
   proxyUrl: z.string().nullable().optional().default(null),
   lifecycle: WorkspaceScriptLifecycleSchema,
+  previewState: z.enum(["active", "sleeping", "starting", "stopped"]).optional(),
+  alwaysActive: z.boolean().optional(),
   health: WorkspaceScriptHealthSchema.nullable(),
   exitCode: z.number().nullable().optional().default(null),
   terminalId: z.string().nullable().optional().default(null),
@@ -4893,6 +4906,11 @@ export const WorkspaceScriptListResponseMessageSchema = z.object({
 
 export const WorkspaceScriptStartResponseMessageSchema = z.object({
   type: z.literal("workspace.script.start.response"),
+  payload: WorkspaceScriptOperationPayloadSchema,
+});
+
+export const WorkspaceScriptAlwaysActiveResponseMessageSchema = z.object({
+  type: z.literal("workspace.script.always-active.response"),
   payload: WorkspaceScriptOperationPayloadSchema,
 });
 
@@ -7330,6 +7348,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceScriptListResponseMessageSchema,
   WorkspaceScriptStartResponseMessageSchema,
   WorkspaceScriptStopResponseMessageSchema,
+  WorkspaceScriptAlwaysActiveResponseMessageSchema,
   WorkspaceScriptConfigurationReadResultSchema,
   WorkspaceScriptConfigurationWriteResultSchema,
   LegacyListAvailableEditorsResponseMessageSchema,

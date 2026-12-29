@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { allocateMetroPort, createDevMetroProxy } from "./dev-metro-proxy.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -46,6 +49,7 @@ const devBuildLabel =
 const children = new Map();
 let stopping = false;
 let exitCode = 0;
+let metroProxy;
 
 function prefixStream(name, stream, target) {
   let buffered = "";
@@ -86,12 +90,17 @@ function spawnChild(name, command, args, options = {}) {
 
   child.on("error", (error) => {
     console.error(`[${name}] failed to start: ${error.message}`);
+    if (name === "metro") return;
     exitCode = 1;
     stopAll("SIGTERM");
   });
 
-  child.on("exit", (code, signal) => {
+  child.on("close", (code, signal) => {
     children.delete(name);
+    if (name === "metro") {
+      metroProxy?.offline();
+      return;
+    }
     if (!stopping) {
       if (code !== 0) {
         exitCode = code ?? 1;
@@ -122,6 +131,7 @@ function stopAll(signal) {
   }
 
   stopping = true;
+  metroProxy?.close();
   for (const child of children.values()) {
     killChild(child, signal);
   }
@@ -143,22 +153,65 @@ function stopAll(signal) {
 
 registerDevRunnerShutdownSignals({ signalSource: process, stop: stopAll });
 
-spawnChild("metro", "npx", ["expo", "start", "--port", String(expoPort)], {
-  cwd: appDir,
-  detached: true,
-  env: {
-    ...process.env,
-    ...colorEnv,
-    BROWSER: "none",
-    APP_VARIANT: "development",
-    EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL: devBuildLabel,
-    EXPO_PUBLIC_PASEO_DEV_MODE: devMode ?? "",
-    PASEO_WEB_PLATFORM: "electron",
-  },
-});
+async function stopMetro() {
+  const child = children.get("metro");
+  if (!child) return;
+  const closed = once(child.process, "close");
+  const force = setTimeout(() => killChild(child, "SIGKILL"), 2_500);
+  killChild(child, "SIGTERM");
+  try {
+    await closed;
+  } finally {
+    clearTimeout(force);
+  }
+}
 
+const metroToken = randomUUID();
 try {
-  await waitForMetro(expoDevUrl);
+  metroProxy = await createDevMetroProxy({
+    port: expoPort,
+    token: metroToken,
+    stop: stopMetro,
+    idleMs:
+      devMode === "test" && Number(process.env.PASEO_DEV_TEST_METRO_IDLE_MS) > 0
+        ? Number(process.env.PASEO_DEV_TEST_METRO_IDLE_MS)
+        : undefined,
+    async start() {
+      const metroPort = await allocateMetroPort();
+      const child = spawnChild(
+        "metro",
+        "npx",
+        ["expo", "start", "--localhost", "--port", String(metroPort)],
+        {
+          cwd: appDir,
+          detached: true,
+          env: {
+            ...process.env,
+            ...colorEnv,
+            BROWSER: "none",
+            APP_VARIANT: "development",
+            EXPO_PACKAGER_PROXY_URL: expoDevUrl,
+            EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL: devBuildLabel,
+            EXPO_PUBLIC_PASEO_DEV_MODE: devMode ?? "",
+            PASEO_WEB_PLATFORM: "electron",
+          },
+        },
+      );
+      const startup = new AbortController();
+      const onClose = () => startup.abort(new Error("Metro s’est arrêté."));
+      child.once("close", onClose);
+      try {
+        await waitForMetro(`http://127.0.0.1:${metroPort}`, 60_000, startup.signal);
+        return metroPort;
+      } catch (error) {
+        await stopMetro();
+        throw error;
+      } finally {
+        child.off("close", onClose);
+      }
+    },
+  });
+  await metroProxy.wake();
 } catch (error) {
   console.error(`[dev] ${error.message}`);
   exitCode = 1;
@@ -171,7 +224,7 @@ if (!stopping) {
     electron,
     [...electronArgs, desktopDir],
     createElectronSpawnOptions({
-      env: process.env,
+      env: { ...process.env, PASEO_DEV_METRO_ACTIVITY_TOKEN: metroToken },
       colorEnv,
       expoDevUrl,
       devBuildLabel,

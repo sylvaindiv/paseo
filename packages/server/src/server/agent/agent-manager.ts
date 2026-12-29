@@ -1,5 +1,7 @@
 import type { NotificationSound } from "@getpaseo/protocol/notification-sounds";
 import { AgentLaunchPressure, type MacMemoryPressure } from "./agent-launch-pressure.js";
+import { HeavyWorkEnvironment } from "./heavy-work/environment.js";
+import type { WorkWaitReason } from "./heavy-work/pressure.js";
 import type { ResourceMemorySample } from "../resource-retention.js";
 import { DaemonBusyError } from "../lifecycle-reasons.js";
 import { closeAgentBrowser } from "../agent-browser.js";
@@ -379,6 +381,7 @@ export interface AgentManagerOptions {
   durableTimelineStore?: AgentTimelineStore;
   terminalManager?: TerminalManager | null;
   readMemoryPressure?: () => Promise<MacMemoryPressure | null>;
+  regulateHeavyWork?: boolean;
   mcpBaseUrl?: string;
   mcpAuthToken?: string;
   paseoToolsEnabled?: boolean;
@@ -475,6 +478,7 @@ interface ManagedAgentBase {
   capabilities: AgentCapabilityFlags;
   config: AgentSessionConfig;
   runtimeInfo?: AgentRuntimeInfo;
+  heavyWorkWait?: WorkWaitReason;
   createdAt: Date;
   updatedAt: Date;
   availableModes: AgentMode[];
@@ -1052,6 +1056,7 @@ export class AgentManager {
 
   private readonly paseoHome?: string;
   private readonly launchPressure?: AgentLaunchPressure;
+  private readonly heavyWork?: HeavyWorkEnvironment;
   private readonly admittedCreations = new Set<string>();
   private readonly terminalManager?: TerminalManager | null;
 
@@ -1086,6 +1091,7 @@ export class AgentManager {
   constructor(options: AgentManagerOptions) {
     this.paseoHome = options.paseoHome;
     this.terminalManager = options.terminalManager;
+    this.heavyWork = this.startHeavyWork(options);
     if (options.readMemoryPressure) {
       this.launchPressure = new AgentLaunchPressure(
         options.readMemoryPressure,
@@ -1228,6 +1234,30 @@ export class AgentManager {
   prepareForShutdown(): void {
     this.acceptingAgentRegistrations = false;
     this.launchPressure?.stop();
+  }
+
+  private startHeavyWork(options: AgentManagerOptions): HeavyWorkEnvironment | undefined {
+    if (!options.regulateHeavyWork || process.platform !== "darwin") return;
+    try {
+      return new HeavyWorkEnvironment((id, reason) => {
+        const agent = this.agents.get(id);
+        if (!agent || agent.heavyWorkWait === reason) return;
+        agent.heavyWorkWait = reason;
+        this.dispatch({ type: "agent_state", agent: { ...agent } });
+      });
+    } catch (error) {
+      options.logger.warn({ err: error }, "Heavy work regulation unavailable");
+    }
+  }
+
+  private heavyWorkLaunchEnv(agentId: string, provider: string, purpose?: string) {
+    // A shared OpenCode server cannot use one agent's PATH and ownership for another.
+    if (provider === "opencode" || purpose === "history") return;
+    return this.heavyWork?.forAgent(agentId);
+  }
+
+  stopHeavyWork(): void {
+    this.heavyWork?.stop();
   }
 
   setPaseoToolsEnabled(enabled: boolean): void {
@@ -6436,6 +6466,7 @@ export class AgentManager {
           { kind: "agent", id: agentId },
           this.paseoHome,
         ),
+        ...this.heavyWorkLaunchEnv(agentId, client.provider, opening?.purpose),
         PASEO_AGENT_ID: agentId,
         PASEO_AGENT_CWD: cwd,
         ...(opening?.labels?.["projets.coach"] !== undefined

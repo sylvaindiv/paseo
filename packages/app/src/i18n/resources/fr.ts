@@ -335,6 +335,12 @@ export const fr: TranslationResources = {
     foldedMessages_other: "{{count}} messages",
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "En attente · Une autre opération est en cours",
+      cpu: "En attente · Le Mac est très sollicité",
+      memory: "En attente · Mémoire sous pression",
+      swap: "En attente · Le Mac utilise plus de mémoire sur le disque",
+    },
     states: {
       notFound: "Agent introuvable",
       failedToLoad: "Échec du chargement de l’agent",
@@ -862,6 +868,14 @@ export const fr: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "Actif",
+        sleeping: "En veille",
+        starting: "Démarrage…",
+        stopped: "Arrêté",
+        alwaysActive: "Toujours actif",
+        saveFailed: "Impossible d’enregistrer cette option.",
+      },
       title: "Scripts",
       actions: {
         chooseUrl: "Choisir l’URL",

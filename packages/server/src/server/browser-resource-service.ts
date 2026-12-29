@@ -5,6 +5,7 @@ import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { browserResourceBinary } from "./browser-resource-binary.js";
 import { z } from "zod";
 import type { Logger } from "pino";
 import type { AgentManager } from "./agent/agent-manager.js";
@@ -29,18 +30,6 @@ const eventSchema = z.object({
 });
 
 const directory = join(homedir(), ".paseo-browser-resource");
-
-function browserResourceBinary(): string {
-  // Electron cannot execute a native binary inside asar.
-  return fileURLToPath(
-    new URL(
-      import.meta.url.endsWith(".ts")
-        ? "../../dist/server/server/paseo-browser-resource"
-        : "./paseo-browser-resource",
-      import.meta.url,
-    ),
-  ).replace(/\.asar\//, ".asar.unpacked/");
-}
 
 async function browserResourceSnapshot(binary: string) {
   return z

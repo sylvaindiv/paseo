@@ -60,6 +60,7 @@ import {
   resolveDesktopSidebarVisibility,
 } from "@/components/desktop-sidebar-layout";
 import { isNative, isWeb } from "@/constants/platform";
+import { WorkspaceDisplaySync } from "@/plugins/workspace-display-sync";
 import { HorizontalScrollProvider } from "@/contexts/horizontal-scroll-context";
 import { SessionProvider } from "@/contexts/session-context";
 import { SidebarCalloutProvider } from "@/contexts/sidebar-callout-context";
@@ -328,6 +329,7 @@ function HostSessionManager() {
 
   return (
     <>
+      {isNative ? <WorkspaceDisplaySync /> : null}
       {hosts.map((daemon) => (
         <ManagedDaemonSession key={daemon.serverId} daemon={daemon} />
       ))}

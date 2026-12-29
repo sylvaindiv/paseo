@@ -3309,6 +3309,8 @@ export class Session {
         return this.handleWorkspaceAgentBrowserOpen(msg);
       case "workspace.script.list.request":
         return this.handleWorkspaceScriptListRequest(msg);
+      case "workspace.script.always-active.request":
+        return this.handleWorkspaceScriptAlwaysActiveRequest(msg);
       case "workspace.script.start.request":
         return this.handleWorkspaceScriptStartRequest(msg);
       case "workspace.script.stop.request":
@@ -7666,6 +7668,29 @@ export class Session {
           workspaceId: request.workspaceId,
           scripts: [],
           error: error instanceof Error ? error.message : "Failed to list workspace scripts",
+        },
+      });
+    }
+  }
+
+  private async handleWorkspaceScriptAlwaysActiveRequest(
+    request: Extract<SessionInboundMessage, { type: "workspace.script.always-active.request" }>,
+  ): Promise<void> {
+    const { workspaceId, requestId } = request;
+    try {
+      const script = await this.workspaceScripts.setAlwaysActive(request);
+      this.emit({
+        type: "workspace.script.always-active.response",
+        payload: { workspaceId, requestId, script, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "workspace.script.always-active.response",
+        payload: {
+          workspaceId,
+          requestId,
+          script: null,
+          error: error instanceof Error ? error.message : "Option indisponible.",
         },
       });
     }

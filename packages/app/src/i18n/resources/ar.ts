@@ -331,6 +331,12 @@ export const ar: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "في الانتظار · توجد عملية أخرى قيد التنفيذ",
+      cpu: "في الانتظار · المعالج مشغول",
+      memory: "في الانتظار · الذاكرة المتاحة قليلة",
+      swap: "في الانتظار · يزداد استخدام الذاكرة على القرص",
+    },
     states: {
       notFound: "لم يتم العثور على Agent",
       failedToLoad: "فشل تحميل الوكيل",
@@ -854,6 +860,14 @@ export const ar: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "نشط",
+        sleeping: "في وضع السكون",
+        starting: "جارٍ التشغيل…",
+        stopped: "متوقف",
+        alwaysActive: "نشط دائمًا",
+        saveFailed: "تعذر حفظ هذا الخيار.",
+      },
       title: "البرامج النصية",
       actions: {
         play: "Play",

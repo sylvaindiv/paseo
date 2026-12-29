@@ -1,3 +1,9 @@
+import {
+  ASSISTANT_GALLERY_GAP,
+  ASSISTANT_GALLERY_PLACEHOLDER_RATIO,
+  getAssistantGalleryImageSize,
+  type AssistantGalleryImage,
+} from "@/utils/assistant-gallery";
 import { ASSISTANT_IMAGE_DEFAULT_ASPECT_RATIO } from "@/utils/assistant-image-metadata";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
@@ -7,6 +13,7 @@ import {
   Text,
   Image,
   Pressable,
+  useWindowDimensions,
   type GestureResponderEvent,
   type LayoutChangeEvent,
   StyleProp,
@@ -1048,6 +1055,7 @@ interface AssistantMessageProps {
   renderFullContent?: boolean;
   occurrenceKey: string;
   galleryGroupKey?: string;
+  gallery?: AssistantGalleryImage[];
   message: string;
   timestamp: number;
   workspaceRoot?: string;
@@ -1074,6 +1082,19 @@ export const assistantMessageStylesheet = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontStyle: "italic",
     color: theme.colors.foregroundMuted,
+  },
+  gallery: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    justifyContent: "center",
+    gap: ASSISTANT_GALLERY_GAP,
+  },
+  galleryCompactBottom: {
+    paddingBottom: theme.spacing[2],
+  },
+  galleryCaption: {
+    marginTop: theme.spacing[1],
   },
   imageFrame: {
     width: "100%",
@@ -1112,11 +1133,36 @@ export const assistantMessageStylesheet = StyleSheet.create((theme) => ({
   },
 }));
 
+interface AssistantGalleryViewport {
+  width: number;
+  height: number;
+}
+
+function AssistantGalleryGrid({
+  children,
+}: {
+  children: (viewport: AssistantGalleryViewport) => ReactNode;
+}) {
+  const { width: windowWidth, height } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0) setWidth(nextWidth);
+  }, []);
+  return (
+    <View testID="assistant-gallery" onLayout={onLayout} style={assistantMessageStylesheet.gallery}>
+      {children({ width: width || windowWidth, height })}
+    </View>
+  );
+}
+
 function AssistantMarkdownImage({
   source,
   occurrenceKey,
   alt,
   hasLeadingContent,
+  galleryViewport,
+  children,
   client,
   workspaceRoot,
   serverId,
@@ -1124,7 +1170,9 @@ function AssistantMarkdownImage({
   source: string;
   occurrenceKey: string;
   alt?: string;
-  hasLeadingContent: boolean;
+  hasLeadingContent?: boolean;
+  galleryViewport?: AssistantGalleryViewport;
+  children?: ReactNode;
   client?: DaemonClient | null;
   workspaceRoot?: string;
   serverId?: string;
@@ -1167,10 +1215,24 @@ function AssistantMarkdownImage({
     () => [assistantMessageStylesheet.imageFrame, containerStyle],
     [containerStyle],
   );
+  const gallerySize = galleryViewport
+    ? getAssistantGalleryImageSize(
+        aspectRatio ?? ASSISTANT_GALLERY_PLACEHOLDER_RATIO,
+        galleryViewport.width,
+        galleryViewport.height,
+      )
+    : null;
+  const galleryWidth = gallerySize?.width;
+  const galleryHeight = gallerySize?.height;
+  const tileStyle = useMemo<ViewStyle>(
+    () => ({ width: galleryWidth, maxWidth: "100%" }),
+    [galleryWidth],
+  );
   const imageSizeStyle = useMemo<ViewStyle>(() => {
+    if (galleryHeight !== undefined) return { height: galleryHeight };
     if (image.status === "failed") return { height: 160 };
     return { aspectRatio: aspectRatio ?? ASSISTANT_IMAGE_DEFAULT_ASPECT_RATIO };
-  }, [aspectRatio, image.status]);
+  }, [aspectRatio, galleryHeight, image.status]);
   const surfaceStyle = useMemo<StyleProp<ViewStyle>>(
     () => [assistantMessageStylesheet.imageSurface, imageSizeStyle],
     [imageSizeStyle],
@@ -1190,51 +1252,60 @@ function AssistantMarkdownImage({
   );
   const copyDataSet = useMemo(() => markdownCopyImageDataSet(source, alt), [source, alt]);
 
-  if (image.status === "failed") {
-    return (
-      <View style={stateFrameStyle} dataSet={copyDataSet}>
-        <Text style={assistantMessageStylesheet.imageErrorText}>{image.message}</Text>
-      </View>
+  const placeholder =
+    image.status === "failed" ? (
+      <Text style={assistantMessageStylesheet.imageErrorText}>{image.message}</Text>
+    ) : (
+      <ThemedLoadingSpinner size="small" uniProps={foregroundMutedColorMapping} />
     );
-  }
 
-  if (!binding) {
+  const preview = binding ? (
+    <Pressable
+      accessibilityLabel={t("composer.attachments.openImage")}
+      accessibilityRole="button"
+      disabled={image.status !== "loaded"}
+      onPress={openViewer}
+      style={surfaceStyle}
+    >
+      <View
+        style={assistantMessageStylesheet.image}
+        accessibilityRole="image"
+        accessibilityLabel={alt}
+      >
+        <Image
+          ref={binding.onRef}
+          source={imageSource}
+          style={assistantMessageStylesheet.image}
+          resizeMode="contain"
+          onLoad={binding.onLoad}
+          onError={binding.onError}
+        />
+        {image.status === "loading" ? (
+          <View pointerEvents="none" style={assistantMessageStylesheet.imageLoadingOverlay}>
+            <ThemedLoadingSpinner size="small" uniProps={foregroundMutedColorMapping} />
+          </View>
+        ) : null}
+      </View>
+    </Pressable>
+  ) : null;
+
+  if (gallerySize) {
     return (
-      <View style={stateFrameStyle} dataSet={copyDataSet}>
-        <ThemedLoadingSpinner size="small" uniProps={foregroundMutedColorMapping} />
+      <View testID="assistant-gallery-tile" style={tileStyle}>
+        <View
+          dataSet={copyDataSet}
+          style={!preview && [imageSizeStyle, assistantMessageStylesheet.imageState]}
+        >
+          {preview ?? placeholder}
+        </View>
+        {children && <View style={assistantMessageStylesheet.galleryCaption}>{children}</View>}
       </View>
     );
   }
 
   return (
-    <View style={frameStyle} dataSet={copyDataSet}>
-      <Pressable
-        accessibilityLabel={t("composer.attachments.openImage")}
-        accessibilityRole="button"
-        disabled={image.status !== "loaded"}
-        onPress={openViewer}
-        style={surfaceStyle}
-      >
-        <View
-          style={assistantMessageStylesheet.image}
-          accessibilityRole="image"
-          accessibilityLabel={alt}
-        >
-          <Image
-            ref={binding.onRef}
-            source={imageSource}
-            style={assistantMessageStylesheet.image}
-            resizeMode="contain"
-            onLoad={binding.onLoad}
-            onError={binding.onError}
-          />
-          {image.status === "loading" ? (
-            <View pointerEvents="none" style={assistantMessageStylesheet.imageLoadingOverlay}>
-              <ThemedLoadingSpinner size="small" uniProps={foregroundMutedColorMapping} />
-            </View>
-          ) : null}
-        </View>
-      </Pressable>
+    <View style={preview ? frameStyle : stateFrameStyle} dataSet={copyDataSet}>
+      {preview ?? placeholder}
     </View>
   );
 }
@@ -1798,6 +1869,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   renderFullContent = false,
   occurrenceKey,
   galleryGroupKey = occurrenceKey,
+  gallery,
   message,
   timestamp: _timestamp,
   workspaceRoot,
@@ -1880,11 +1952,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   );
   const renderedMessage = useMemo(
     () =>
-      renderFullContent ? { text: message, capped: false } : capAssistantMessageForRender(message),
-    [message, renderFullContent],
+      renderFullContent || gallery
+        ? { text: message, capped: false }
+        : capAssistantMessageForRender(message),
+    [gallery, message, renderFullContent],
   );
-  const revealedText = useRevealedText(renderedMessage.text, phase);
-  const revealedMessage = renderFullContent ? renderedMessage.text : revealedText;
+  const revealedText = useRevealedText(gallery ? "" : renderedMessage.text, phase);
+  const revealedMessage = renderFullContent || gallery ? renderedMessage.text : revealedText;
   const fullMessageByteLength = useMemo(
     () => (renderedMessage.capped && phase === "complete" ? getUtf8ByteLength(message) : null),
     [message, phase, renderedMessage.capped],
@@ -2327,7 +2401,10 @@ export const AssistantMessage = memo(function AssistantMessage({
     };
   }, [client, fileLinkActions, markdownParser, occurrenceKey, phase, serverId, workspaceRoot]);
 
-  const blocks = useMemo(() => splitMarkdownBlocks(revealedMessage), [revealedMessage]);
+  const blocks = useMemo(
+    () => (gallery ? [] : splitMarkdownBlocks(revealedMessage)),
+    [gallery, revealedMessage],
+  );
   const keyedBlocks = useMemo(
     () => blocks.map((block, index) => ({ key: `block:${index}`, block })),
     [blocks],
@@ -2339,9 +2416,11 @@ export const AssistantMessage = memo(function AssistantMessage({
       (spacing === "compactTop" || spacing === "compactBoth") &&
         assistantMessageStylesheet.containerCompactTop,
       (spacing === "compactBottom" || spacing === "compactBoth") &&
-        assistantMessageStylesheet.containerCompactBottom,
+        (gallery
+          ? assistantMessageStylesheet.galleryCompactBottom
+          : assistantMessageStylesheet.containerCompactBottom),
     ],
-    [spacing],
+    [gallery, spacing],
   );
   const revealDataSet = useMemo(
     () =>
@@ -2357,6 +2436,35 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   return (
     <View testID="assistant-message" dataSet={revealDataSet} style={assistantContainerStyle}>
+      {gallery && (
+        <AssistantImageGalleryBlock blockKey="block:0" gallery={imageGalleryContext}>
+          <AssistantGalleryGrid>
+            {(viewport) =>
+              gallery.map(({ source, alt, caption, index }) => (
+                <AssistantMarkdownImage
+                  key={index}
+                  source={source}
+                  alt={alt}
+                  occurrenceKey={`${occurrenceKey}:image:${index}`}
+                  galleryViewport={viewport}
+                  client={client}
+                  workspaceRoot={workspaceRoot}
+                  serverId={serverId}
+                >
+                  {caption && (
+                    <MemoizedMarkdownBlock
+                      text={caption}
+                      rules={markdownRules}
+                      parser={markdownParser}
+                      onLinkPress={handleMarkdownLinkPress}
+                    />
+                  )}
+                </AssistantMarkdownImage>
+              ))
+            }
+          </AssistantGalleryGrid>
+        </AssistantImageGalleryBlock>
+      )}
       {keyedBlocks.map(({ key, block }, index) => (
         <AssistantImageGalleryBlock key={key} blockKey={key} gallery={imageGalleryContext}>
           <AssistantMessageBlockContainer

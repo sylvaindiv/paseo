@@ -331,6 +331,12 @@ export const zhCN: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "等待中 · 另一项操作正在运行",
+      cpu: "等待中 · 处理器繁忙",
+      memory: "等待中 · 可用内存不足",
+      swap: "等待中 · 磁盘上的内存用量正在增加",
+    },
     states: {
       notFound: "未找到 Agent",
       failedToLoad: "加载 Agent 失败",
@@ -850,6 +856,14 @@ export const zhCN: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "运行中",
+        sleeping: "休眠中",
+        starting: "启动中…",
+        stopped: "已停止",
+        alwaysActive: "保持运行",
+        saveFailed: "无法保存此选项。",
+      },
       title: "Scripts",
       actions: {
         play: "Play",

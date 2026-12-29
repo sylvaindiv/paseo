@@ -962,6 +962,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                     itemId: item.blockGroupId ?? item.id,
                   })}
                   message={item.text}
+                  gallery={item.gallery}
                   timestamp={item.timestamp.getTime()}
                   workspaceRoot={workspaceRoot}
                   serverId={resolvedServerId}
@@ -1218,6 +1219,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         const header = responseFolding.headersByHostId.get(item.id);
         const isInteractiveResponse =
           item.kind === "tool_call" && isInteractiveTool(describeToolCall(item).name);
+        const isGallery = item.kind === "assistant_message" && !!item.gallery;
         let content: ReactNode;
         if (isInteractiveResponse) {
           const proposals = interactiveGroups.byHostId.get(item.id);
@@ -1229,7 +1231,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         } else if (header) {
           content = (
             <>
-              <ResponseFoldToggle header={header} onToggle={toggleResponse} />
+              <View style={isGallery ? chatStyles.rail : undefined}>
+                <ResponseFoldToggle header={header} onToggle={toggleResponse} />
+              </View>
               {header.expanded ? renderStreamItemContent(layoutItem) : null}
             </>
           );
@@ -1239,7 +1243,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         return renderStreamItemWithTurnFooter({
           content,
           layoutItem,
-          wide: isInteractiveResponse,
+          wide: isInteractiveResponse || isGallery,
           strategy: streamRenderStrategy,
           supportsTimelineCursor: supportsAgentForkContextCursor,
           onForkAssistantTurn: readOnly ? undefined : handleForkAssistantTurn,

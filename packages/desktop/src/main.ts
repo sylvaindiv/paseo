@@ -799,6 +799,39 @@ function showDesktopWindowWhenReady(window: BrowserWindow): void {
   });
 }
 
+function observeDevMetroActivity(window: BrowserWindow): void {
+  if (!app.isPackaged && process.env.PASEO_DEV_METRO_ACTIVITY_TOKEN) {
+    const token = process.env.PASEO_DEV_METRO_ACTIVITY_TOKEN;
+    let lastActivity = 0;
+    const noteActivity = () => {
+      const now = Date.now();
+      if (now - lastActivity < 1_000) return;
+      lastActivity = now;
+      void fetch(new URL("/.paseo-dev-activity", DEV_SERVER_URL), {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      }).catch(() => undefined);
+    };
+    window.on("focus", noteActivity);
+    const observeContents = (contents: Electron.WebContents) => {
+      contents.on("before-input-event", (_event, input) => {
+        if (input.type === "keyDown") noteActivity();
+      });
+      contents.on("before-mouse-event", (_event, input) => {
+        if (
+          input.type === "mouseDown" ||
+          input.type === "mouseMove" ||
+          input.type === "mouseWheel"
+        ) {
+          noteActivity();
+        }
+      });
+    };
+    observeContents(window.webContents);
+    window.webContents.on("did-attach-webview", (_event, contents) => observeContents(contents));
+  }
+}
+
 async function createWindow(
   options: {
     initialRoute?: string | null;
@@ -926,6 +959,7 @@ async function createWindow(
     registerBrowserWebviewNavigationGuards(contents);
   });
 
+  observeDevMetroActivity(mainWindow);
   showDesktopWindowWhenReady(mainWindow);
 
   if (!app.isPackaged) {

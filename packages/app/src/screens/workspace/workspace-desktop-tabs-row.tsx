@@ -44,7 +44,12 @@ import Animated from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { useWorkspace } from "@/stores/session-store-hooks";
-import { useDesktopOpenTargets, openDesktopTarget } from "@/workspace/desktop-open-targets";
+import {
+  hasDesktopOpenTargetsBridge,
+  openDesktopTarget,
+  useDesktopOpenTargets,
+} from "@/workspace/desktop-open-targets";
+import { isElectronRuntimeMac } from "@/desktop/host";
 import { buildAbsoluteExplorerPath } from "@/utils/explorer-paths";
 import { useToast } from "@/contexts/toast-context";
 import { SortableInlineList } from "@/components/sortable-inline-list";
@@ -1072,10 +1077,17 @@ function TabChip({
   );
 }
 
+const FINDER_TARGET = { id: "finder", label: "Finder" };
+
 export function WorkspaceDesktopTabsRow(props: WorkspaceDesktopTabsRowProps) {
   const isLocalDaemon = useIsLocalDaemon(props.normalizedServerId);
-  const { targets } = useDesktopOpenTargets({ isLocalExecution: isLocalDaemon });
-  const fileManagerTarget = targets.find((target) => target.kind === "file-manager");
+  const isMac = isElectronRuntimeMac();
+  // Finder is built in. Its menu entry does not depend on probing installed editors.
+  const finderAvailable = isMac && isLocalDaemon && hasDesktopOpenTargetsBridge();
+  const { targets } = useDesktopOpenTargets({ isLocalExecution: isLocalDaemon && !isMac });
+  const fileManagerTarget = finderAvailable
+    ? FINDER_TARGET
+    : targets.find((target) => target.kind === "file-manager");
   const workspace = useWorkspace(props.normalizedServerId, props.normalizedWorkspaceId);
   const canRevealFile = Boolean(fileManagerTarget && workspace?.workspaceDirectory);
   const toast = useToast();

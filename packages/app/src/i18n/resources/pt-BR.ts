@@ -332,6 +332,12 @@ export const ptBR: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "Aguardando · Outra operação está em andamento",
+      cpu: "Aguardando · Processador ocupado",
+      memory: "Aguardando · Pouca memória disponível",
+      swap: "Aguardando · O uso de memória em disco está aumentando",
+    },
     states: {
       notFound: "Agente não encontrado",
       failedToLoad: "Falha ao carregar agente",
@@ -859,6 +865,14 @@ export const ptBR: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "Ativo",
+        sleeping: "Em repouso",
+        starting: "Iniciando…",
+        stopped: "Parado",
+        alwaysActive: "Sempre ativo",
+        saveFailed: "Não foi possível salvar esta opção.",
+      },
       title: "Scripts",
       actions: {
         play: "Play",

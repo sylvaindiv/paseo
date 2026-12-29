@@ -19,6 +19,47 @@ under Electron's user-data directory. Its sample includes mounted workspaces and
 Closing the window ends its sampling. Each journal has two segments of at most five MiB each.
 `.1` is the previous segment. Slow samples are skipped rather than queued.
 
+## Heavy builds and tests on macOS
+
+New Paseo Codex, Claude, Pi and ACP sessions get command shims. The shims share one OS-backed slot
+per macOS account across projects and daemons. Full test suites, Playwright tests, recognized
+builds and simulator setup wait for that slot. Reads, edits, conversations and targeted
+Vitest, Jest and pytest runs use their normal launch paths. Recognized Xcode builds default
+to four jobs and full Vitest suites to two workers. Explicit job or worker settings take
+precedence. New jobs also wait under high CPU load, memory warning or critical pressure,
+or rising swap. A threshold of 80% CPU holds admission until it drops below 72%. A swap
+increase of 64 MiB between samples holds admission until two samples stabilize. Current
+swap occupancy alone is insufficient to delay a job. These checks do not change provider
+launch pressure or the 15-minute inactivity rules.
+
+A queued conversation shows why it is waiting. The daemon supplies memory and swap readings on demand when the shell sandbox hides them.
+The command also prints the reason to
+its output when the provider sandbox prevents the live update. The slot lasts until the
+worker exits and its owned descendants are cleaned up. A process marker and kernel
+identity checks cover detached children that inherit the marker. Existing servers,
+browsers and simulator devices are neither adopted nor stopped. Run related browser tests
+together and use the project's normal server reuse in that batch. The regular agent-browser
+guard still handles named browser sessions.
+
+Use `paseo-heavy -- <command>` for custom scripts and programmatic test runs the shims
+cannot recognize. For an owned iOS device, run
+`paseo-heavy simulator <source-UDID> -- <command>` and use `{simulator}` as a
+destination placeholder or read `PASEO_SIMULATOR_UDID` in the command. One queued command
+can run the whole batch. Paseo clones the source and deletes only its clone. Direct
+`simctl boot` is queued for recognized shells, but gives Paseo no ownership of the device.
+
+Paseo asks managed Codex tools to use non-login shells so the injected PATH survives.
+The daemon has already loaded the user's login environment. Codex applies this setting to
+the managed session without editing the user's Codex configuration.
+
+The daemon cannot intercept arbitrary tool calls after handing execution to a provider.
+Absolute executables, direct Node or Python API use, project scripts the classifier cannot
+resolve, preserved or reset PATHs, and providers running outside the managed environment
+can run independently. The shared OpenCode runtime does not get a per-agent shell. Processes
+started from the Finder, Terminal or another IDE stay outside
+the queue. Detached processes that change their environment or are created by an external
+service require that tool's cleanup. The browser guard's existing ownership remains separate.
+
 ## Codex sessions
 
 Codex 0.171.0 and later must affirm an idle thread, no background terminals, no active goal and

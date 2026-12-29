@@ -1,3 +1,4 @@
+import { heavyWorkInstructions } from "../../heavy-work/commands.js";
 import { validateProviderOptions } from "../../provider-options.js";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -3339,7 +3340,11 @@ class ClaudeAgentSession implements AgentSession {
 
   private buildAppendedSystemPrompt(): string {
     return (
-      composeSystemPromptParts(this.config.systemPrompt, this.config.daemonAppendSystemPrompt) ?? ""
+      composeSystemPromptParts(
+        this.config.systemPrompt,
+        this.config.daemonAppendSystemPrompt,
+        this.harnessEnvironment.PASEO_HEAVY_BIN ? heavyWorkInstructions : undefined,
+      ) ?? ""
     );
   }
 

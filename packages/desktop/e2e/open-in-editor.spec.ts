@@ -1,8 +1,15 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "../../app/e2e/support/fixtures";
 import { gotoAppShell, openSettings } from "../../app/e2e/support/helpers/app";
-import { expandFolder, openFileExplorer } from "../../app/e2e/support/helpers/file-explorer";
+import {
+  expandFolder,
+  expectFileTabOpen,
+  openFileExplorer,
+  openFileFromExplorer,
+} from "../../app/e2e/support/helpers/file-explorer";
+import { runWorkspaceActionFromCommandCenter } from "../../app/e2e/support/helpers/command-center-workspace-actions";
+import { getE2EDaemonPort } from "../../app/e2e/support/helpers/daemon-port";
 import { installDesktopRuntime } from "./support/runtime";
 import { clickSettingsBackToWorkspace } from "../../app/e2e/support/helpers/settings";
 
@@ -215,4 +222,62 @@ test.describe("Workspace open in editor", () => {
       afterCount: recordsAfterReturnOpen,
     });
   });
+});
+
+test("reveals the clicked local file tab in Finder from either pane", async ({
+  page,
+  withWorkspace,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const recordPath = testInfo.outputPath("finder-reveals.jsonl");
+  await installDesktopRuntime(page, {
+    serverId: requireE2EEnv("E2E_SERVER_ID"),
+    daemonListen: `127.0.0.1:${getE2EDaemonPort()}`,
+    editorTargets: [],
+    editorRecordPath: recordPath,
+  });
+
+  const workspace = await withWorkspace({ prefix: "finder-tabs-" });
+  const first = "first file.txt";
+  const second = "second file.txt";
+  const third = "third file.txt";
+  await writeFile(path.join(workspace.repoPath, first), "First file\n");
+  await writeFile(path.join(workspace.repoPath, second), "Second file\n");
+  await writeFile(path.join(workspace.repoPath, third), "Third file\n");
+  await workspace.navigateTo();
+  await openFileExplorer(page);
+  await openFileFromExplorer(page, first);
+  await expectFileTabOpen(page, first);
+  const firstTab = page.getByTestId(`workspace-tab-file_${first}`);
+  const mainTabRow = page.getByTestId("workspace-tabs-row").filter({ has: firstTab });
+  await mainTabRow.getByTestId("workspace-new-tab-button").click();
+  await openFileFromExplorer(page, second);
+  await expectFileTabOpen(page, second);
+
+  async function reveal(file: string, screenshot: string) {
+    await page.getByTestId(`workspace-tab-file_${file}`).first().click({ button: "right" });
+    const copy = page.getByText("Copy file path", { exact: true });
+    const finder = page.getByText("Reveal in Finder", { exact: true });
+    await expect(finder).toBeVisible();
+    expect((await finder.boundingBox())!.y).toBeGreaterThan((await copy.boundingBox())!.y);
+    await page.screenshot({ path: testInfo.outputPath(screenshot) });
+    await finder.click();
+    await expect
+      .poll(async () => (await readEditorOpenRecords(recordPath)).at(-1))
+      .toMatchObject({
+        editorId: "finder",
+        filePath: path.join(workspace.repoPath, file),
+      });
+  }
+
+  await expect(firstTab).toHaveAttribute("aria-selected", "false");
+  await reveal(first, "finder-onglet-inactif.png");
+  await expect(page.getByTestId("file-source-editor").filter({ visible: true })).toContainText(
+    "Second file",
+  );
+  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
+  await openFileFromExplorer(page, third);
+  await expectFileTabOpen(page, third);
+  await expect(page.getByTestId(/^workspace-surface-/)).toHaveCount(2);
+  await reveal(third, "finder-panneau-secondaire.png");
 });

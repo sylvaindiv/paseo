@@ -2818,6 +2818,25 @@ export class DaemonClient {
     });
   }
 
+  async setWorkspaceScriptAlwaysActive(
+    workspaceId: string,
+    scriptName: string,
+    alwaysActive: boolean,
+  ) {
+    if (this.getLastServerInfoMessage()?.features?.workspacePreviewSleep !== true) {
+      throw new Error("Mets à jour Paseo sur l’hôte.");
+    }
+    return this.sendCorrelatedSessionRequest({
+      message: {
+        type: "workspace.script.always-active.request",
+        workspaceId,
+        scriptName,
+        alwaysActive,
+      },
+      responseType: "workspace.script.always-active.response",
+    });
+  }
+
   async startWorkspaceScriptWithStatus(
     workspaceId: string,
     scriptName: string,

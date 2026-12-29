@@ -7,6 +7,12 @@ function buildBrowserResourceHelper(outputDirectory, arch = process.arch) {
     path.join(__dirname, "../src/server/browser-resource-entry.cjs"),
     path.join(outputDirectory, "browser-resource-entry.cjs"),
   );
+  const heavyWorkDirectory = path.join(outputDirectory, "agent/heavy-work");
+  mkdirSync(heavyWorkDirectory, { recursive: true });
+  copyFileSync(
+    path.join(__dirname, "../src/server/agent/heavy-work/heavy-work-entry.cjs"),
+    path.join(heavyWorkDirectory, "heavy-work-entry.cjs"),
+  );
   const output = path.join(outputDirectory, "paseo-browser-resource");
   const architectures = arch === "universal" ? ["arm64", "x64"] : [arch];
   const outputs = architectures.map((architecture) => {

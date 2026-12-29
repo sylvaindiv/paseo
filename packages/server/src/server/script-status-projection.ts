@@ -1,3 +1,4 @@
+import { resolveManagedPreviewCommand } from "./managed-preview-command.js";
 import type { Logger } from "pino";
 import type {
   ScriptStatusUpdateMessage,
@@ -211,6 +212,26 @@ function buildOrphanRuntimePayload(
   };
 }
 
+function projectPreviewStatus(
+  payload: WorkspaceScriptPayload,
+  runtime: RuntimeEntry | null,
+  config: { command: string; port?: number },
+  options: BuildWorkspaceScriptPayloadsOptions,
+): void {
+  if (
+    !runtime?.previewState &&
+    !resolveManagedPreviewCommand(options.workspaceDirectory, config.command, config.port)
+  )
+    return;
+  payload.alwaysActive = options.runtimeStore.getAlwaysActive({
+    workspaceId: options.workspaceId,
+    scriptName: payload.scriptName,
+  });
+  payload.previewState =
+    runtime?.previewState ?? (runtime?.lifecycle === "running" ? "active" : "stopped");
+  if (payload.previewState === "starting") payload.health = null;
+}
+
 export function buildWorkspaceScriptPayloads(
   options: BuildWorkspaceScriptPayloadsOptions,
 ): WorkspaceScriptPayload[] {
@@ -240,9 +261,17 @@ export function buildWorkspaceScriptPayloads(
     const serviceState = isServiceScript(config)
       ? projectWorkspaceServiceState({ workspaceId, scriptName, ctx })
       : null;
-    payloads.push(
-      buildConfiguredScriptPayload(scriptName, config, runtimeEntry, serviceState, ctx),
+    const payload = buildConfiguredScriptPayload(
+      scriptName,
+      config,
+      runtimeEntry,
+      serviceState,
+      ctx,
     );
+    if (isServiceScript(config)) {
+      projectPreviewStatus(payload, runtimeEntry, config, options);
+    }
+    payloads.push(payload);
   }
 
   for (const runtimeEntry of runtimeEntries.values()) {

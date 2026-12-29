@@ -3159,6 +3159,38 @@ describe("Codex app-server provider", () => {
     }
   });
 
+  test("keeps the heavy-work shims ahead of a custom PATH in non-login shells", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig(),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+      {
+        environment: { PASEO_HEAVY_BIN: "/tmp/paseo/bin", PASEO_HEAVY_LOCK: "/tmp/paseo/slot" },
+        customCodexConfig: {
+          allow_login_shell: true,
+          shell_environment_policy: { inherit: "core", set: { PATH: "/custom/bin" } },
+        },
+      },
+    );
+    try {
+      await session.startTurn("hello");
+      const start = appServer.requests().find((request) => request.method === "thread/start");
+      expect(start?.params).toMatchObject({
+        config: {
+          allow_login_shell: false,
+          shell_environment_policy: {
+            inherit: "core",
+            set: { PATH: "/tmp/paseo/bin:/custom/bin", PASEO_HEAVY_LOCK: "/tmp/paseo/slot" },
+          },
+        },
+      });
+    } finally {
+      await session.close();
+    }
+  });
+
   test("builds app-server env from launch-context env overrides", () => {
     const launchContext: AgentLaunchContext = {
       env: {

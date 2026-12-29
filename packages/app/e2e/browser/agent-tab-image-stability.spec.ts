@@ -1,3 +1,6 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { expect, test as base } from "../support/fixtures";
 import {
   appendSettledTimelineTurns,
@@ -243,6 +246,7 @@ test("reloading a timeline anchors near-tail assistant image growth", async ({
   const image = await createSmallAssistantPng(workspace, {
     alt: "Reload geometry image",
     fileName: "reload-geometry-image.png",
+    dimensions: { width: 80, height: 160 },
   });
   const imageAgent = await createSettledMockAgent(workspace, "Reload image geometry");
   await emitSettledAssistantImage(workspace.client, imageAgent, image);
@@ -397,4 +401,155 @@ test("a near-10 MiB real assistant PNG renders and the app remains responsive", 
     prompt: "confirm responsiveness: emit 1 coalesced agent stream updates",
     response: "stress-update-0",
   });
+});
+
+test("lays out captioned captures during streaming and from history", async ({
+  imageWorkspace: workspace,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const imageFiles = await page.evaluate(() =>
+    Array.from({ length: 10 }, (_, index) => {
+      const canvas = document.createElement("canvas");
+      const landscape = index === 2;
+      canvas.width = landscape ? 480 : 240;
+      canvas.height = landscape ? 270 : 400;
+      const ctx = canvas.getContext("2d")!;
+      const hue = 195 + index * 13;
+      ctx.fillStyle = `hsl(${hue} 30% 94%)`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = `hsl(${hue} 38% 34%)`;
+      ctx.fillRect(0, 0, canvas.width, 72);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(`Preview ${index + 1}`, 20, 45);
+      for (let row = 0; row < 3; row += 1) {
+        ctx.fillStyle = `hsl(${hue} 40% ${85 - row * 5}%)`;
+        ctx.fillRect(20, 97 + row * 50, canvas.width - 40, 32);
+      }
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    }),
+  );
+  await Promise.all(
+    imageFiles.map((data, index) =>
+      writeFile(
+        path.join(workspace.repoPath, `preview-${index + 1}.png`),
+        Buffer.from(data, "base64"),
+      ),
+    ),
+  );
+  const image = (index: number) =>
+    `![Preview ${index}](preview-${index}.png)\n\n**Screen ${index}**`;
+  const response = [
+    image(1),
+    "This paragraph separates the first preview from the next gallery.",
+    image(2),
+    image(3),
+    "Here are seven more previews with their individual captions.",
+    ...Array.from({ length: 7 }, (_, index) => image(index + 4)),
+  ].join("\n\n");
+  const agent = await createSettledMockAgent(workspace, "Responsive capture gallery", {
+    mockStreamingAssistantResponse: response,
+    mockStreamingAssistantIntervalMs: 120,
+  });
+  await openAssistantImageTimeline(page, agent);
+  await workspace.client.sendAgentMessage(agent.id, "Show the complete capture gallery.");
+  const galleries = page.getByTestId("assistant-gallery");
+  const tiles = (index: number) => galleries.nth(index).getByTestId("assistant-gallery-tile");
+  await expect(tiles(0)).toHaveCount(1);
+  await expectAgentReadyToInterrupt(page);
+  await workspace.client.waitForFinish(agent.id, 30_000);
+  await expect(galleries).toHaveCount(3);
+  await expect(tiles(1)).toHaveCount(2);
+  await expect(tiles(2)).toHaveCount(7);
+  for (const [gallery, count] of [
+    [0, 1],
+    [1, 2],
+    [2, 7],
+  ] as const) {
+    await expect(
+      galleries.nth(gallery).getByRole("button", { name: "Open image attachment" }),
+    ).toHaveCount(count);
+  }
+
+  const dimensions = (index: number, tileIndex: number) =>
+    tiles(index)
+      .nth(tileIndex)
+      .evaluate((element) => {
+        const { top, width, height } = element.getBoundingClientRect();
+        return { top, width, height };
+      });
+  const rowCenterOffset = async (gallery: number, first: number, last: number) => {
+    const rail = (await galleries.nth(gallery).boundingBox())!;
+    const start = (await tiles(gallery).nth(first).boundingBox())!;
+    const end = (await tiles(gallery).nth(last).boundingBox())!;
+    return Math.abs((start.x + end.x + end.width) / 2 - (rail.x + rail.width / 2));
+  };
+  await expect.poll(() => rowCenterOffset(0, 0, 0)).toBeLessThan(1);
+  await expect.poll(() => rowCenterOffset(1, 0, 1)).toBeLessThan(1);
+  await expect.poll(async () => (await dimensions(1, 1)).width).toBeGreaterThan(280);
+  expect((await dimensions(0, 0)).width).toBeLessThanOrEqual(280);
+  expect((await dimensions(0, 0)).height).toBeLessThan(630);
+  await expect(tiles(2).nth(1)).toContainText("Screen 5");
+  await expect(galleries.nth(1)).not.toContainText("Here are seven more previews");
+
+  const galleryWidth = (await galleries.nth(2).boundingBox())!.width;
+  await page.setViewportSize({ width: 1440 + Math.round(1176 - galleryWidth), height: 900 });
+  await expect
+    .poll(async () => Math.round((await galleries.nth(2).boundingBox())!.width))
+    .toBe(1176);
+  await galleries.nth(2).scrollIntoViewIfNeeded();
+  await expect
+    .poll(async () => {
+      const first = await dimensions(2, 0);
+      return (await dimensions(2, 3)).top - first.top;
+    })
+    .toBe(0);
+  expect((await dimensions(2, 4)).top).toBeGreaterThan((await dimensions(2, 0)).top);
+  await expect.poll(() => rowCenterOffset(2, 0, 3)).toBeLessThan(1);
+  await expect.poll(() => rowCenterOffset(2, 4, 6)).toBeLessThan(1);
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ ...desktopViewport, height: 1310 });
+  await galleries.nth(2).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: testInfo.outputPath("captures-1200.png") });
+  await page.setViewportSize(desktopViewport);
+  await tiles(2).first().getByRole("button", { name: "Open image attachment" }).click();
+  await expect(page.getByTestId("attachment-lightbox-thumbnail-3")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("attachment-lightbox-thumbnail-4")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.screenshot({ path: testInfo.outputPath("navigation-images.png") });
+  await page.keyboard.press("Escape");
+
+  await tiles(0).first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("capture-seule.png") });
+  await tiles(1).first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("captures-mixte.png") });
+
+  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
+  await expect.poll(async () => (await galleries.nth(2).boundingBox())!.width).toBeLessThan(800);
+  await expect
+    .poll(async () => (await dimensions(2, 1)).top - (await dimensions(2, 0)).top)
+    .toBe(0);
+  expect((await dimensions(2, 2)).top).toBeGreaterThan((await dimensions(2, 0)).top);
+  await tiles(2).first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("captures-panneau-partage.png") });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAssistantImageTimeline(page, agent);
+  await expect(tiles(2)).toHaveCount(7);
+  expect((await dimensions(2, 1)).top).toBeGreaterThan((await dimensions(2, 0)).top);
+  await tiles(2).first().scrollIntoViewIfNeeded();
+  await expect.poll(() => rowCenterOffset(2, 0, 0)).toBeLessThan(1);
+  await page.screenshot({ path: testInfo.outputPath("captures-390.png") });
+
+  await page.reload();
+  await expect(tiles(2)).toHaveCount(7);
+  await expect(tiles(2).last()).toContainText("Screen 10");
 });

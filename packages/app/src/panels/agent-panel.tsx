@@ -1161,6 +1161,10 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
 }) {
   const { t } = useTranslation();
+  const heavyWorkWait = useSessionStore((state) => {
+    const session = state.sessions[serverId];
+    return (session?.agents.get(agentId) ?? session?.agentDetails.get(agentId))?.heavyWorkWait;
+  });
   const subagentRows = useSubagentsForParent({ serverId, parentAgentId: agentId });
   const tasks = useSessionStore((state): TodoEntry[] | undefined =>
     state.sessions[serverId]?.agentTasks.get(agentId),
@@ -1284,6 +1288,20 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const dockContent = (
     <View style={styles.contentContainer}>
       {streamContent}
+
+      {heavyWorkWait ? (
+        <View style={styles.timelineSyncCalloutRail}>
+          <View style={styles.timelineSyncCalloutContent}>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={styles.heavyWorkWait}
+              testID="agent-heavy-work-wait"
+            >
+              {t(`agentPanel.heavyWorkWait.${heavyWorkWait}`)}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       {showHistorySyncError ? (
         <TimelineSyncErrorCallout isRetrying={isRetryingHistorySync} onRetry={retryTimelineSync} />
@@ -1751,6 +1769,11 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     overflow: "hidden",
     ...(isWeb ? { userSelect: "none" as const } : {}),
+  },
+  heavyWorkWait: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginVertical: theme.spacing[2],
   },
   timelineSyncCalloutRail: {
     width: "100%",

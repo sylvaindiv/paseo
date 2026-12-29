@@ -1,7 +1,8 @@
 import { Platform } from "react-native";
+import { workspaceDisplaySchema } from "../shared/contracts.js";
 
 declare const window: {
-  location: { pathname: string };
+  location: { pathname: string; protocol: string };
   paseoDesktop?: unknown;
   localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   atob(value: string): string;
@@ -79,7 +80,12 @@ function currentWorkspaceKey(pathname: string, serverId: string): string | null 
   return `${serverId}:${id}`;
 }
 
-export function collectTabActivity(raw: string, serverId: string, pathname: string) {
+export function collectTabActivity(
+  raw: string,
+  serverId: string,
+  pathname: string,
+  conversationsByWorkspace?: Record<string, string[]>,
+) {
   try {
     const parsed = JSON.parse(raw);
     const layouts = parsed?.state?.layoutByWorkspace;
@@ -88,12 +94,13 @@ export function collectTabActivity(raw: string, serverId: string, pathname: stri
     const currentWorkspace = currentWorkspaceKey(pathname, serverId);
     const tabs = new Map<string, number>();
     let focused: string | null = null;
-    function visit(node: LayoutNode, focusedPaneId?: string) {
+    function visit(node: LayoutNode, workspaceTabs: Set<string>, focusedPaneId?: string) {
       if (node.kind === "group" && Array.isArray(node.group?.children)) {
-        node.group.children.forEach((child) => visit(child, focusedPaneId));
+        node.group.children.forEach((child) => visit(child, workspaceTabs, focusedPaneId));
       } else if (node.kind === "pane" && Array.isArray(node.pane?.tabs)) {
         for (const { tabId, target, createdAt = 0 } of node.pane.tabs) {
           if (target?.kind !== "agent" || typeof target.agentId !== "string") continue;
+          workspaceTabs.add(target.agentId);
           tabs.set(target.agentId, Math.max(tabs.get(target.agentId) ?? 0, createdAt));
           if (focusedPaneId && node.pane.id === focusedPaneId && tabId === node.pane.focusedTabId)
             focused = target.agentId;
@@ -105,13 +112,66 @@ export function collectTabActivity(raw: string, serverId: string, pathname: stri
     for (const [key, layout] of Object.entries<{ root: LayoutNode; focusedPaneId?: string }>(
       layouts,
     )) {
-      if (key.startsWith(serverId + ":"))
-        visit(layout.root, key === currentWorkspace ? layout.focusedPaneId : undefined);
+      if (key.startsWith(serverId + ":")) {
+        const workspaceTabs = new Set<string>();
+        visit(
+          layout.root,
+          workspaceTabs,
+          key === currentWorkspace ? layout.focusedPaneId : undefined,
+        );
+        if (conversationsByWorkspace && workspaceTabs.size) {
+          conversationsByWorkspace[key] = [...workspaceTabs];
+        }
+      }
     }
     const ids = [...tabs].sort((a, b) => b[1] - a[1]).map(([id]) => id);
     return { ids, focused };
   } catch {
     return null;
+  }
+}
+
+export function readDesktopWorkspaceDisplay(rawLayout: string | null, serverId: string) {
+  // The installed Mac app owns the shared view. Dev and auxiliary windows have separate state.
+  if (
+    window.location.protocol !== "paseo:" ||
+    ["/agent-launcher", "/desktop-capture"].includes(window.location.pathname)
+  )
+    return undefined;
+
+  try {
+    const readState = (key: string) => JSON.parse(window.localStorage.getItem(key) ?? "{}").state;
+    const { hiddenProjectKeys = [] } = readState("sidebar-view") ?? {};
+    const {
+      projectOrder = [],
+      pinnedWorkspaceOrder = [],
+      workspaceOrderByProject = {},
+    } = readState("sidebar-project-workspace-order") ?? {};
+    const {
+      collapsedProjectKeys = [],
+      collapsedWorkspaceGroupKeys = [],
+      collapsedPinned = false,
+    } = readState("sidebar-collapsed-sections") ?? {};
+    const conversationsByWorkspace = {};
+    if (
+      rawLayout !== null &&
+      !collectTabActivity(rawLayout, serverId, "", conversationsByWorkspace)
+    ) {
+      return undefined;
+    }
+    const result = workspaceDisplaySchema.safeParse({
+      hiddenProjectKeys,
+      projectOrder,
+      pinnedWorkspaceOrder,
+      workspaceOrderByProject,
+      collapsedProjectKeys,
+      collapsedWorkspaceGroupKeys,
+      collapsedPinned,
+      conversationsByWorkspace,
+    });
+    return result.success ? result.data : undefined;
+  } catch {
+    return undefined;
   }
 }
 

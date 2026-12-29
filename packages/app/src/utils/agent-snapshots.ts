@@ -111,6 +111,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     id: snapshot.id,
     provider: snapshot.provider,
     status: snapshot.status,
+    heavyWorkWait: snapshot.heavyWorkWait,
     turn,
     createdAt,
     updatedAt,

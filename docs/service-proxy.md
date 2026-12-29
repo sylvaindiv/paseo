@@ -28,6 +28,17 @@ dev--feature-auth--miniweb.localhost
 
 Local and public routes use one combined leftmost label (`script--branch--project`). This keeps the hostname compatible with normal single-level wildcard DNS and TLS. If the combined label would exceed DNS's 63-character label limit, Paseo truncates it with a deterministic hash suffix to avoid collisions.
 
+### Preview sleep
+
+Paseo can move a recognized Vite or Next.js development server behind a lightweight
+listener on its usual port. It stops the owned server after ten minutes without
+interaction and wakes it on navigation or interaction with the page. A health probe
+or a development WebSocket reconnect does not trigger a wake. **Always active** is
+stored per workspace and service. Stopping the service removes the listener.
+
+Shell pipelines and npm lifecycle hooks can own other processes or depend on the
+original port. Paseo leaves those commands on the normal service lifecycle.
+
 ## Managing workspace scripts
 
 Configured `paseo.json` scripts can be managed without addressing their backing terminal directly:

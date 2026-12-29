@@ -1,3 +1,4 @@
+import { createManagedPreviewGateway, type PreviewState } from "./managed-preview-gateway.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -554,6 +555,125 @@ describe("service proxy forwarded headers", () => {
       expect(behindTls["x-forwarded-proto"]).toBe("http");
     } finally {
       await fixture.close();
+    }
+  });
+});
+
+describe("managed preview gateway", () => {
+  const navigation = { "sec-fetch-mode": "navigate", "sec-fetch-user": "?1" };
+
+  it("sleeps behind its original port, ignores background requests and shares concurrent wakes", async () => {
+    const port = await findFreePort();
+    let starts = 0;
+    let stops = 0;
+    const states: PreviewState[] = [];
+    const gateway = await createManagedPreviewGateway({
+      port,
+      idleMs: 100,
+      alwaysActive: false,
+      onState: (state) => states.push(state),
+      async start() {
+        starts++;
+        const upstream = http.createServer((req, res) => {
+          res.writeHead(200, { "content-type": "text/html" });
+          res.end(`<!doctype html><main>${req.url}</main>`);
+        });
+        await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+        return {
+          port: (upstream.address() as net.AddressInfo).port,
+          async stop() {
+            await new Promise<void>((resolve) => upstream.close(() => resolve()));
+            stops++;
+          },
+        };
+      },
+    });
+    try {
+      await gateway.wake();
+      await expect.poll(() => stops).toBe(1);
+      expect(states.at(-1)).toBe("sleeping");
+      expect((await httpGet(port, `localhost:${port}`)).status).toBe(503);
+      expect(starts).toBe(1);
+      const visits = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          httpGet(port, `localhost:${port}`, { path: "/demo?keep=yes", headers: navigation }),
+        ),
+      );
+      for (const visit of visits) {
+        expect(visit.status).toBe(200);
+        expect(visit.body).toContain("<main>/demo?keep=yes</main>");
+        expect(visit.body).toContain("/.paseo-preview-");
+      }
+      expect(starts).toBe(2);
+      await gateway.setAlwaysActive(true);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(stops).toBe(1);
+    } finally {
+      await gateway.close();
+    }
+    await expect(httpGet(port, `localhost:${port}`, { headers: navigation })).rejects.toThrow();
+    expect(starts).toBe(2);
+  });
+
+  it("lets an in-flight response finish before stopping the worker", async () => {
+    const port = await findFreePort();
+    const [ready, sent] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let stops = 0;
+    const upstream = http.createServer(async (_req, res) => {
+      ready.resolve();
+      await sent.promise;
+      res.end("transfer complete");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const gateway = await createManagedPreviewGateway({
+      port,
+      idleMs: 100,
+      alwaysActive: false,
+      onState() {},
+      async start() {
+        return {
+          port: (upstream.address() as net.AddressInfo).port,
+          async stop() {
+            stops++;
+          },
+        };
+      },
+    });
+    try {
+      await gateway.wake();
+      const request = httpGet(port, `localhost:${port}`);
+      await ready.promise;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(stops).toBe(0);
+      sent.resolve();
+      expect((await request).body).toBe("transfer complete");
+      await expect.poll(() => stops).toBe(1);
+    } finally {
+      sent.resolve();
+      await gateway.close();
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it("preserves an existing listener if the fixed port is occupied", async () => {
+    const conflict = http.createServer((_req, res) => res.end("existing"));
+    await new Promise<void>((resolve) => conflict.listen(0, "127.0.0.1", resolve));
+    const { port } = conflict.address() as net.AddressInfo;
+    try {
+      await expect(
+        createManagedPreviewGateway({
+          port,
+          alwaysActive: false,
+          onState() {},
+          async start() {
+            throw new Error("Should not start");
+          },
+        }),
+      ).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect((await httpGet(port, `localhost:${port}`)).body).toBe("existing");
+    } finally {
+      await new Promise<void>((resolve) => conflict.close(() => resolve()));
     }
   });
 });

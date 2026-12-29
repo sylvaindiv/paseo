@@ -18,7 +18,7 @@ For standalone development from the root checkout:
 - `npm run dev:app` runs Expo on `http://localhost:8081` and connects to the dev daemon.
 - `npm run dev:desktop` opens **Dev · Local**. It uses the running Local daemon on `6767` with its own desktop preferences. Daemon lifecycle commands and desktop notifications, capture and global shortcuts are disabled in this window. Actions on projects and agents take effect in your working library.
 - `npm run dev:desktop:test` opens **Dev · Test** for daemon, protocol and server plugin changes. It uses `6768`, a fresh checkout-local library and separate desktop preferences. Use copied fixture projects under `.dev/desktop-test-home` and test credentials or stubs for integrations. The test daemon has no relay.
-- Both commands run Electron Metro on the first available port from `8082` to `8089`.
+- Both commands expose the app on the first available port from `8082` to `8089`. Metro sleeps after ten minutes without interaction. Electron keeps the window and connection open and resumes Metro when you return.
 
 Desktop dev launches its desktop-managed daemon with `PASEO_NODE_ENV=development`,
 so development-only providers such as Mock Load Test are available. Packaged

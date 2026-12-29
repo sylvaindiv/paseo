@@ -238,6 +238,10 @@ function collectProviderEnvOverlays(
 export function createProviderEnvSpec(options: ProviderEnvOptions = {}): ProviderEnvSpec {
   const overlays = collectProviderEnvOverlays(options.runtimeSettings, options.overlays ?? []);
   const envOverlay: ProcessEnvRecord = Object.assign({}, ...overlays);
+  if (envOverlay.PASEO_HEAVY_BIN) {
+    const path = envOverlay.PATH ?? (options.baseEnv ?? process.env).PATH ?? "/usr/bin:/bin";
+    envOverlay.PATH = `${envOverlay.PASEO_HEAVY_BIN}:${path}`;
+  }
   for (const key of PARENT_SESSION_ENV_VARS) {
     envOverlay[key] = undefined;
   }

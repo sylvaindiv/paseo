@@ -1,3 +1,4 @@
+import { heavyWorkInstructions } from "../heavy-work/commands.js";
 import { validateProviderOptions } from "../provider-options.js";
 import {
   AgentTurnNotAcceptedError,
@@ -4172,6 +4173,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.config.systemPrompt,
       this.config.daemonAppendSystemPrompt,
       this.browserAndReaInstructions(),
+      this.harnessEnvironment.PASEO_HEAVY_BIN && this.config.writePolicy !== "read_only"
+        ? heavyWorkInstructions
+        : undefined,
     );
     if (developerInstructions) {
       params.developerInstructions = developerInstructions;
@@ -4329,6 +4333,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.config.systemPrompt,
       this.config.daemonAppendSystemPrompt,
       this.browserAndReaInstructions(),
+      this.harnessEnvironment.PASEO_HEAVY_BIN && this.config.writePolicy !== "read_only"
+        ? heavyWorkInstructions
+        : undefined,
     );
     if (developerInstructions) {
       params.developerInstructions = developerInstructions;
@@ -5553,6 +5560,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.config.systemPrompt,
       this.config.daemonAppendSystemPrompt,
       this.browserAndReaInstructions(),
+      this.harnessEnvironment.PASEO_HEAVY_BIN && this.config.writePolicy !== "read_only"
+        ? heavyWorkInstructions
+        : undefined,
     );
     const params: Record<string, unknown> = {
       model,
@@ -5608,11 +5618,32 @@ export class CodexAppServerAgentSession implements AgentSession {
         ].includes(key),
       ),
     );
-    if (Object.keys(browserEnv).length > 0) {
+    const heavyWorkEnv =
+      this.config.writePolicy === "read_only"
+        ? {}
+        : Object.fromEntries(
+            Object.entries(this.harnessEnvironment).filter(([key]) =>
+              key.startsWith("PASEO_HEAVY_"),
+            ),
+          );
+    if (heavyWorkEnv.PASEO_HEAVY_BIN) {
+      // A login shell can replace PATH after Codex applies shell_environment_policy.
+      innerConfig.allow_login_shell = false;
+    }
+    if (Object.keys(browserEnv).length > 0 || heavyWorkEnv.PASEO_HEAVY_BIN) {
       const policy = toObjectRecord(innerConfig.shell_environment_policy) ?? {};
+      const set = toObjectRecord(policy.set) ?? {};
+      const bin = heavyWorkEnv.PASEO_HEAVY_BIN;
+      const shellPath =
+        typeof set.PATH === "string" ? `${bin}:${set.PATH}` : this.harnessEnvironment.PATH;
       innerConfig.shell_environment_policy = {
         ...policy,
-        set: { ...toObjectRecord(policy.set), ...browserEnv },
+        set: {
+          ...set,
+          ...browserEnv,
+          ...heavyWorkEnv,
+          ...(bin && shellPath ? { PATH: shellPath } : {}),
+        },
       };
     }
     if (this.config.mcpServers) {
@@ -7588,7 +7619,15 @@ export class CodexAppServerAgentClient implements AgentClient {
       const runtime = await prepareReadOnlyCodexRuntime({
         agentId: options.agentId,
         cwd: options.readOnlyCwd,
-        env: createProviderEnv({ runtimeSettings: this.runtimeSettings, overlays: [launchEnv] }),
+        env: createProviderEnv({
+          runtimeSettings: this.runtimeSettings,
+          overlays: [
+            launchEnv &&
+              Object.fromEntries(
+                Object.entries(launchEnv).filter(([key]) => !key.startsWith("PASEO_HEAVY_")),
+              ),
+          ],
+        }),
         stateRoot: this.deps.readOnlyStateRoot,
       });
       const child = spawnProcess(

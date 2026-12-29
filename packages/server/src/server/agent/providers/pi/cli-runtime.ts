@@ -58,6 +58,9 @@ export class PiCliRuntime implements PiRuntime {
       session: input,
     });
     launch.env = createExternalProcessEnv(globalThis.process.env, launch.env ?? {});
+    if (launch.env.PASEO_HEAVY_BIN) {
+      launch.env.PATH = `${launch.env.PASEO_HEAVY_BIN}:${launch.env.PATH ?? "/usr/bin:/bin"}`;
+    }
     const [command, ...args] = launch.argv;
     const processLaunch: JsonlRpcLaunch = {
       command,

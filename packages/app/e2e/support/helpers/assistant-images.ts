@@ -26,15 +26,17 @@ export interface AssistantImageFixture {
 
 export async function createSmallAssistantPng(
   workspace: SeededWorkspace,
-  input: { alt: string; fileName: string },
+  input: { alt: string; fileName: string; dimensions?: { width: number; height: number } },
 ): Promise<AssistantImageFixture> {
-  await writeFile(path.join(workspace.repoPath, input.fileName), SMALL_PNG);
+  const { width, height } = input.dimensions ?? { width: 1, height: 1 };
+  const bytes = input.dimensions ? encodeDeterministicPng(width, height) : SMALL_PNG;
+  await writeFile(path.join(workspace.repoPath, input.fileName), bytes);
   return {
     alt: input.alt,
-    height: 1,
+    height,
     relativePath: input.fileName,
-    size: SMALL_PNG.byteLength,
-    width: 1,
+    size: bytes.byteLength,
+    width,
   };
 }
 

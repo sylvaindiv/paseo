@@ -74,6 +74,7 @@ export interface Agent {
   id: string;
   provider: AgentProvider;
   status: AgentLifecycleStatus;
+  heavyWorkWait?: "busy" | "cpu" | "memory" | "swap";
   turn: TurnLiveness;
   createdAt: Date;
   updatedAt: Date;

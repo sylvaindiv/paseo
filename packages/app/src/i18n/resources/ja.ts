@@ -333,6 +333,12 @@ export const ja: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "待機中 · 別の処理を実行中",
+      cpu: "待機中 · プロセッサが高負荷です",
+      memory: "待機中 · 空きメモリが不足しています",
+      swap: "待機中 · ディスク上のメモリ使用量が増えています",
+    },
     states: {
       notFound: "エージェントが見つかりません",
       failedToLoad: "エージェントの読み込みに失敗しました",
@@ -859,6 +865,14 @@ export const ja: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "稼働中",
+        sleeping: "スリープ中",
+        starting: "起動中…",
+        stopped: "停止中",
+        alwaysActive: "常に稼働",
+        saveFailed: "この設定を保存できませんでした。",
+      },
       title: "スクリプト",
       actions: {
         play: "Play",

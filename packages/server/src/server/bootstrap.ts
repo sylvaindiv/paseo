@@ -712,7 +712,9 @@ export async function createPaseoDaemon(
     logger,
     publicBaseUrl: serviceProxyPublicBaseUrl,
   });
-  const scriptRuntimeStore = new WorkspaceScriptRuntimeStore();
+  const scriptRuntimeStore = new WorkspaceScriptRuntimeStore(
+    path.join(config.paseoHome, "preview-preferences.json"),
+  );
   const workspaceSetupRuntime = new WorkspaceSetupRuntime();
   let configuredHostnames = config.hostnames ?? config.allowedHosts;
   let appBaseUrl = config.appBaseUrl ?? "https://app.paseo.sh";
@@ -980,6 +982,7 @@ export async function createPaseoDaemon(
   const agentManager = new AgentManager({
     terminalManager,
     readMemoryPressure: process.platform === "darwin" ? readMacMemoryPressure : undefined,
+    regulateHeavyWork: true,
     paseoHome: config.paseoHome,
     resolveLaunchProfile: (id) =>
       daemonConfigStore.get().agentProfiles?.find((profile) => profile.id === id),
@@ -1959,6 +1962,7 @@ export async function createPaseoDaemon(
       await pluginRuntime.stopAllPlugins().catch(() => undefined);
       await serviceProxy.stopStandalone().catch(() => undefined);
       stopResourceRetention?.();
+      agentManager.stopHeavyWork();
       await agentProviderRuntime.shutdown().catch(() => undefined);
       if (mainStarted) {
         httpServer.closeAllConnections();
@@ -1990,6 +1994,7 @@ export async function createPaseoDaemon(
     wsServer?.prepareForShutdown();
     agentManager.prepareForShutdown();
     await closeAllAgents(logger, agentManager);
+    agentManager.stopHeavyWork();
     await withTimeout({
       promise: pluginRuntime.drainEvents(),
       timeoutMs: AGENT_CLOSE_TIMEOUT_MS,
@@ -2000,6 +2005,7 @@ export async function createPaseoDaemon(
     await agentStorage.flush().catch(() => undefined);
     await agentProviderRuntime.shutdown();
     await pluginRuntime.stopAllPlugins();
+    await scriptRuntimeStore.closePreviews();
     terminalManager.killAll();
     await disposeAgentBrowserDashboardsForHome(config.paseoHome).catch((error) =>
       logger.warn({ err: error }, "Failed to stop owned agent-browser dashboards"),

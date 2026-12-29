@@ -190,7 +190,7 @@ describe("stream presentation through installed plugins", () => {
   it("keeps completed native blocks stable while the last block grows and finishes", () => {
     const harness = streamHarness();
     const first = harness.send(assistant("Intro\n\n![Image](image.png)"));
-    const growing = harness.send(assistant("\n\nAfter\n"));
+    const growing = harness.send(assistant("\n\nAfter.\n"));
     const last = harness.send(assistant("- item"));
     const completed = harness.send({ type: "turn_completed", provider: "claude" });
     expect(first.tail).toMatchObject([{ text: "Intro", blockIndex: 0 }]);
@@ -198,7 +198,7 @@ describe("stream presentation through installed plugins", () => {
     expect(growing.tail[0]).toBe(first.tail[0]);
     expect(growing.tail[1]).toBe(first.head[0]);
     expect(last.tail).toBe(growing.tail);
-    expect(last.head).toMatchObject([{ text: "After\n- item", blockIndex: 2 }]);
+    expect(last.head).toMatchObject([{ text: "After.\n- item", blockIndex: 2 }]);
     expect(completed.tail).toEqual(rows(last));
     expect(completed.tail[2]).toBe(last.head[0]);
     expect(completed.head).toEqual([]);
@@ -578,5 +578,54 @@ describe("timeline presentation", () => {
       { ...source, text: "Please fix the voice chat." },
     ]);
     expect(projectTimelineItems([source], () => [])).toEqual([]);
+  });
+});
+
+describe("assistant capture galleries", () => {
+  it("keeps image captions together and interrupts the gallery for prose", () => {
+    const harness = streamHarness();
+    const text = [
+      "Introduction.",
+      "![First](first.png)\n\n**First screen**",
+      "![Second](<second screen.png>)\nSecond screen",
+      "This explanatory paragraph belongs between the galleries.",
+      "![Third](third.png) ![Fourth](fourth.png)",
+      "```md\n![Example](example.png)\n```",
+    ].join("\n\n");
+
+    const output = rows(harness.send(assistant(text)));
+    expect(output).toMatchObject([
+      { text: "Introduction." },
+      {
+        gallery: [
+          { source: "first.png", caption: "**First screen**" },
+          { source: "second%20screen.png", caption: "Second screen" },
+        ],
+      },
+      { text: "This explanatory paragraph belongs between the galleries." },
+      { gallery: [{ source: "third.png" }, { source: "fourth.png" }] },
+      { text: "```md\n![Example](example.png)\n```" },
+    ]);
+    expect(output[0]).not.toHaveProperty("gallery", expect.anything());
+    expect(output[4]).not.toHaveProperty("gallery", expect.anything());
+  });
+
+  it("extends the current gallery in place and keeps the same projection in history", () => {
+    const harness = streamHarness();
+    const start = "Intro.\n\n![First](first.png)\n\nFirst view\n\n";
+    const initial = rows(harness.send(assistant(start)));
+    harness.send(assistant("![Second"));
+    const next = rows(harness.send(assistant("](second.png)\n\nSecond view")));
+    const completed = rows(harness.send({ type: "turn_completed", provider: "claude" }));
+
+    expect(next[0]).toBe(initial[0]);
+    expect(next[1]?.id).toBe(initial[1]?.id);
+    expect(next[1]).toMatchObject({
+      gallery: [
+        { source: "first.png", caption: "First view" },
+        { source: "second.png", caption: "Second view" },
+      ],
+    });
+    expect(completed).toEqual(next);
   });
 });

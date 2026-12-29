@@ -331,6 +331,12 @@ export const ko: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "대기 중 · 다른 작업이 실행 중입니다",
+      cpu: "대기 중 · 프로세서가 바쁩니다",
+      memory: "대기 중 · 사용 가능한 메모리가 부족합니다",
+      swap: "대기 중 · 디스크의 메모리 사용량이 늘고 있습니다",
+    },
     states: {
       notFound: "에이전트를 찾을 수 없습니다",
       failedToLoad: "에이전트를 불러오지 못했습니다",
@@ -855,6 +861,14 @@ export const ko: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "실행 중",
+        sleeping: "절전 중",
+        starting: "시작 중…",
+        stopped: "중지됨",
+        alwaysActive: "항상 실행",
+        saveFailed: "이 옵션을 저장하지 못했습니다.",
+      },
       title: "스크립트",
       actions: {
         play: "Play",

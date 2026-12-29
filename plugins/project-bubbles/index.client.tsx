@@ -3,6 +3,7 @@ import { BubbleControls } from "./client/controls.js";
 import {
   collectTabActivity,
   isDesktop,
+  readDesktopWorkspaceDisplay,
   readTabLayout,
   readVisibleWorkspaceIds,
   recentAgentIds,
@@ -62,6 +63,7 @@ export default function contribute(client: PluginClientContext) {
       ids: tabs?.ids ?? null,
       workspaceIds: readVisibleWorkspaceIds(host),
       recent: recentAgentIds(host, focused),
+      workspaceDisplay: readDesktopWorkspaceDisplay(raw, host),
     });
   }
 

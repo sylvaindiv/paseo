@@ -27,6 +27,7 @@ files:
   - "!node_modules/@getpaseo/*/test-results/**"
 asarUnpack:
   - node_modules/@getpaseo/server/dist/server/server/browser-resource-entry.cjs
+  - node_modules/@getpaseo/server/dist/server/server/agent/heavy-work/heavy-work-entry.cjs
   - node_modules/@getpaseo/server/dist/server/server/paseo-browser-resource
   - dist/daemon/node-entrypoint-runner.js
   - node_modules/@getpaseo/server/dist/server/terminal/shell-integration/**/*

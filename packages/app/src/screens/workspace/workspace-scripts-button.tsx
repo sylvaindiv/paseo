@@ -400,6 +400,7 @@ interface ScriptRowProps {
   onStartScript: (scriptName: string) => void;
   onStopScript: (scriptName: string) => void;
   onRestartScript: (scriptName: string) => void;
+  onAlwaysActive?: (scriptName: string, value: boolean) => void;
   onCopyUrl: (url: string, label: string) => void;
   preferredRouteKind: WorkspaceScriptLinkKind | null;
   onSelectRouteKind: (kind: WorkspaceScriptLinkKind) => void;
@@ -412,6 +413,9 @@ function resolveScriptIconColorMapping(args: {
   isRunning: boolean;
 }): (theme: Theme) => { color: string } {
   const { script, isService, isRunning } = args;
+  if (script.previewState === "sleeping" || script.previewState === "stopped")
+    return mutedColorMapping;
+  if (script.previewState === "starting") return blueColorMapping;
   if (isService) {
     if (isRunning && script.health === "healthy") return greenColorMapping;
     if (isRunning && script.health === "unhealthy") return redColorMapping;
@@ -420,6 +424,62 @@ function resolveScriptIconColorMapping(args: {
   }
   if (isRunning) return blueColorMapping;
   return mutedColorMapping;
+}
+
+function PreviewSleepControl({
+  script,
+  onToggle,
+}: {
+  script: WorkspaceScriptPayload;
+  onToggle?: (scriptName: string, value: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const checked = script.alwaysActive;
+  const label = t("workspace.scripts.sleep.alwaysActive");
+  const accessibilityState = useMemo(() => ({ checked }), [checked]);
+  const toggle = useCallback(
+    () => onToggle?.(script.scriptName, !checked),
+    [onToggle, script.scriptName, checked],
+  );
+  if (!onToggle || checked === undefined) return null;
+  return (
+    <Pressable
+      testID="workspace-scripts-always-active"
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      aria-checked={checked}
+      accessibilityState={accessibilityState}
+      onPress={toggle}
+    >
+      <Text style={styles.configHint}>
+        {checked ? "✓ " : ""}
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function PreviewStateLabel({ state }: { state: WorkspaceScriptPayload["previewState"] }) {
+  const { t } = useTranslation();
+  return state ? (
+    <Text style={styles.configHint}>{t(`workspace.scripts.sleep.${state}`)}</Text>
+  ) : null;
+}
+
+function useKeepPreviewAwake(client: DaemonClient | null, workspaceId: string, toast: ToastApi) {
+  const { t } = useTranslation();
+  const toggle = useCallback(
+    async (scriptName: string, value: boolean) => {
+      try {
+        const result = await client?.setWorkspaceScriptAlwaysActive(workspaceId, scriptName, value);
+        if (result?.error) throw new Error(result.error);
+      } catch {
+        toast.show(t("workspace.scripts.sleep.saveFailed"), { variant: "error" });
+      }
+    },
+    [client, workspaceId, toast, t],
+  );
+  return client?.getLastServerInfoMessage()?.features?.workspacePreviewSleep ? toggle : undefined;
 }
 
 function ScriptRow({
@@ -431,6 +491,7 @@ function ScriptRow({
   onStartScript,
   onStopScript,
   onRestartScript,
+  onAlwaysActive,
   onCopyUrl,
   preferredRouteKind,
   onSelectRouteKind,
@@ -546,6 +607,7 @@ function ScriptRow({
           {script.scriptName}
         </Text>
         {showExitBadge ? <ExitCodeBadge code={exitCode} /> : null}
+        <PreviewStateLabel state={script.previewState} />
         <View style={styles.spacer} />
         {openServiceAction}
         {viewAction}
@@ -563,6 +625,7 @@ function ScriptRow({
         ) : null}
         {lifecycleAction}
       </View>
+      <PreviewSleepControl script={script} onToggle={onAlwaysActive} />
       {selectedLink ? (
         <View style={styles.hostList}>
           <ServiceLinkRow
@@ -880,6 +943,7 @@ async function requestStartWorkspaceScript(input: {
 
 async function requestStopWorkspaceScript(input: {
   client: DaemonClient | null;
+  workspaceId: string;
   scripts: WorkspaceDescriptor["scripts"];
   scriptName: string;
   terminalId?: string | null;
@@ -888,6 +952,15 @@ async function requestStopWorkspaceScript(input: {
 }) {
   if (!input.client) {
     throw new Error(input.clientUnavailableMessage);
+  }
+  const script = input.scripts.find((entry) => entry.scriptName === input.scriptName);
+  if (
+    script?.previewState &&
+    input.client.getLastServerInfoMessage()?.features?.workspacePreviewSleep
+  ) {
+    const result = await input.client.stopWorkspaceScript(input.workspaceId, input.scriptName);
+    if (result.error) throw new Error(result.error);
+    return;
   }
   const terminalId =
     input.terminalId ??
@@ -1086,6 +1159,7 @@ function useWorkspaceScriptControls(
     }) =>
       requestStopWorkspaceScript({
         client,
+        workspaceId,
         scripts,
         scriptName: stopInput.scriptName,
         terminalId: stopInput.terminalId,
@@ -1805,6 +1879,8 @@ export function WorkspaceScriptsButton({
     [serverId, setPreferredRoute],
   );
 
+  const keepAwake = useKeepPreviewAwake(client, workspaceId, toast);
+
   const scriptRows = scripts.map((script) => (
     <ScriptRow
       key={script.scriptName}
@@ -1816,6 +1892,7 @@ export function WorkspaceScriptsButton({
       onStartScript={scriptControls.startScript}
       onStopScript={scriptControls.stopScript}
       onRestartScript={scriptControls.restartScript}
+      onAlwaysActive={keepAwake}
       onCopyUrl={handleCopyUrl}
       preferredRouteKind={preferredRouteKind}
       onSelectRouteKind={handleSelectRouteKind}

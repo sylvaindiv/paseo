@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WorkspaceScriptRuntimeStore,
@@ -17,6 +20,23 @@ function createEntry(overrides: Partial<ScriptRuntimeEntry> = {}): ScriptRuntime
 }
 
 describe("WorkspaceScriptRuntimeStore", () => {
+  it("persists Always active per workspace and service", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "paseo-preview-preferences-"));
+    const file = join(directory, "preferences.json");
+    const key = { workspaceId: "workspace-101", scriptName: "web" };
+    try {
+      await new WorkspaceScriptRuntimeStore(file).setAlwaysActive(key, true);
+      const restored = new WorkspaceScriptRuntimeStore(file);
+      expect(restored.getAlwaysActive(key)).toBe(true);
+      expect(restored.getAlwaysActive({ ...key, workspaceId: "workspace-102" })).toBe(false);
+      expect(restored.getAlwaysActive({ ...key, scriptName: "api" })).toBe(false);
+      await restored.setAlwaysActive(key, false);
+      expect(new WorkspaceScriptRuntimeStore(file).getAlwaysActive(key)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("stores and returns entries by workspace and script name", () => {
     const store = new WorkspaceScriptRuntimeStore();
     const entry = createEntry();

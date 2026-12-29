@@ -1,3 +1,9 @@
+import { createManagedPreviewGateway } from "./managed-preview-gateway.js";
+import {
+  resolveManagedPreviewCommand,
+  type ManagedPreviewCommand,
+} from "./managed-preview-command.js";
+import { findFreePort } from "./service-proxy.js";
 import { v4 as uuidv4 } from "uuid";
 import net from "node:net";
 import type { Logger } from "pino";
@@ -740,6 +746,7 @@ export interface SpawnWorkspaceScriptOptions {
   globalServicePorts?: PaseoServicePortAllocation;
   logger?: Logger;
   onLifecycleChanged?: () => void;
+  assertPreviewAllowed?: () => Promise<void>;
 }
 
 const SERVICE_PORT_OUTPUT_BUFFER_BYTES = 16 * 1024;
@@ -912,7 +919,7 @@ async function setupServiceScriptRoute(params: {
     if (isServiceScript(scriptConfig)) {
       serviceDeclarations.push({
         scriptName: configuredScriptName,
-        port: scriptConfig.port,
+        port: configuredScriptName === scriptName ? config.port : scriptConfig.port,
       });
     }
   }
@@ -1013,8 +1020,148 @@ async function acquireWorkspaceScriptTerminal(params: {
   return { terminal, reusableTerminal };
 }
 
+async function launchManagedPreview(
+  options: SpawnWorkspaceScriptOptions,
+  command: ManagedPreviewCommand,
+  originalCommand: string,
+  setup: ServiceScriptSetupResult,
+): Promise<WorktreeScriptResult> {
+  const { runtimeStore, terminalManager, serviceProxy, onLifecycleChanged } = options;
+  const { hostname, port, env } = setup;
+  const { workspaceId, scriptName, repoRoot } = options;
+  const key = { workspaceId, scriptName };
+  let terminalId = "";
+  const gateway = await createManagedPreviewGateway({
+    port,
+    alwaysActive: runtimeStore.getAlwaysActive(key),
+    canSleep: () =>
+      !runtimeStore
+        .listForWorkspace(workspaceId)
+        .some((entry) => entry.type === "script" && entry.lifecycle === "running"),
+    onUnexpectedExit: () => {
+      void runtimeStore.removePreview(key).catch(() => undefined);
+    },
+    onState(previewState) {
+      runtimeStore.set({
+        ...key,
+        type: "service",
+        lifecycle: "running",
+        previewState,
+        terminalId,
+        exitCode: null,
+      });
+      onLifecycleChanged?.();
+    },
+    async start(exited) {
+      await options.assertPreviewAllowed?.();
+      const latest = readPaseoConfig(repoRoot);
+      const current = latest.ok ? getScriptConfigs(latest.config).get(scriptName) : undefined;
+      if (!current || !isServiceScript(current) || current.command !== originalCommand) {
+        throw new Error("La configuration du serveur a changé.");
+      }
+      const resolved = resolveManagedPreviewCommand(repoRoot, originalCommand, current.port);
+      if (!resolved || JSON.stringify(resolved) !== JSON.stringify(command)) {
+        throw new Error("La commande du serveur a changé.");
+      }
+      const internalPort = await findFreePort();
+      const hostArgs =
+        command.framework === "vite"
+          ? ["--host", "127.0.0.1", "--strictPort"]
+          : ["--hostname", "127.0.0.1"];
+      const terminal = await terminalManager.createTerminal({
+        cwd: repoRoot,
+        workspaceId,
+        name: scriptName,
+        title: scriptName,
+        env: { ...env, PORT: String(internalPort) },
+        command: command.executable,
+        args: [...command.args, ...hostArgs, "--port", String(internalPort)],
+      });
+      terminalId = terminal.id;
+      let stopped = false;
+      const unsubscribe = terminal.onExit(() => {
+        stopped = true;
+        exited();
+      });
+      const stop = async () => {
+        unsubscribe();
+        await terminalManager.killTerminalAndWait(terminal.id);
+      };
+      let output = "";
+      let announced = false;
+      const disposeOutput = terminal.subscribe(
+        (message) => {
+          if (message.type !== "output") return;
+          output = appendServiceOutput(output, message.data);
+          announced ||= extractLocalHttpServicePorts(output).includes(internalPort);
+        },
+        { initialSnapshot: "ready" },
+      );
+      try {
+        const deadline = Date.now() + 30_000;
+        while (Date.now() < deadline) {
+          if (stopped) break;
+          if (announced && (await probeLocalServicePort(internalPort)))
+            return { port: internalPort, stop };
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        throw new Error("Le serveur n’a pas démarré.");
+      } catch (error) {
+        await stop();
+        throw error;
+      } finally {
+        disposeOutput();
+      }
+    },
+  });
+  runtimeStore.setPreview(key, {
+    wake: gateway.wake,
+    setAlwaysActive: gateway.setAlwaysActive,
+    async close() {
+      await gateway.close();
+      serviceProxy.removeWorkspaceService(key);
+      if (runtimeStore.get(key)?.previewState) {
+        runtimeStore.set({
+          ...key,
+          terminalId,
+          type: "service",
+          lifecycle: "stopped",
+          exitCode: null,
+        });
+        onLifecycleChanged?.();
+      }
+    },
+  });
+  try {
+    await gateway.wake();
+    return { scriptName, hostname, port, terminalId };
+  } catch (error) {
+    await runtimeStore.removePreview(key);
+    throw error;
+  }
+}
+
+const launchesByStore = new WeakMap<
+  WorkspaceScriptRuntimeStore,
+  Map<string, Promise<WorktreeScriptResult>>
+>();
+
+export function spawnWorkspaceScript(
+  options: SpawnWorkspaceScriptOptions,
+): Promise<WorktreeScriptResult> {
+  const launches =
+    launchesByStore.get(options.runtimeStore) ?? new Map<string, Promise<WorktreeScriptResult>>();
+  launchesByStore.set(options.runtimeStore, launches);
+  const key = JSON.stringify([options.workspaceId, options.scriptName]);
+  const existing = launches.get(key);
+  if (existing) return existing;
+  const launch = spawnWorkspaceScriptOnce(options).finally(() => launches.delete(key));
+  launches.set(key, launch);
+  return launch;
+}
+
 // oxlint-disable-next-line eslint(complexity) -- lifecycle setup, rollback, and terminal ownership stay together here.
-export async function spawnWorkspaceScript(
+async function spawnWorkspaceScriptOnce(
   options: SpawnWorkspaceScriptOptions,
 ): Promise<WorktreeScriptResult> {
   const {
@@ -1045,6 +1192,10 @@ export async function spawnWorkspaceScript(
 
   const serviceScript = isServiceScript(config);
   const scriptType = serviceScript ? "service" : "script";
+  const managed =
+    serviceScript && options.assertPreviewAllowed
+      ? resolveManagedPreviewCommand(repoRoot, config.command, config.port)
+      : null;
   let hostname: string | null = null;
   let port: number | null = null;
   let runtimeRegistered = false;
@@ -1063,7 +1214,7 @@ export async function spawnWorkspaceScript(
       const serviceSetup = await setupServiceScriptRoute({
         repoRoot,
         scriptConfigs,
-        config,
+        config: { port: config.port ?? managed?.fixedPort },
         scriptName,
         projectSlug,
         branchName,
@@ -1079,6 +1230,8 @@ export async function spawnWorkspaceScript(
       port = serviceSetup.port;
       env = serviceSetup.env;
       routeRegistered = true;
+      if (managed)
+        return await launchManagedPreview(options, managed, config.command, serviceSetup);
     }
 
     const { terminal, reusableTerminal } = await acquireWorkspaceScriptTerminal({

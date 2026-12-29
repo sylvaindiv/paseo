@@ -1,3 +1,4 @@
+import type { AssistantGalleryImage } from "@/utils/assistant-gallery";
 import type {
   AgentProvider,
   AgentTimelineItem,
@@ -713,6 +714,7 @@ export interface AssistantMessageItem {
   /** Display-only fields, assigned after source-item plugin transforms. */
   blockGroupId?: string;
   blockIndex?: number;
+  gallery?: AssistantGalleryImage[];
 }
 
 export interface TimelinePosition {

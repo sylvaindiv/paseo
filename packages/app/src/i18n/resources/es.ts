@@ -333,6 +333,12 @@ export const es: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "En espera · Hay otra operación en curso",
+      cpu: "En espera · El procesador está ocupado",
+      memory: "En espera · Queda poca memoria",
+      swap: "En espera · Aumenta el uso de memoria en disco",
+    },
     states: {
       notFound: "Agentno encontrado",
       failedToLoad: "No se pudo cargar el agente",
@@ -863,6 +869,14 @@ export const es: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "Activo",
+        sleeping: "En reposo",
+        starting: "Iniciando…",
+        stopped: "Detenido",
+        alwaysActive: "Siempre activo",
+        saveFailed: "No se pudo guardar esta opción.",
+      },
       title: "Scripts",
       actions: {
         play: "Play",

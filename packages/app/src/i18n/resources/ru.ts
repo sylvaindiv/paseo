@@ -333,6 +333,12 @@ export const ru: TranslationResources = {
     },
   },
   agentPanel: {
+    heavyWorkWait: {
+      busy: "Ожидание · Выполняется другая операция",
+      cpu: "Ожидание · Процессор загружен",
+      memory: "Ожидание · Мало свободной памяти",
+      swap: "Ожидание · Растёт использование памяти на диске",
+    },
     states: {
       notFound: "Агент не найден",
       failedToLoad: "Не удалось загрузить агента",
@@ -863,6 +869,14 @@ export const ru: TranslationResources = {
       },
     },
     scripts: {
+      sleep: {
+        active: "Активен",
+        sleeping: "В спящем режиме",
+        starting: "Запуск…",
+        stopped: "Остановлен",
+        alwaysActive: "Всегда активен",
+        saveFailed: "Не удалось сохранить настройку.",
+      },
       title: "Скрипты",
       actions: {
         play: "Play",

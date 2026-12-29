@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { collectTabActivity, readVisibleWorkspaceIds, recentAgentIds } from "./web.js";
+import {
+  collectTabActivity,
+  readDesktopWorkspaceDisplay,
+  readVisibleWorkspaceIds,
+  recentAgentIds,
+} from "./web.js";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 afterEach(() => vi.unstubAllGlobals());
@@ -78,4 +83,47 @@ it("keeps the selection order across reloads and isolates each host's history", 
   expect(recentAgentIds("local", "first")).toEqual(["first", "second"]);
   expect(recentAgentIds("local", null)).toEqual(["first", "second"]);
   expect(recentAgentIds("remote", null)).toEqual([]);
+});
+
+it("shares the installed Mac app's preferences and conversation tabs for this host", () => {
+  const location = { protocol: "paseo:", pathname: "/" };
+  const state = {
+    "sidebar-view": { hiddenProjectKeys: ["hidden"], hostFilters: ["private-filter"] },
+    "sidebar-project-workspace-order": { projectOrder: ["second", "first"] },
+    "sidebar-collapsed-sections": { collapsedProjectKeys: ["first"] },
+  };
+  vi.stubGlobal("window", {
+    location,
+    localStorage: {
+      getItem: (key: keyof typeof state) => JSON.stringify({ state: state[key] }),
+    },
+  });
+  const layout = {
+    root: {
+      kind: "pane",
+      pane: {
+        tabs: [{ target: { kind: "agent", agentId: "chat" } }, { target: { kind: "draft" } }],
+      },
+    },
+  };
+  const raw = JSON.stringify({
+    version: 2,
+    state: { layoutByWorkspace: { "mac:workspace": layout, "other:workspace": layout } },
+  });
+  expect(readDesktopWorkspaceDisplay(raw, "mac")).toEqual({
+    hiddenProjectKeys: ["hidden"],
+    projectOrder: ["second", "first"],
+    pinnedWorkspaceOrder: [],
+    workspaceOrderByProject: {},
+    collapsedProjectKeys: ["first"],
+    collapsedWorkspaceGroupKeys: [],
+    collapsedPinned: false,
+    conversationsByWorkspace: { "mac:workspace": ["chat"] },
+  });
+  expect(readDesktopWorkspaceDisplay('{"version":99}', "mac")).toBeUndefined();
+  location.pathname = "/agent-launcher";
+  expect(readDesktopWorkspaceDisplay(raw, "mac")).toBeUndefined();
+  location.pathname = "/";
+  location.protocol = "http:";
+  expect(readDesktopWorkspaceDisplay(raw, "mac")).toBeUndefined();
 });
