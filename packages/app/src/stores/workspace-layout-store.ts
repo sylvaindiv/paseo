@@ -1436,14 +1436,28 @@ export function createWorkspaceLayoutStore(
             return null;
           }
 
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            ...reconcileRememberedPanes(state, normalizedWorkspaceKey, result.layout),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-          }));
+          set((state) => {
+            const { equalizedGroupId } = result;
+            const workspaceSizes = state.splitSizesByWorkspace[normalizedWorkspaceKey];
+            let splitSizesByWorkspace = state.splitSizesByWorkspace;
+            if (equalizedGroupId && workspaceSizes?.[equalizedGroupId]) {
+              const { [equalizedGroupId]: _previousSizes, ...remainingSizes } = workspaceSizes;
+              splitSizesByWorkspace = {
+                ...splitSizesByWorkspace,
+                [normalizedWorkspaceKey]: remainingSizes,
+              };
+            }
+
+            return {
+              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+              ...reconcileRememberedPanes(state, normalizedWorkspaceKey, result.layout),
+              splitSizesByWorkspace,
+              layoutByWorkspace: {
+                ...state.layoutByWorkspace,
+                [normalizedWorkspaceKey]: result.layout,
+              },
+            };
+          });
 
           return result.paneId;
         },

@@ -69,7 +69,7 @@ interface UpdatePaneInTreeInput {
 interface InsertChildIntoGroupInput {
   index: number;
   node: SplitNodeInternal;
-  sizes: number[];
+  sizes?: number[];
 }
 
 interface DetachTabFromTreeInput {
@@ -101,6 +101,7 @@ interface InsertSplitInternalInput {
 interface InsertSplitInternalResult {
   root: SplitNodeInternal;
   newPaneId: string;
+  equalizedGroupId?: string;
 }
 
 /**
@@ -210,6 +211,7 @@ interface SplitPaneInLayoutInput {
 interface SplitPaneInLayoutResult {
   layout: WorkspaceLayout;
   paneId: string;
+  equalizedGroupId?: string;
 }
 
 interface SplitPaneEmptyInLayoutInput {
@@ -999,21 +1001,21 @@ function insertSplitInternal(input: InsertSplitInternalInput): InsertSplitIntern
   const parentNode = findParentGroup(detached.root, targetPath);
 
   if (parentNode?.kind === "group" && parentNode.group.direction === direction) {
-    const targetSize = parentNode.group.sizes[targetIndex] ?? 0;
-    const nextSizes = parentNode.group.sizes.slice();
     const insertIndex = insertAfter ? targetIndex + 1 : targetIndex;
-    nextSizes.splice(insertIndex, 0, targetSize / 2);
-    nextSizes[targetIndex + (insertAfter ? 0 : 1)] = targetSize / 2;
+    let sizes: number[] | undefined;
+    if (direction === "vertical") {
+      const targetSize = parentNode.group.sizes[targetIndex] ?? 0;
+      sizes = parentNode.group.sizes.slice();
+      sizes.splice(insertIndex, 0, targetSize / 2);
+      sizes[targetIndex + (insertAfter ? 0 : 1)] = targetSize / 2;
+    }
 
     return {
       root: replaceNodeAtPath(detached.root, parentPath, () =>
-        insertChildIntoGroup(parentNode, {
-          index: insertIndex,
-          node: newPaneNode,
-          sizes: nextSizes,
-        }),
+        insertChildIntoGroup(parentNode, { index: insertIndex, node: newPaneNode, sizes }),
       ),
       newPaneId,
+      equalizedGroupId: direction === "horizontal" ? parentNode.group.id : undefined,
     };
   }
 
@@ -2060,6 +2062,7 @@ export function splitPaneInLayout(input: SplitPaneInLayoutInput): SplitPaneInLay
 
   return {
     paneId: result.newPaneId,
+    equalizedGroupId: result.equalizedGroupId,
     layout: withNormalizedParentTabMap({
       root: result.root,
       focusedPaneId: result.newPaneId,

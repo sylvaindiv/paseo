@@ -314,3 +314,94 @@ test("reloading a saved hidden generated Explorer recovers a usable workspace", 
   await gotoWorkspace(page, otherWorkspace.workspaceId);
   await expect(draftTabChip(page)).toHaveCount(1);
 });
+
+test("dragging tabs into new columns equalizes widths and allows resizing again", async ({
+  page,
+  withWorkspace,
+  e2eWorkerClient,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const workspace = await withWorkspace({ prefix: "column-widths-" });
+  await gotoWorkspace(page, workspace.workspaceId);
+  await waitForWorkspaceTabsVisible(page);
+
+  const openAgentTab = async (title: string) => {
+    const agent = await e2eWorkerClient.createAgent({
+      provider: "mock",
+      cwd: workspace.repoPath,
+      workspaceId: workspace.workspaceId,
+      title,
+      modeId: "load-test",
+      model: "ten-second-stream",
+      initialPrompt: title,
+    });
+    const chip = agentTabChip(page, agent.id);
+    await expect(chip).toBeVisible({ timeout: 30_000 });
+    return chip;
+  };
+  const main = await openAgentTab("Départ");
+  const right = await openAgentTab("Droite");
+  const columns = visible(page, "split-group-child").filter({ has: mainTabRow(page) });
+  const widths = () =>
+    columns.evaluateAll((panes) => panes.map((p) => p.getBoundingClientRect().width));
+  const expectEvenColumns = async (count: number) => {
+    await expect(columns).toHaveCount(count);
+    await expect
+      .poll(async () => {
+        const current = await widths();
+        return Math.max(...current) - Math.min(...current);
+      })
+      .toBeLessThanOrEqual(1);
+  };
+  const dropAtEdge = async (chip: Locator, destination: Locator, fraction: number) => {
+    await chip.click({ trial: true });
+    const box = (await destination.boundingBox())!;
+    await dragChipTo(page, chip, { x: box.x + box.width * fraction, y: box.y + box.height * 0.6 });
+  };
+  const resizeFirstDivider = async (offset: number) => {
+    const handle = (await visible(page, "workspace-split-resize-handle").first().boundingBox())!;
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + offset, y, { steps: 15 });
+    await page.mouse.up();
+  };
+  const firstShare = async () => {
+    const current = await widths();
+    return (current[0] ?? 0) / current.reduce((sum, width) => sum + width, 0);
+  };
+
+  await dropAtEdge(right, page.getByTestId("workspace-pane-main"), 0.94);
+  await expectEvenColumns(2);
+  const [first, second] = await widths();
+  await resizeFirstDivider(-0.2 * (first! + second!));
+  await expect.poll(firstShare).toBeCloseTo(0.3, 2);
+
+  const middle = await openAgentTab("Milieu");
+  const rightPane = page.locator('[data-testid^="workspace-pane-"]').filter({ has: right });
+  await dropAtEdge(middle, rightPane, 0.06);
+  await expectEvenColumns(3);
+  await expect(columns.nth(1).locator(middle)).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("trois-colonnes.png") });
+
+  const left = await openAgentTab("Gauche");
+  await dropAtEdge(left, page.getByTestId("workspace-pane-main"), 0.06);
+  await expectEvenColumns(4);
+  for (const [index, chip] of [left, main, middle, right].entries()) {
+    await expect(columns.nth(index).locator(chip)).toBeVisible();
+  }
+
+  await resizeFirstDivider(45);
+  await expect.poll(firstShare).toBeGreaterThan(0.27);
+  const resized = await widths();
+  await page.reload();
+  await expect(columns).toHaveCount(4);
+  await expect
+    .poll(async () => {
+      const current = await widths();
+      return Math.max(...current.map((width, index) => Math.abs(width - resized[index]!)));
+    })
+    .toBeLessThanOrEqual(1);
+});

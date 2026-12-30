@@ -762,6 +762,52 @@ describe("workspace-layout-store version 2 migration", () => {
   });
 });
 
+it("clears only the resized column group when a tab creates a new column", async () => {
+  const writer = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+  await writer.persist.rehydrate();
+  const workspaceKey = createWorkspaceKey();
+  const otherWorkspaceKey = "server-1:other-workspace";
+  const store = writer.getState();
+  const tabs = ["a", "b", "c"].map(
+    (name) =>
+      store.openTab({
+        workspaceKey,
+        target: { kind: "file", path: `/repo/${name}.ts` },
+        intent: "reveal",
+      })!,
+  );
+  const rightPane = store.splitPane(workspaceKey, {
+    tabId: tabs[1]!,
+    targetPaneId: "main",
+    position: "right",
+  })!;
+  const root = expectGroup(writer.getState().layoutByWorkspace[workspaceKey]!.root);
+  const groupId = root.group.id;
+  store.resizeSplit(workspaceKey, groupId, [0.3, 0.7]);
+  store.resizeSplit(workspaceKey, "other-group", [0.4, 0.6]);
+  store.resizeSplit(otherWorkspaceKey, groupId, [0.6, 0.4]);
+  store.resizeExplorerSidebar(workspaceKey, 280);
+
+  const middlePane = store.splitPane(workspaceKey, {
+    tabId: tabs[2]!,
+    targetPaneId: rightPane,
+    position: "left",
+  });
+  const state = writer.getState();
+  const layout = state.layoutByWorkspace[workspaceKey]!;
+  const group = expectGroup(layout.root).group;
+  expect(group.sizes).toEqual(group.children.map(() => 1 / group.children.length));
+  expect(collectAllPanes(layout.root).map(({ id }) => id)).toEqual(["main", middlePane, rightPane]);
+  expect(state.splitSizesByWorkspace[workspaceKey]).toEqual({ "other-group": [0.4, 0.6] });
+  expect(state.splitSizesByWorkspace[otherWorkspaceKey]).toEqual({ [groupId]: [0.6, 0.4] });
+  expect(state.explorerSidebarWidthByWorkspace[workspaceKey]).toBe(280);
+
+  store.resizeSplit(workspaceKey, groupId, [0.2, 0.4, 0.4]);
+  const reader = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+  await reader.persist.rehydrate();
+  expect(reader.getState().splitSizesByWorkspace[workspaceKey]?.[groupId]).toEqual([0.2, 0.4, 0.4]);
+});
+
 describe("workspace-layout-store tree transforms", () => {
   beforeEach(() => {
     workspaceLayoutIds.reset();
@@ -789,7 +835,7 @@ describe("workspace-layout-store tree transforms", () => {
     expect(nextGroup.group.id).toBe("group-root");
     expect(nextGroup.group.direction).toBe("horizontal");
     expect(nextGroup.group.children).toHaveLength(3);
-    expect(nextGroup.group.sizes).toEqual([0.25, 0.375, 0.375]);
+    expect(nextGroup.group.sizes).toEqual([1 / 3, 1 / 3, 1 / 3]);
     expect(getTreeDepth(nextRoot)).toBe(getTreeDepth(root));
     expect(collectAllPanes(nextRoot).map((pane) => pane.id)).toEqual([
       "left",
