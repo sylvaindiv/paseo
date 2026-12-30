@@ -2,13 +2,14 @@ import { useMemo } from "react";
 import { useWindowDimensions } from "react-native";
 import {
   computeWorkspaceTabLayout,
+  type WorkspaceTabLayoutInput,
   type WorkspaceTabLayoutMetrics,
   type WorkspaceTabLayoutResult,
 } from "@/screens/workspace/workspace-tab-layout";
 
 interface UseWorkspaceTabLayoutInput {
   variant?: "workspace" | "browser";
-  tabLabelWidths: number[];
+  tabLabelWidths: WorkspaceTabLayoutInput["tabLabelWidths"];
   viewportWidthOverride?: number | null;
   metrics: WorkspaceTabLayoutMetrics;
 }

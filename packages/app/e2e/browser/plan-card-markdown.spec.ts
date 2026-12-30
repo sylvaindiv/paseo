@@ -71,3 +71,62 @@ test.describe("Plan card markdown", () => {
     }
   });
 });
+
+test("routes plan links once according to the click modifier", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const externalUrls: string[] = [];
+  const popupUrls: string[] = [];
+  await page.exposeFunction("recordPlanExternalUrl", (url: string) => externalUrls.push(url));
+  await page.exposeFunction("recordPlanPopup", (url: string) => popupUrls.push(url));
+
+  const session = await seedMockAgentWorkspace({
+    repoPrefix: "plan-card-links-",
+    title: "Plan card links",
+    initialPrompt: "Emit synthetic plan approval with web links.",
+  });
+
+  try {
+    await openAgentRoute(page, session);
+    await waitForPermissionPrompt(page, 120_000);
+    await page.evaluate(() => {
+      const bridge = window as unknown as {
+        recordPlanExternalUrl(url: string): Promise<void>;
+        recordPlanPopup(url: string): Promise<void>;
+      };
+      window.paseoDesktop = {
+        platform: "darwin",
+        opener: { openUrl: (url) => bridge.recordPlanExternalUrl(url) },
+      };
+      window.open = (url) => {
+        void bridge.recordPlanPopup(String(url));
+        return null;
+      };
+    });
+    const planCard = page.getByTestId("timeline-plan-card");
+    const agentTab = page.getByTestId(`workspace-tab-agent_${session.agentId}`).first();
+    const browserTabs = page.getByTestId(/^workspace-tab-browser_/);
+    const links = [
+      { name: "Public site", url: "https://example.com/" },
+      { name: "Local site", url: "http://localhost:5173/" },
+    ];
+    for (const [index, { name, url }] of links.entries()) {
+      // Text lookup also exercises the legacy link, which had no link role.
+      const link = planCard.getByText(name, { exact: true });
+      await link.click();
+      await expect(browserTabs).toHaveCount(index + 1);
+      await expect(browserTabs.filter({ hasText: new URL(url).hostname })).toHaveCount(1);
+      expect(externalUrls).toEqual(links.slice(0, index).map((entry) => entry.url));
+
+      await agentTab.click();
+      await link.click({ modifiers: ["Meta"] });
+      await expect
+        .poll(() => externalUrls)
+        .toEqual(links.slice(0, index + 1).map((entry) => entry.url));
+      await expect(browserTabs).toHaveCount(index + 1);
+      expect(popupUrls).toEqual([]);
+      expect(context.pages()).toEqual([page]);
+    }
+  } finally {
+    await session.cleanup();
+  }
+});

@@ -1,5 +1,7 @@
 export type WorkspaceTabCloseButtonPolicy = "all";
 
+export const TERMINAL_TAB_WIDTH = 52;
+
 export interface WorkspaceTabLayoutMetrics {
   fitContent?: boolean;
   rowHorizontalInset: number;
@@ -17,7 +19,8 @@ export interface WorkspaceTabLayoutMetrics {
 export interface WorkspaceTabLayoutInput {
   variant?: "workspace" | "browser";
   viewportWidth: number;
-  tabLabelWidths: number[];
+  /** Null represents an icon-only terminal with no label to measure. */
+  tabLabelWidths: (number | null)[];
   metrics: WorkspaceTabLayoutMetrics;
 }
 
@@ -77,19 +80,28 @@ export function computeWorkspaceTabLayout(
     input.metrics.tabHorizontalPadding * 2 +
     input.metrics.closeButtonWidth;
   if (input.metrics.fitContent) {
-    const widths = input.tabLabelWidths.map((width) => Math.ceil(tabChromeWidth + width));
+    const items = input.tabLabelWidths.map((labelWidth) =>
+      labelWidth === null
+        ? { width: TERMINAL_TAB_WIDTH, showLabel: false }
+        : { width: Math.ceil(tabChromeWidth + labelWidth), showLabel: true },
+    );
     return {
-      items: widths.map((width) => ({ width, showLabel: true })),
+      items,
       closeButtonPolicy: "all",
       requiresHorizontalScrollFallback:
-        widths.reduce((total, width) => total + width, 0) > availableTabsWidth,
+        items.reduce((total, item) => total + item.width, 0) > availableTabsWidth,
     };
   }
+  const minimumWidths = input.tabLabelWidths.map((labelWidth) =>
+    labelWidth === null ? TERMINAL_TAB_WIDTH : input.metrics.minTabWidth,
+  );
   const naturalWidths = input.tabLabelWidths.map((labelWidth) =>
-    clamp(tabChromeWidth + labelWidth, input.metrics.minTabWidth, input.metrics.maxTabWidth),
+    labelWidth === null
+      ? TERMINAL_TAB_WIDTH
+      : clamp(tabChromeWidth + labelWidth, input.metrics.minTabWidth, input.metrics.maxTabWidth),
   );
   const naturalTotalWidth = naturalWidths.reduce((total, width) => total + width, 0);
-  const minimumTotalWidth = input.metrics.minTabWidth * tabCount;
+  const minimumTotalWidth = minimumWidths.reduce((total, width) => total + width, 0);
   const requiresHorizontalScrollFallback = availableTabsWidth < minimumTotalWidth;
 
   let resolvedWidths = naturalWidths;
@@ -98,25 +110,24 @@ export function computeWorkspaceTabLayout(
       clamp(availableTabsWidth / tabCount, input.metrics.minTabWidth, input.metrics.maxTabWidth),
     );
   } else if (requiresHorizontalScrollFallback) {
-    resolvedWidths = Array.from({ length: tabCount }, () => input.metrics.minTabWidth);
+    resolvedWidths = minimumWidths;
   } else if (naturalTotalWidth > availableTabsWidth) {
     const widthToRemove = naturalTotalWidth - availableTabsWidth;
     const shrinkCapacity = naturalTotalWidth - minimumTotalWidth;
     const shrinkRatio = widthToRemove / shrinkCapacity;
     resolvedWidths = naturalWidths.map(
-      (width) => width - (width - input.metrics.minTabWidth) * shrinkRatio,
+      (width, index) => width - (width - minimumWidths[index]!) * shrinkRatio,
     );
   }
 
-  const roundedWidths = resolvedWidths.map((width) =>
-    Math.round(clamp(width, input.metrics.minTabWidth, input.metrics.maxTabWidth)),
-  );
-
   return {
-    items: roundedWidths.map((width) => ({
-      width,
-      showLabel: width > tabChromeWidth,
-    })),
+    items: resolvedWidths.map((resolvedWidth, index) => {
+      if (input.tabLabelWidths[index] === null) {
+        return { width: TERMINAL_TAB_WIDTH, showLabel: false };
+      }
+      const width = Math.round(resolvedWidth);
+      return { width, showLabel: width > tabChromeWidth };
+    }),
     closeButtonPolicy: "all",
     requiresHorizontalScrollFallback,
   };

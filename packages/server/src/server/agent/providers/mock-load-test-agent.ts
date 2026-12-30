@@ -1451,6 +1451,14 @@ export class MockLoadTestAgentSession implements AgentSession {
       '2. Run --name="my repo".',
       "3. Verify ---buzz in the diff.",
     ];
+    if (/with web links/i.test(promptToText(turn.prompt))) {
+      plan.push(
+        "",
+        "[Public site](https://example.com/)",
+        "",
+        "[Local site](http://localhost:5173/)",
+      );
+    }
     if (/with the CVC diagram/i.test(promptToText(turn.prompt))) {
       plan.push(
         "",

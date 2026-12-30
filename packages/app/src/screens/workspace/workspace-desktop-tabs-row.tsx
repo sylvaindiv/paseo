@@ -78,7 +78,10 @@ import { buttonControlHeight } from "@/components/ui/control-geometry";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useWorkspaceTabLayout } from "@/screens/workspace/use-workspace-tab-layout";
-import { retainWorkspaceTabMeasuredWidth } from "@/screens/workspace/workspace-tab-layout";
+import {
+  retainWorkspaceTabMeasuredWidth,
+  type WorkspaceTabLayoutInput,
+} from "@/screens/workspace/workspace-tab-layout";
 import {
   WorkspaceTabPresentationResolver,
   WorkspaceTabIcon,
@@ -130,8 +133,7 @@ const PANE_MAXIMIZE_ACTION_RESERVED_WIDTH = smallIconButtonChromeFrameSize(false
 // shape without changing them mis-measures and drops the row into the overflow-scroll fallback at
 // the wrong width. Keep them together.
 // Agent and provider_subagent tabs show their title alone: their icon allocation lives in the
-// per-tab label widths instead of the shared chrome, so files, terminals and browsers keep icons
-// while conversations gain the space.
+// per-tab label widths instead of the shared chrome. Terminals use their own fixed width.
 const TAB_CHIP_HORIZONTAL_PADDING = 8;
 const TAB_CHIP_GAP = 4;
 const TAB_ROW_PADDING_HORIZONTAL = 4;
@@ -533,7 +535,7 @@ interface ResolvedWorkspaceDesktopTabRowItem extends WorkspaceDesktopTabRowItem 
 
 interface WorkspaceTabLabel {
   key: string;
-  label: string;
+  label: string | null;
   requiresAttention: boolean;
   modified: boolean;
   /** Tabs whose icon is part of the rendered row; its width rides along in the label width. */
@@ -550,7 +552,7 @@ interface WorkspaceTabTrackSnapshot {
   signature: string;
   tabs: ResolvedWorkspaceDesktopTabRowItem[];
   labels: WorkspaceTabLabel[];
-  labelWidths: number[];
+  labelWidths: WorkspaceTabLayoutInput["tabLabelWidths"];
 }
 
 function workspaceTabLabelSignature(labels: WorkspaceTabLabel[]): string {
@@ -560,9 +562,13 @@ function workspaceTabLabelSignature(labels: WorkspaceTabLabel[]): string {
 function completeWorkspaceTabLabelWidths(
   labels: WorkspaceTabLabel[],
   measurements: Map<string, WorkspaceTabLabelMeasurement>,
-): number[] | null {
-  const widths: number[] = [];
+): WorkspaceTabLayoutInput["tabLabelWidths"] | null {
+  const widths: WorkspaceTabLayoutInput["tabLabelWidths"] = [];
   for (const { key, label, modified, icon, requiresAttention } of labels) {
+    if (label === null) {
+      widths.push(null);
+      continue;
+    }
     const measurement = measurements.get(key);
     if (
       !measurement ||
@@ -582,7 +588,10 @@ function completeWorkspaceTabLabelWidths(
   return widths;
 }
 
-function sameWidths(left: number[], right: number[]): boolean {
+function sameWidths(
+  left: WorkspaceTabLayoutInput["tabLabelWidths"],
+  right: WorkspaceTabLayoutInput["tabLabelWidths"],
+): boolean {
   return left.length === right.length && left.every((width, index) => width === right[index]);
 }
 
@@ -828,6 +837,17 @@ function showTabCloseControl(
   return variant === "browser" || hovered || isNative || compact || closing;
 }
 
+const closeButtonDragBlockers = isWeb
+  ? ({
+      onPointerDown: (event: { stopPropagation?: () => void }) => {
+        event.stopPropagation?.();
+      },
+      onMouseDown: (event: { stopPropagation?: () => void }) => {
+        event.stopPropagation?.();
+      },
+    } as const)
+  : undefined;
+
 function TabChip({
   variant,
   serverId,
@@ -870,6 +890,7 @@ function TabChip({
   dragHandleProps: DraggableListDragHandleProps | undefined;
 }) {
   const { closeButtonTestId, contextMenuTestId, menuEntries } = resolvedTab;
+  const isTerminal = tab.target.kind === "terminal";
   const { t } = useTranslation();
   const middleClickRef = useMiddleClickClose(
     useCallback(() => void onCloseTab(tab.tabId), [onCloseTab, tab.tabId]),
@@ -885,17 +906,6 @@ function TabChip({
   });
   const showCloseControl =
     showCloseButton && showTabCloseControl(variant, isHovered, isCompact, isClosingTab);
-  const closeButtonDragBlockers = isWeb
-    ? ({
-        onPointerDown: (event: { stopPropagation?: () => void }) => {
-          event.stopPropagation?.();
-        },
-        onMouseDown: (event: { stopPropagation?: () => void }) => {
-          event.stopPropagation?.();
-        },
-      } as const)
-    : undefined;
-
   const tabChipStyle = useCallback(
     () => [
       styles.tab,
@@ -1026,10 +1036,11 @@ function TabChip({
             pointerEvents={showCloseControl ? "box-none" : "none"}
             style={[
               styles.tabTrailingOverlay,
+              isTerminal && styles.terminalTabTrailingOverlay,
               showCloseControl ? styles.tabTrailingOverlayShown : styles.tabTrailingOverlayHidden,
             ]}
           >
-            <TrailingActionScrim backdrop={chipBackdrop} />
+            {isTerminal ? null : <TrailingActionScrim backdrop={chipBackdrop} />}
             <Pressable
               {...(closeButtonDragBlockers as object | undefined)}
               testID={closeButtonTestId}
@@ -1440,7 +1451,7 @@ function ResolvedWorkspaceDesktopTabsRow({
             : tab.presentation.label;
         return {
           key: tab.tab.key,
-          label,
+          label: tab.tab.target.kind === "terminal" ? null : label,
           modified: tab.presentation.modified,
           requiresAttention: Boolean(tab.presentation.requiresAttention),
           icon: tab.tab.target.kind !== "agent" && tab.tab.target.kind !== "provider_subagent",
@@ -1731,15 +1742,17 @@ function ResolvedWorkspaceDesktopTabsRow({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        {tabLabels.map(({ key, label, requiresAttention }) => (
-          <TabLabelMeasurement
-            key={`${key}:${label}:${requiresAttention}`}
-            tabKey={key}
-            label={label}
-            requiresAttention={requiresAttention}
-            onMeasure={handleTabLabelLayout}
-          />
-        ))}
+        {tabLabels.map(({ key, label, requiresAttention }) =>
+          label === null ? null : (
+            <TabLabelMeasurement
+              key={`${key}:${label}:${requiresAttention}`}
+              tabKey={key}
+              label={label}
+              requiresAttention={requiresAttention}
+              onMeasure={handleTabLabelLayout}
+            />
+          ),
+        )}
       </View>
       <WorkspaceExitFocusModeButton
         visible={focusModeEnabled}
@@ -2161,6 +2174,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   tabTrailingOverlayShown: {
     opacity: 1,
+  },
+  terminalTabTrailingOverlay: {
+    width: 26,
   },
   tabTrailingOverlayHidden: {
     opacity: 0,

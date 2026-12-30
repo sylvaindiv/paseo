@@ -18,14 +18,34 @@ const metrics = {
 };
 
 describe("computeWorkspaceTabLayout", () => {
+  it("counts terminals at 52px when shrinking tabs and deciding whether to scroll", () => {
+    const compute = (viewportWidth: number) =>
+      computeWorkspaceTabLayout({ viewportWidth, tabLabelWidths: [100, null, 60, null], metrics });
+
+    expect(compute(1200).items).toEqual([
+      { width: 134, showLabel: true },
+      { width: 52, showLabel: false },
+      { width: 94, showLabel: true },
+      { width: 52, showLabel: false },
+    ]);
+    expect(compute(420).items.map((item) => item.width)).toEqual([92, 52, 76, 52]);
+    expect(compute(380).requiresHorizontalScrollFallback).toBe(false);
+    expect(compute(379).requiresHorizontalScrollFallback).toBe(true);
+    expect(compute(379).items.map((item) => item.width)).toEqual([64, 52, 64, 52]);
+  });
+
   it("keeps supporting tabs at their content width even in a narrow sidebar", () => {
     for (const viewportWidth of [180, 1200]) {
       const result = computeWorkspaceTabLayout({
         viewportWidth,
-        tabLabelWidths: [45, 95],
+        tabLabelWidths: [45, null, 95],
         metrics: { ...metrics, fitContent: true },
       });
-      expect(result.items.map((item) => item.width)).toEqual([79, 129]);
+      expect(result.items).toEqual([
+        { width: 79, showLabel: true },
+        { width: 52, showLabel: false },
+        { width: 129, showLabel: true },
+      ]);
       expect(result.requiresHorizontalScrollFallback).toBe(viewportWidth === 180);
     }
   });

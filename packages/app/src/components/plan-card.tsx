@@ -7,15 +7,16 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { type ASTNode } from "react-native-markdown-display";
+import { renderRules, type ASTNode, type RenderRules } from "react-native-markdown-display";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { getMarkdownFenceLanguage } from "@/components/markdown/fence/language";
 import { MermaidFence } from "@/components/markdown/fence/mermaid";
-import { MarkdownRenderer } from "@/components/markdown/renderer";
+import { createSharedMarkdownRules, MarkdownRenderer } from "@/components/markdown/renderer";
 import { ChevronRight } from "lucide-react-native";
 import { isWeb } from "@/constants/platform";
 import type { Theme } from "@/styles/theme";
+import { isHttpUrl } from "@/utils/http-url";
 import { getMarkdownListMarker } from "@/utils/markdown-list";
 import { createMarkdownParser } from "@/utils/markdown-parser";
 
@@ -66,8 +67,13 @@ function MarkdownParagraph({
   return <View style={style}>{children}</View>;
 }
 
-function createPlanMarkdownRules() {
+function createPlanMarkdownRules(): RenderRules {
+  const { link } = createSharedMarkdownRules();
   return {
+    link: (node, children, parent, styles, onLinkPress) => {
+      const renderLink = isHttpUrl(node.attributes?.href) ? link : renderRules.link;
+      return renderLink?.(node, children, parent, styles, onLinkPress);
+    },
     text: (
       node: ASTNode,
       _children: ReactNode[],
